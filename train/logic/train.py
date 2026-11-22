@@ -10,14 +10,18 @@ import asyncio
 import concurrent.futures
 import csv
 import hashlib
+import io
 import json
 import math
 import multiprocessing
 import os
 import platform
 import pickle
+import queue
+import random
 import threading
 import time
+from collections import deque
 from pathlib import Path
 
 import numpy as np
@@ -27,13 +31,14 @@ from .three_dqn_agent import ThreeDQNAgent, FlatDQNAgent
 from .rainbow_agent import RainbowAgent
 from .hybrid_agent import SpatialHybridAgent
 from .tabular_agent import TabularQAgent
-from .gama_env import GamaTrafficEnv, featurize
+from .gama_env import GamaTrafficEnv, QUEUE_FEATURE_SCALES, featurize
 from .python_env import PythonTrafficEnv
 from .lvl_env import LVLGamaEnv, LVLPythonEnv
 from .server_manager import GamaServerManager
 from .evaluate import evaluate_episode
 from .demand import generate_demand, demand_parameters
-from python_simulation.demand import generate_demand as generate_lvl_demand
+from python_simulation.demand import (axis_flows, generate_demand as generate_lvl_demand,
+                                      sample_demand_level)
 from python_simulation.demand import demand_parameters as lvl_demand_parameters
 from python_simulation.sim_config import load_sim_config
 
@@ -76,6 +81,13 @@ def parse_args(argv=None):
                         "sync = the previous lock-step rounds (reproducible order)")
     p.add_argument("--replay-ratio", type=float, default=1.0,
                    help="Gradient updates per stored transition (1.0 = previous behaviour)")
+    p.add_argument("--learner", choices=("thread", "inline"), default="thread",
+                   help="async Python workers: 'thread' learns in a background thread so "
+                        "finished workers get their next rollout at once; 'inline' learns "
+                        "in the dispatch loop before resubmitting (previous behaviour)")
+    p.add_argument("--max-learner-lag", type=int, default=None,
+                   help="Rollouts that may wait for the learner thread before new rollouts "
+                        "are held back (keeps the replay ratio; default: number of workers)")
     p.add_argument("--learner-threads", type=int, default=None,
                    help="torch threads of the learner (default: free cores beside the workers)")
     p.add_argument("--rollout-decisions", type=int, default=16,
@@ -90,7 +102,24 @@ def parse_args(argv=None):
     p.add_argument("--seed-base", type=int, default=1000,
                    help="Seed GAMA cua episode e = seed_base + e")
     p.add_argument("--validation-seed-base", type=int, default=10_000_000,
-                   help="Reserved held-out seed range; validation uses base+1 and base+2")
+                   help="Reserved held-out seed range; validation uses base+1, base+2, ...")
+    # Demand level (lvl scenario). Each training episode draws its own level
+    # from its seed and keeps it for the whole episode: the mean flow of the
+    # four arms is scale * 2400 veh/h and every arm of the Hoang Dao Thuy
+    # axis (NW-SE) carries 1 + imbalance times the flow of a Le Van Luong arm.
+    p.add_argument("--demand-scale-min", type=float, default=1.0,
+                   help="Lowest demand level of a training episode (1.0 = 2400 veh/h per arm)")
+    p.add_argument("--demand-scale-max", type=float, default=1.0,
+                   help="Highest demand level of a training episode")
+    p.add_argument("--axis-imbalance-max", type=float, default=0.0,
+                   help="Largest extra share of the NW-SE axis per arm (0.2 = 20 %% busier)")
+    p.add_argument("--queue-feature-scale", choices=QUEUE_FEATURE_SCALES, default="linear",
+                   help="Queue counts in the observation: linear (/100, /50, clipped) or "
+                        "log (log1p(n)/log1p(1000); does not saturate at heavy demand)")
+    p.add_argument("--validation-levels", default=None,
+                   help="Held-out levels 'scale:imbalance,...', one seed each "
+                        "(default: two seeds at 1:0; when the training level is random, the "
+                        "lowest, middle and highest scale at half the largest imbalance)")
     # DQN hyperparameters
     p.add_argument("--lr", type=float, default=None)
     p.add_argument("--gamma", type=float, default=None)
@@ -150,6 +179,7 @@ def parse_args(argv=None):
             args.buffer_size < args.batch_size or args.warmup < 0 or
             not (args.replay_ratio > 0) or
             (args.learner_threads is not None and args.learner_threads < 1) or
+            (args.max_learner_lag is not None and args.max_learner_lag < 1) or
             min(args.r1_ref, args.r2_ref, args.b_ref) <= 0 or
             min(args.r2_lambda, args.r3_beta, args.pressure_lambda) < 0):
         p.error("Horizon must exceed 100 cycles; total-steps and validate-every must be positive")
@@ -174,10 +204,34 @@ def parse_args(argv=None):
         p.error("Parallel reference reward requires a fixed positive --max-delay-sq shared by all workers")
     if args.resume_dir and args.output_dir and Path(args.resume_dir).resolve() != Path(args.output_dir).resolve():
         p.error("--output-dir must equal --resume-dir when resuming")
+    levels = (args.demand_scale_min, args.demand_scale_max, args.axis_imbalance_max)
+    if not all(math.isfinite(x) for x in levels) or not (
+            0 < args.demand_scale_min <= args.demand_scale_max and args.axis_imbalance_max >= 0):
+        p.error("Demand levels need 0 < --demand-scale-min <= --demand-scale-max "
+                "and --axis-imbalance-max >= 0")
+    random_level = levels != (1.0, 1.0, 0.0)
+    if args.validation_levels is None:
+        low, high = args.demand_scale_min, args.demand_scale_max
+        half = args.axis_imbalance_max / 2
+        args.validation_levels = (
+            f"{low!r}:{half!r},{(low + high) / 2!r}:{half!r},{high!r}:{half!r}"
+            if random_level else "1:0,1:0")
+    try:
+        args.validation_levels = tuple(
+            (float(scale), float(imbalance)) for scale, imbalance in
+            (item.split(":") for item in args.validation_levels.split(",")))
+    except ValueError:
+        p.error("--validation-levels must look like 0.5:0.1,1:0.1,1.5:0.1")
+    if not args.validation_levels or not all(
+            math.isfinite(a) and math.isfinite(b) and a > 0 and b >= 0
+            for a, b in args.validation_levels):
+        p.error("--validation-levels needs positive scales and non-negative imbalances")
+    if (random_level or set(args.validation_levels) != {(1.0, 0.0)}) and args.scenario != "lvl":
+        p.error("Demand levels exist only for --scenario lvl")
     possible_episodes = min(args.total_steps, args.episodes) if args.episodes else args.total_steps
     training_end = args.seed_base + possible_episodes
     if any(args.seed_base < args.validation_seed_base + offset <= training_end
-           for offset in (1, 2)):
+           for offset in range(1, len(args.validation_levels) + 1)):
         p.error("Validation seeds overlap the possible training seed range")
     if args.gamma is None:
         args.gamma = .97 if args.reward_mode in ("queue_time", "total_wait", "r1", "r2", "r3", "r4") else .99
@@ -192,12 +246,16 @@ def parse_args(argv=None):
 
 def training_config(args):
     fields = ("algorithm", "scenario", "backend", "python_sim_mode", "episode_horizon", "max_train_seconds", "validate_every", "checkpoint_every",
-              "workers", "rollout_decisions", "rollout_mode", "replay_ratio", "gama_heap_mb", "fast_simulation", "device", "seed_base",
+              "workers", "rollout_decisions", "rollout_mode", "replay_ratio", "learner", "max_learner_lag", "gama_heap_mb", "fast_simulation", "device", "seed_base",
               "validation_seed_base", "lr", "gamma",
               "reward_mode", "r1_ref", "r2_ref", "b_ref", "r2_lambda", "r3_beta",
-              "pressure_lambda", "demand_mode", "max_delay_sq", "buffer_size", "warmup", "batch_size",
+              "pressure_lambda", "demand_mode", "demand_scale_min", "demand_scale_max",
+              "axis_imbalance_max", "validation_levels", "queue_feature_scale", "max_delay_sq", "buffer_size", "warmup", "batch_size",
               "tau", "eps_start", "eps_decay_steps", "eps_min", "model_path")
     config = {name: getattr(args, name) for name in fields}
+    # JSON has no tuples: keep the in-memory config equal to the saved one,
+    # or a resume from training_config.json sees a changed setting.
+    config["validation_levels"] = [list(level) for level in args.validation_levels]
     config["simulation_config"] = args.simulation_config
     if args.algorithm == "rainbow":
         config.update({name: getattr(args, name) for name in
@@ -212,6 +270,8 @@ def training_config(args):
     files = files + ("train/logic/hybrid_agent.py",)
     if args.scenario == "lvl":
         files += ("train/logic/lvl_env.py", "python-simulation/simulation/python_simulation/python_sim.py",
+                  "python-simulation/simulation/python_simulation/python_sim.pxd",
+                  "python-simulation/simulation/python_simulation/_native.py",
                   "python-simulation/simulation/python_simulation/demand.py",
                   "gama-simulation/simulation/models/LeVanLuong.gaml",
                   "python-simulation/simulation/python_simulation/includes/roads.geojson",
@@ -226,13 +286,41 @@ def training_config(args):
                   # simulator as its collision and junction logic evolves.
                   "python-simulation/simulation/python_simulation/junction_conflicts.py",
                   "python-simulation/simulation/python_simulation/junction_negotiation.py",
+                  "python-simulation/simulation/python_simulation/junction_negotiation.pxd",
                   "python-simulation/simulation/python_simulation/sim_config.py",
                   "python-simulation/simulation/python_simulation/safe_collision_guard.py")
-    # gama-simulation/ was removed on 2026-11-16; hash only files present.
+    if args.backend == "python":
+        # GAMA models do not run with the Python backend. A copy of the code
+        # taken to another machine (e.g. Colab) without them must still
+        # resume the same checkpoint.
+        files = tuple(name for name in files if not name.endswith(".gaml"))
+    missing = [name for name in files if not (REPO_DIR / name).exists()]
+    if args.backend == "python" and missing:
+        raise FileNotFoundError("Source files needed by training are missing: " + ", ".join(missing))
+    # GAMA backend: gama-simulation/ was removed on 2026-11-16; hash the files present.
     config["code_sha256"] = {name: hashlib.sha256(
         (REPO_DIR / name).read_bytes()).hexdigest() for name in files
         if (REPO_DIR / name).exists()}
     return config
+
+
+# Settings that change where and how fast training runs, not what is learned:
+# a run may be resumed with other values (e.g. started on a laptop, continued
+# on a Colab GPU with more workers).
+RESUMABLE_CHANGES = ("workers", "device", "max_train_seconds", "learner", "max_learner_lag",
+                     "rollout_mode", "validate_every", "checkpoint_every", "gama_heap_mb")
+
+
+def check_resume_config(saved, current):
+    """Raise unless ``saved`` and ``current`` differ only in RESUMABLE_CHANGES;
+    return the keys that differ."""
+    changed = sorted(key for key in set(saved) | set(current)
+                     if saved.get(key) != current.get(key))
+    blocked = [key for key in changed if key not in RESUMABLE_CHANGES]
+    if blocked:
+        raise ValueError("Resume requires identical training settings and source code "
+                         f"(changed: {', '.join(blocked)})")
+    return changed
 
 
 def actor_seed(episode_seed, learner_decisions, worker=0):
@@ -281,8 +369,13 @@ def _make_actor(agent_class, learner, args, seed):
 
 
 def reward_settings(args):
-    return dict(r1_ref=args.r1_ref, r2_ref=args.r2_ref, b_ref=args.b_ref,
-                r2_lambda=args.r2_lambda, r3_beta=args.r3_beta)
+    # Saved in every checkpoint and handed back to the environment by
+    # evaluate.py, so the observation scale travels with the weights.
+    settings = dict(r1_ref=args.r1_ref, r2_ref=args.r2_ref, b_ref=args.b_ref,
+                    r2_lambda=args.r2_lambda, r3_beta=args.r3_beta)
+    if args.queue_feature_scale != "linear":
+        settings["queue_feature_scale"] = args.queue_feature_scale
+    return settings
 
 
 def spatial_kwargs(args):
@@ -336,13 +429,13 @@ async def collect_rollout(env, actor, args, seed, decision_limit, force_warmup,
     decisions = 0
     while (state["cycle"] < args.episode_horizon and decisions < decision_limit and
            (deadline is None or time.monotonic() < deadline)):
-        observation = featurize(state)
+        observation = featurize(state, getattr(env, "queue_feature_scale", "linear"))
         action = actor.act(observation, action_mask=state["action_mask"],
                            force_random=force_warmup)
         next_state, reward, _, info = await env.step(
             action, horizon=args.episode_horizon, current_state=state)
         if info["bootstrap_valid"]:
-            transitions.append((observation, action, reward, featurize(next_state),
+            transitions.append((observation, action, reward, featurize(next_state, getattr(env, "queue_feature_scale", "linear")),
                                 info["elapsed_seconds"], next_state["action_mask"].copy(),
                                 not info["bootstrap_valid"]))
         actor.decay_epsilon()
@@ -355,6 +448,114 @@ async def collect_rollout(env, actor, args, seed, decision_limit, force_warmup,
 
 
 _PYTHON_PROCESS_ENV = None
+_PROCESS_ACTOR = None
+
+
+def weights_payload(agent, seed):
+    """What a worker needs to act like ``make_actor``: the online network's
+    weights on the CPU and the actor seed. A pickled actor was 4.4 MB (two
+    networks, Adam state, replay) and took ~20-30 ms to build per rollout."""
+    state = {name: tensor.detach().to("cpu", copy=True)
+             for name, tensor in agent.online_net.state_dict().items()}
+    return ("weights", pickle.dumps(state, protocol=pickle.HIGHEST_PROTOCOL), int(seed))
+
+
+def load_actor_payload(payload, args):
+    """A pickled actor, or ``("weights", state, seed)`` loaded into an actor
+    kept by this process (built once like ``make_actor``)."""
+    global _PROCESS_ACTOR
+    if not (isinstance(payload, tuple) and payload and payload[0] == "weights"):
+        return pickle.loads(payload)
+    _, state, seed = payload
+    if _PROCESS_ACTOR is None:
+        _PROCESS_ACTOR = RainbowAgent(
+            lr=args.lr, gamma=args.gamma, buffer_size=1, warmup=1, batch_size=1,
+            tau=args.tau, eps_start=args.eps_start, eps_decay_steps=args.eps_decay_steps,
+            eps_min=args.eps_min, seed=seed, reward_mode=args.reward_mode,
+            device=torch.device("cpu"), **spatial_kwargs(args))
+    actor = _PROCESS_ACTOR
+    actor.online_net.load_state_dict(pickle.loads(state))
+    # As a freshly built actor: action draws and NoisyNet noise from ``seed``.
+    actor.rng = random.Random(seed)
+    torch.manual_seed(seed)
+    return actor
+
+
+class LearnerThread(threading.Thread):
+    """Stores finished rollouts in the replay and runs the gradient updates
+    beside the rollout dispatcher.
+
+    Each rollout is learned exactly as the dispatch loop did it (store, the
+    replay-ratio updates per stored transition, flush the n-step tail), in
+    arrival order. ``lock`` is held for a whole rollout, so outside it the
+    agent never has a half-flushed n-step tail. After each rollout the online
+    weights are published for the next rollouts.
+    """
+
+    def __init__(self, agent, args):
+        super().__init__(name="learner", daemon=True)
+        self.agent, self.args = agent, args
+        self.lock = threading.RLock()
+        self.items = queue.Queue()
+        self.pending = 0            # rollouts queued or being learned
+        self.changed = threading.Condition()
+        self.error = None
+        self.busy_seconds = 0.0
+        self.weights = None
+        self.publish()
+
+    def publish(self):
+        if self.args.algorithm == "rainbow":
+            self.weights = weights_payload(self.agent, 0)[1]
+
+    def submit(self, transitions):
+        with self.changed:
+            self.pending += 1
+        self.items.put(transitions)
+
+    def stop(self):
+        self.items.put(None)
+
+    def run(self):
+        agent, args = self.agent, self.args
+        while True:
+            transitions = self.items.get()
+            if transitions is None:
+                return
+            started = time.monotonic()
+            try:
+                with self.lock:
+                    for observation, action, reward, next_observation, seconds, mask, terminal in transitions:
+                        emitted = agent.store(observation, action, reward, next_observation,
+                                              terminal, seconds=seconds, next_mask=mask)
+                        learn_emitted(agent, args, emitted)
+                    if args.algorithm == "rainbow":
+                        learn_emitted(agent, args, agent.finish_episode())
+                    self.publish()
+            except BaseException as error:  # surfaced by the dispatcher
+                self.error = error
+            finally:
+                self.busy_seconds += time.monotonic() - started
+                with self.changed:
+                    self.pending -= 1
+                    self.changed.notify_all()
+            if self.error is not None:
+                return
+
+    def check(self):
+        if self.error is not None:
+            raise RuntimeError("Learner thread failed") from self.error
+
+    async def wait_below(self, limit):
+        """Wait (without blocking the event loop) until fewer than ``limit``
+        rollouts wait for the learner; ``limit=1`` drains it."""
+        waited = time.monotonic()
+        while True:
+            self.check()
+            with self.changed:
+                if self.pending < limit:
+                    return time.monotonic() - waited
+            await asyncio.sleep(0.002)
 
 
 def collect_python_rollout_process(actor_payload, args, seed, decision_limit,
@@ -378,14 +579,44 @@ def collect_python_rollout_process(actor_payload, args, seed, decision_limit,
         if sim_payload is None:
             raise RuntimeError("Missing Python simulation state for a resumed rollout")
         _PYTHON_PROCESS_ENV.sim = pickle.loads(sim_payload)
-    actor = pickle.loads(actor_payload)
+    actor = load_actor_payload(actor_payload, args)
     result = asyncio.run(collect_rollout(
         _PYTHON_PROCESS_ENV, actor, args, seed, decision_limit, force_warmup,
         parameters=parameters, deadline=deadline, initial_state=initial_state))
-    result["sim_payload"] = (None if result["state"]["cycle"] >= args.episode_horizon
+    result["sim_payload"] = (None if result["state"] is None or result["state"]["cycle"] >= args.episode_horizon
                              else pickle.dumps(_PYTHON_PROCESS_ENV.sim,
                                                protocol=pickle.HIGHEST_PROTOCOL))
     return result
+
+def validation_score(env, state, horizon, default_dt):
+    """Mean queue/cost per simulated second of one finished validation episode."""
+    wait = (env.reward_cost_from_state(state) if env.reward_mode in ("r1", "r2", "r3", "r4")
+            else state["queue_time_integral"])
+    if env.reward_mode == "total_wait":
+        wait += state["external_wait_integral"]
+    return wait / (horizon * getattr(env, "step_seconds", default_dt))
+
+
+_VALIDATION_PROCESS_ENV = None
+
+
+def validate_seed_process(env_bytes, actor_bytes, seed, horizon, parameters, default_dt):
+    """Score one frozen policy on one held-out seed in a dedicated validation process.
+
+    The process owns its own simulation environment, so validation shares
+    nothing with the learner or with the rollout workers.
+    """
+    global _VALIDATION_PROCESS_ENV
+    if _VALIDATION_PROCESS_ENV is None:
+        # One small observation per decision: extra torch threads only oversubscribe the CPU.
+        torch.set_num_threads(1)
+        _VALIDATION_PROCESS_ENV = pickle.loads(env_bytes)
+    env = _VALIDATION_PROCESS_ENV
+    actor = pickle.loads(actor_bytes)
+    state, _, _, _ = asyncio.run(evaluate_episode(
+        env, actor, seed, horizon, None, 0, collect_samples=False, parameters=parameters))
+    return validation_score(env, state, horizon, default_dt)
+
 
 async def amain(args):
     stamp = time.strftime("%Y%m%d_%H%M%S")
@@ -400,9 +631,11 @@ async def amain(args):
     config_path = os.path.join(outdir, "training_config.json")
     if args.resume_dir and os.path.exists(config_path):
         with open(config_path) as stream:
-            if json.load(stream) != config:
-                raise ValueError("Resume requires identical training settings and source code")
-    else:
+            changed = check_resume_config(json.load(stream), config)
+        if changed:
+            print("[Train] Resuming with changed run settings: " + ", ".join(
+                f"{key}" for key in changed))
+    if not (args.resume_dir and os.path.exists(config_path)) or changed:
         with open(config_path, "w") as stream:
             json.dump(config, stream, indent=2, sort_keys=True)
             stream.write("\n")
@@ -413,18 +646,33 @@ async def amain(args):
         with open(demand_manifest_path) as stream:
             demand_manifest = json.load(stream)
 
-    def record_demand(seed, path, digest):
+    def record_demand(seed, path, digest, level=None):
         # Demand generation currently happens in the learner process before
         # worker submission. Keep the read/modify/replace atomic if callers
         # later move this helper onto worker threads.
         with demand_manifest_lock:
             demand_manifest[str(seed)] = {"path": os.path.relpath(path, outdir),
                                           "sha256": digest}
+            if level is not None:
+                scale, imbalance, flows = level
+                demand_manifest[str(seed)].update(
+                    scale=round(scale, 6), axis_imbalance=round(imbalance, 6),
+                    flow_veh_h={arm: round(flow, 3) for arm, flow in flows.items()})
             temporary = demand_manifest_path + ".tmp"
             with open(temporary, "w") as stream:
                 json.dump(demand_manifest, stream, indent=2, sort_keys=True)
                 stream.write("\n")
             os.replace(temporary, demand_manifest_path)
+
+    validation_levels = {args.validation_seed_base + 1 + i: level
+                         for i, level in enumerate(args.validation_levels)}
+
+    def demand_level(seed):
+        """(scale, imbalance) of an episode: fixed for held-out seeds, else drawn from the seed."""
+        if seed in validation_levels:
+            return validation_levels[seed]
+        return sample_demand_level(seed, args.demand_scale_min, args.demand_scale_max,
+                                   args.axis_imbalance_max)
 
     def episode_parameters(seed):
         if args.demand_mode == "model":
@@ -434,9 +682,11 @@ async def amain(args):
             # The GAMA model has no heavy vehicles: its demand stays two-type.
             heavy_ratio = (args.simulation_config["heavy_ratio"]
                            if args.backend == "python" else 0.0)
+            scale, imbalance = demand_level(seed)
+            flows = axis_flows(scale, imbalance)
             digest = generate_lvl_demand(path, seed, args.episode_horizon,
-                                         heavy_ratio=heavy_ratio)
-            record_demand(seed, path, digest)
+                                         heavy_ratio=heavy_ratio, flow_by_arm=flows)
+            record_demand(seed, path, digest, (scale, imbalance, flows))
             return lvl_demand_parameters(path)
         digest = generate_demand(path, seed, args.episode_horizon)
         record_demand(seed, path, digest)
@@ -446,6 +696,7 @@ async def amain(args):
     managers = []
     envs = []
     process_executors = []
+    validation_executors = []
     try:
         if args.backend == "python" and args.workers > 1:
             # "spawn": forking a process that already holds torch threads
@@ -482,6 +733,20 @@ async def amain(args):
             await env.setup()
             envs.append(env)
         env = envs[0]
+        validation_seeds = tuple(sorted(validation_levels))
+        validation_dt = getattr(env, "step_seconds", .2 if args.scenario == "lvl" else .1)
+        validation_parameters = {}
+        validation_env_bytes = None
+        if args.backend == "python":
+            # Validation runs on its own two processes (one per held-out seed),
+            # so neither the learner nor the rollout workers ever wait for it.
+            # Held-out seeds are fixed: their demand is generated once, here.
+            validation_parameters = {seed: episode_parameters(seed)
+                                     for seed in validation_seeds}
+            validation_env_bytes = pickle.dumps(env, protocol=pickle.HIGHEST_PROTOCOL)
+            spawn = multiprocessing.get_context("spawn")
+            validation_executors = [concurrent.futures.ProcessPoolExecutor(
+                max_workers=1, mp_context=spawn) for _ in validation_seeds]
         agent_class = {"qlearning": TabularQAgent, "dqn": FlatDQNAgent,
                        "3dqn": ThreeDQNAgent, "rainbow": RainbowAgent,
                        "hybrid": SpatialHybridAgent}[args.algorithm]
@@ -514,19 +779,120 @@ async def amain(args):
         worker_states = [None] * args.workers
         worker_seeds = [None] * args.workers
         worker_sim_payloads = [None] * args.workers
+        validation_queue = deque()  # frozen-policy jobs in submission order
+        validation_log_path = os.path.join(outdir, "validation_log.csv")
+
+        def record_validation(episode, step, scores, weights=None):
+            """Log one finished validation and keep the best policy; returns a marker."""
+            nonlocal best_validation_queue
+            if len(set(args.validation_levels)) > 1:
+                # Levels differ in size: a geometric mean weighs the same
+                # relative gain at every level equally, instead of letting
+                # the heaviest level decide which policy is best.
+                score = math.exp(sum(math.log(max(x, 1e-12)) for x in scores) / len(scores))
+            else:
+                score = sum(scores) / len(scores)
+            marker = ""
+            if score < best_validation_queue:
+                best_validation_queue = score
+                path = Path(outdir, "best_weights.pt")
+                if weights is None:
+                    agent.save(str(path))
+                else:
+                    # The policy that was scored, not the learner's current weights.
+                    tmp = path.with_suffix(".pt.tmp")
+                    tmp.write_bytes(weights)
+                    os.replace(tmp, path)
+                marker = "  <- best validation queue"
+            with open(validation_log_path, "a", newline="") as f:
+                csv.writer(f).writerow([episode, step, *scores, score])
+            if weights is not None:
+                print(f"[Validation] episode {episode} | step {step} | "
+                      f"score {score:.4f}{marker}", flush=True)
+            return marker
+
+        def submit_validation(job):
+            loop = asyncio.get_running_loop()
+            job["futures"] = [
+                loop.run_in_executor(validation_executors[i], validate_seed_process,
+                                     validation_env_bytes, job["actor"], seed,
+                                     args.episode_horizon, validation_parameters[seed],
+                                     validation_dt)
+                for i, seed in enumerate(validation_seeds)]
+            validation_queue.append(job)
+
+        async def collect_validation(wait=False):
+            """Record finished validations in order; block only when ``wait``."""
+            while validation_queue:
+                job = validation_queue[0]
+                if not all(future.done() for future in job["futures"]):
+                    if not wait:
+                        return
+                    await asyncio.wait(job["futures"])
+                scores = [future.result() for future in job["futures"]]
+                validation_queue.popleft()
+                record_validation(job["episode"], job["step"], scores, job["weights"])
+
+        async def validate_policy(episode, reset_worker0=False):
+            """Score the current policy on the held-out seeds.
+
+            Python backend: freeze it and hand it to the validation processes
+            without waiting. GAMA backend (no spare simulation process): run it
+            here and return the best-so-far marker.
+            """
+            if validation_executors:
+                weights = io.BytesIO()
+                agent.save(weights)
+                actor = make_actor(agent_class, agent, args, args.validation_seed_base)
+                submit_validation(dict(
+                    episode=episode, step=agent.decisions, weights=weights.getvalue(),
+                    actor=pickle.dumps(actor, protocol=pickle.HIGHEST_PROTOCOL)))
+                return ""
+            # Validation must not change the training reward normalizer.
+            normalizer = env._worst_delay_sq
+            scores = []
+            try:
+                for validation_seed in validation_seeds:
+                    last, _, _, _ = await evaluate_episode(
+                        env, agent, validation_seed, args.episode_horizon,
+                        DiscardSamples(), 0, collect_samples=False,
+                        parameters=episode_parameters(validation_seed))
+                    scores.append(validation_score(env, last, args.episode_horizon,
+                                                   validation_dt))
+            finally:
+                env._worst_delay_sq = normalizer
+                if reset_worker0:
+                    # Validation ran on worker 0's environment.
+                    worker_states[0] = None
+                    worker_seeds[0] = None
+            return record_validation(episode, agent.decisions, scores)
+
         if args.resume_dir:
             snapshot = torch.load(os.path.join(outdir, "training_state.pt"),
                                   map_location=agent.device, weights_only=False)
-            if snapshot["config"] != config:
-                raise ValueError("Resume requires identical training settings and source code")
+            check_resume_config(snapshot["config"], config)
             agent.restore_training(snapshot["agent"])
             ep = snapshot["episode"]
             next_seed = snapshot["next_seed"]
             best_validation_queue = snapshot["best_validation_queue"]
-            if process_executors:
-                worker_states = snapshot["worker_states"]
-                worker_seeds = snapshot["worker_seeds"]
-                worker_sim_payloads = snapshot["worker_sim_payloads"]
+            pending_validations = snapshot.get("pending_validations", [])
+            if pending_validations and "best_before_validation" in snapshot:
+                # A validation newer than this checkpoint may have replaced the file.
+                best_path = Path(outdir, "best_weights.pt")
+                tmp = best_path.with_suffix(".pt.tmp")
+                tmp.write_bytes(snapshot["best_before_validation"])
+                os.replace(tmp, best_path)
+            if process_executors and "worker_states" in snapshot:
+                # Another worker count: unfinished episodes beyond it are
+                # dropped (their transitions are already in the replay),
+                # extra workers start new episodes.
+                count = args.workers
+                worker_states = (list(snapshot["worker_states"]) + [None] * count)[:count]
+                worker_seeds = (list(snapshot["worker_seeds"]) + [None] * count)[:count]
+                worker_sim_payloads = (list(snapshot["worker_sim_payloads"]) + [None] * count)[:count]
+                dropped = sum(state is not None for state in snapshot["worker_states"][count:])
+                if dropped:
+                    print(f"[Train] {dropped} unfinished episode(s) of removed workers dropped")
             for worker, normalizer in zip(envs, snapshot["normalizers"]):
                 worker._worst_delay_sq = normalizer
             with open(log_path, newline="") as f:
@@ -540,6 +906,20 @@ async def amain(args):
                 episodes_done = (sum(row[-1] == "1" for row in old_rows[1:ep + 1])
                                  if args.workers > 1 else ep)
             print(f"[Train] Resumed episode {ep}, decision {agent.decisions}")
+            if pending_validations:
+                # A checkpoint can be written while frozen policies are being
+                # scored. Drop newer scores, then replay those validations.
+                if os.path.exists(validation_log_path):
+                    first_pending = min(job["step"] for job in pending_validations)
+                    with open(validation_log_path, newline="") as f:
+                        previous = [row for row in csv.reader(f)
+                                    if int(row[1]) < first_pending]
+                    tmp = validation_log_path + ".tmp"
+                    with open(tmp, "w", newline="") as f:
+                        csv.writer(f).writerows(previous)
+                    os.replace(tmp, validation_log_path)
+                for job in pending_validations:
+                    submit_validation(dict(job))
         else:
             if os.path.exists(log_path):
                 raise FileExistsError("Training output already exists; use --resume-dir")
@@ -553,6 +933,12 @@ async def amain(args):
                         "best_validation_queue": best_validation_queue,
                         "normalizers": [worker._worst_delay_sq for worker in envs],
                         "agent": agent.training_state()}
+            if validation_queue:
+                snapshot["pending_validations"] = [
+                    {key: value for key, value in job.items() if key != "futures"}
+                    for job in validation_queue]
+                if math.isfinite(best_validation_queue):
+                    snapshot["best_before_validation"] = Path(outdir, "best_weights.pt").read_bytes()
             if process_executors:
                 snapshot.update(worker_states=worker_states,
                                 worker_seeds=worker_seeds,
@@ -576,44 +962,37 @@ async def amain(args):
         # Resumed workers rebuild their simulation from the checkpoint once.
         payload_pending = [worker_states[i] is not None for i in range(args.workers)]
 
+        learner = None  # LearnerThread of the async Python path
+        learner_stats = {}
+
         async def validate_and_checkpoint(completed_episode, finished):
             """Validation and checkpoint cadence of one learned rollout."""
-            nonlocal best_validation_queue
+            await collect_validation()
             marker = ""
             if (not time_budget_reached() and
                     ((completed_episode and
                       episodes_done % args.validate_every == 0) or finished)):
-                normalizer = env._worst_delay_sq
-                scores = []
-                try:
-                    for validation_seed in (args.validation_seed_base + 1,
-                                            args.validation_seed_base + 2):
-                        last, _, _, _ = await evaluate_episode(
-                            env, agent, validation_seed, args.episode_horizon,
-                            DiscardSamples(), 0, collect_samples=False,
-                            parameters=episode_parameters(validation_seed))
-                        wait = (env.reward_cost_from_state(last)
-                                if args.reward_mode in ("r1", "r2", "r3", "r4")
-                                else last["queue_time_integral"])
-                        if args.reward_mode == "total_wait":
-                            wait += last["external_wait_integral"]
-                        dt = getattr(env, "step_seconds", .2 if args.scenario == "lvl" else .1)
-                        scores.append(wait / (args.episode_horizon * dt))
-                finally:
-                    env._worst_delay_sq = normalizer
-                score = sum(scores) / len(scores)
-                with open(os.path.join(outdir, "validation_log.csv"), "a", newline="") as f:
-                    csv.writer(f).writerow([episodes_done, agent.decisions, *scores, score])
-                if score < best_validation_queue:
-                    best_validation_queue = score
-                    agent.save(os.path.join(outdir, "best_weights.pt"))
-                    marker = "  <- best validation queue"
-            if (time_budget_reached() or finished or
-                    (completed_episode and
-                     episodes_done % args.checkpoint_every == 0)):
+                if learner is None:
+                    marker = await validate_policy(episodes_done)
+                else:
+                    with learner.lock:  # a consistent copy of the weights
+                        marker = await validate_policy(episodes_done)
+            if (completed_episode and episodes_done % args.checkpoint_every == 0
+                    and not time_budget_reached() and not finished):
+                await save_checkpoint()
+            return marker
+
+        async def save_checkpoint():
+            """Checkpoint after every handed-over rollout has been learned, so
+            the replay matches the worker states saved beside it."""
+            if learner is None:
                 agent.save(os.path.join(outdir, "checkpoint.pt"))
                 save_training_snapshot()
-            return marker
+                return
+            await learner.wait_below(1)
+            with learner.lock:
+                agent.save(os.path.join(outdir, "checkpoint.pt"))
+                save_training_snapshot()
 
         async def run_async_rollouts():
             """Each worker process gets its next rollout as soon as its last
@@ -624,10 +1003,26 @@ async def amain(args):
             order of replay insertions is not reproducible run to run
             (``--rollout-mode sync`` keeps the lock-step order).
             """
-            nonlocal ep, episodes_done, next_seed
+            nonlocal ep, episodes_done, next_seed, learner
             loop = asyncio.get_running_loop()
             inflight = {}
             reserved = [0]  # decisions promised to rollouts in flight
+            if args.learner == "thread":
+                learner = LearnerThread(agent, args)
+                learner.start()
+            max_lag = args.max_learner_lag or args.workers
+            held_back = [0.0]  # seconds new rollouts waited for the learner
+
+            def actor_payload(i):
+                seed = actor_seed(worker_seeds[i], agent.decisions, i)
+                if learner is not None and args.algorithm == "rainbow":
+                    return ("weights", learner.weights, seed)
+                if learner is not None:
+                    with learner.lock:
+                        actor = make_actor(agent_class, agent, args, seed)
+                else:
+                    actor = make_actor(agent_class, agent, args, seed)
+                return pickle.dumps(actor, protocol=pickle.HIGHEST_PROTOCOL)
 
             def submit(i):
                 nonlocal next_seed
@@ -646,13 +1041,11 @@ async def amain(args):
                     worker_seeds[i] = next_seed
                     next_seed += 1
                     parameters = episode_parameters(worker_seeds[i])
-                actor = make_actor(agent_class, agent, args,
-                                   actor_seed(worker_seeds[i], agent.decisions, i))
                 payload = worker_sim_payloads[i] if payload_pending[i] else None
                 payload_pending[i] = False
                 future = loop.run_in_executor(
                     process_executors[i], collect_python_rollout_process,
-                    pickle.dumps(actor, protocol=pickle.HIGHEST_PROTOCOL),
+                    actor_payload(i),
                     args, worker_seeds[i], quota,
                     args.algorithm != "qlearning" and len(agent.buffer) < args.warmup,
                     parameters, deadline, worker_states[i], payload)
@@ -674,12 +1067,16 @@ async def amain(args):
                             continue
                         ep += 1
                         seed = item["seed"]
-                        for observation, action, reward, next_observation, seconds, mask, terminal in item["transitions"]:
-                            emitted = agent.store(observation, action, reward, next_observation, terminal,
-                                                  seconds=seconds, next_mask=mask)
-                            learn_emitted(agent, args, emitted)
-                        if args.algorithm == "rainbow":
-                            learn_emitted(agent, args, agent.finish_episode())
+                        if learner is not None:
+                            learner.check()
+                            learner.submit(item["transitions"])
+                        else:
+                            for observation, action, reward, next_observation, seconds, mask, terminal in item["transitions"]:
+                                emitted = agent.store(observation, action, reward, next_observation, terminal,
+                                                      seconds=seconds, next_mask=mask)
+                                learn_emitted(agent, args, emitted)
+                            if args.algorithm == "rainbow":
+                                learn_emitted(agent, args, agent.finish_episode())
                         for _ in range(item["decisions"]):
                             agent.decay_epsilon()
                         state = item["state"]
@@ -710,14 +1107,34 @@ async def amain(args):
                               f"queue={state['current_queue_length']:2d} | "
                               f"{item['wall']:5.1f}s{marker}", flush=True)
                         if not finished:
+                            if learner is not None:
+                                # Keep the replay ratio: hold new work back
+                                # while the learner is ``max_lag`` rollouts behind.
+                                held_back[0] += await learner.wait_below(max_lag)
                             submit(i)
+                if learner is not None:
+                    await learner.wait_below(1)
             except BaseException:
                 for future in inflight:
                     future.cancel()
                 raise
+            finally:
+                if learner is not None:
+                    learner.stop()
+                    learner.join(timeout=600)
+                    learner_stats.update(
+                        learner="thread", learner_busy_seconds=round(learner.busy_seconds, 2),
+                        rollouts_held_back_seconds=round(held_back[0], 2), max_learner_lag=max_lag)
+                    learner.check()
+                    learner = None
 
         if process_executors and args.rollout_mode == "async":
             await run_async_rollouts()
+            learner_stats["rollout_phase_seconds"] = round(time.monotonic() - train_started, 2)
+            await collect_validation(wait=True)
+            # All in-flight results are now reflected in one resumable checkpoint.
+            agent.save(os.path.join(outdir, "checkpoint.pt"))
+            save_training_snapshot()
 
         while (not (process_executors and args.rollout_mode == "async") and
                agent.decisions < args.total_steps and
@@ -810,39 +1227,13 @@ async def amain(args):
                            item["simulated_cycles"], int(completed_episode)]
                     with open(log_path, "a", newline="") as f:
                         csv.writer(f).writerow(row)
+                    await collect_validation()
                     marker = ""
                     if (not time_budget_reached() and
                             ((completed_episode and
                               episodes_done % args.validate_every == 0) or finished)):
-                        normalizer = env._worst_delay_sq
-                        scores = []
-                        try:
-                            for validation_seed in (args.validation_seed_base + 1,
-                                                    args.validation_seed_base + 2):
-                                last, _, _, _ = await evaluate_episode(
-                                    env, agent, validation_seed, args.episode_horizon,
-                                    DiscardSamples(), 0, collect_samples=False,
-                                    parameters=episode_parameters(validation_seed))
-                                wait = (env.reward_cost_from_state(last)
-                                        if args.reward_mode in ("r1", "r2", "r3", "r4")
-                                        else last["queue_time_integral"])
-                                if args.reward_mode == "total_wait":
-                                    wait += last["external_wait_integral"]
-                                dt = getattr(env, "step_seconds", .2 if args.scenario == "lvl" else .1)
-                                scores.append(wait / (args.episode_horizon * dt))
-                        finally:
-                            env._worst_delay_sq = normalizer
-                            if not process_executors:
-                                # Validation ran on worker 0's environment.
-                                worker_states[0] = None
-                                worker_seeds[0] = None
-                        score = sum(scores) / len(scores)
-                        with open(os.path.join(outdir, "validation_log.csv"), "a", newline="") as f:
-                            csv.writer(f).writerow([episodes_done, agent.decisions, *scores, score])
-                        if score < best_validation_queue:
-                            best_validation_queue = score
-                            agent.save(os.path.join(outdir, "best_weights.pt"))
-                            marker = "  <- best validation queue"
+                        marker = await validate_policy(
+                            episodes_done, reset_worker0=not process_executors)
                     if (time_budget_reached() or finished or
                             (completed_episode and
                              episodes_done % args.checkpoint_every == 0)):
@@ -871,7 +1262,7 @@ async def amain(args):
             decisions = 0
             done = False
             while not done and agent.decisions < args.total_steps:
-                state_vec = featurize(state)
+                state_vec = featurize(state, getattr(env, "queue_feature_scale", "linear"))
                 # The paper fills N_min with uniformly random legal transitions
                 # before starting gradient updates, independently of epsilon.
                 action = agent.act(state_vec, action_mask=state["action_mask"],
@@ -880,7 +1271,7 @@ async def amain(args):
                 next_state, reward, _, info = await env.step(
                     action, horizon=args.episode_horizon, current_state=state)
                 if info["bootstrap_valid"]:
-                    emitted = agent.store(state_vec, action, reward, featurize(next_state),
+                    emitted = agent.store(state_vec, action, reward, featurize(next_state, getattr(env, "queue_feature_scale", "linear")),
                                           not info["bootstrap_valid"],
                                           seconds=info["elapsed_seconds"],
                                           next_mask=next_state["action_mask"])
@@ -909,36 +1300,12 @@ async def amain(args):
             with open(log_path, "a", newline="") as f:
                 csv.writer(f).writerow(row)
 
+            await collect_validation()
             marker = ""
             if (not time_budget_reached() and
                     (ep % args.validate_every == 0 or agent.decisions >= args.total_steps or
                      ep == args.episodes)):
-                # Validation must not change the training reward normalizer.
-                normalizer = env._worst_delay_sq
-                scores = []
-                try:
-                    for validation_seed in (args.validation_seed_base + 1,
-                                            args.validation_seed_base + 2):
-                        last, _, _, _ = await evaluate_episode(env, agent, validation_seed,
-                            args.episode_horizon, DiscardSamples(), 0,
-                            collect_samples=False,
-                            parameters=episode_parameters(validation_seed))
-                        wait = (env.reward_cost_from_state(last)
-                                if args.reward_mode in ("r1", "r2", "r3", "r4")
-                                else last["queue_time_integral"])
-                        if args.reward_mode == "total_wait":
-                            wait += last["external_wait_integral"]
-                        dt = getattr(env, "step_seconds", .2 if args.scenario == "lvl" else .1)
-                        scores.append(wait / (args.episode_horizon * dt))
-                finally:
-                    env._worst_delay_sq = normalizer
-                score = sum(scores) / len(scores)
-                with open(os.path.join(outdir, "validation_log.csv"), "a", newline="") as f:
-                    csv.writer(f).writerow([ep, agent.decisions, *scores, score])
-                if score < best_validation_queue:
-                    best_validation_queue = score
-                    agent.save(os.path.join(outdir, "best_weights.pt"))
-                    marker = "  <- best validation queue"
+                marker = await validate_policy(ep)
             if (time_budget_reached() or ep % args.checkpoint_every == 0 or
                     agent.decisions >= args.total_steps or ep == args.episodes):
                 agent.save(os.path.join(outdir, "checkpoint.pt"))
@@ -953,6 +1320,10 @@ async def amain(args):
                   f"queue={state['current_queue_length']:2d} | {wall:5.1f}s{marker}")
 
             episodes_done = ep
+        if validation_queue:
+            # The loops above never waited for validation; collect what is still running.
+            await collect_validation(wait=True)
+            save_training_snapshot()
         # 4. Luu weights cuoi cung
         final_path = os.path.join(outdir, "dqn_weights.pt")
         agent.save(final_path)
@@ -975,6 +1346,14 @@ async def amain(args):
                    "train_wall_seconds": round(train_elapsed, 2),
                    "aggregate_simulated_seconds": round(simulated_seconds, 2),
                    "decisions_per_second": round(agent.decisions / train_elapsed, 5),
+                   # Rollout phase only: without the final wait for queued
+                   # validations and the last checkpoint.
+                   "rollout_phase_seconds": learner_stats.get("rollout_phase_seconds"),
+                   "decisions_per_second_rollout_phase": (
+                       round(agent.decisions / learner_stats["rollout_phase_seconds"], 5)
+                       if learner_stats.get("rollout_phase_seconds") else None),
+                   **{key: value for key, value in learner_stats.items()
+                      if key != "rollout_phase_seconds"},
                    "simulated_seconds_per_wall_second": round(simulated_seconds / train_elapsed, 5),
                    "training_config": config,
                    "source_sha256": config["code_sha256"],
@@ -985,8 +1364,8 @@ async def amain(args):
                        [min(int(row["seed"]) for row in completed_rows),
                         max(int(row["seed"]) for row in completed_rows)]
                        if completed_rows else []),
-                   "validation_seeds": [args.validation_seed_base + 1,
-                                        args.validation_seed_base + 2],
+                   "validation_seeds": list(validation_seeds),
+                   "validation_levels": [list(level) for level in args.validation_levels],
                    "time_metric_semantics": (
                        "LVL average_waiting_time is cumulative queue-time integral / created; "
                        "average_travel_time is cumulative system-time integral / passed; "
@@ -1005,7 +1384,7 @@ async def amain(args):
         print(f"[Train] Log huan luyen    : {log_path}")
         print(f"[Train] Train wall time    : {train_elapsed:.1f}s")
     finally:
-        for executor in process_executors:
+        for executor in process_executors + validation_executors:
             executor.shutdown(wait=True, cancel_futures=True)
         if args.start_server and not args.keep_server:
             # These workspaces and JVMs belong only to this training run.
