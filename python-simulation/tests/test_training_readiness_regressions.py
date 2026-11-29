@@ -1,4 +1,5 @@
 """Regressions for the Python training simulator's operational contract."""
+import pickle
 import unittest
 
 from python_simulation.python_sim import LeVanLuongSimulator, DT
@@ -7,6 +8,36 @@ from python_simulation.vehicle_geometry import footprint, polygons_overlap
 
 
 class TrainingReadinessRegressions(unittest.TestCase):
+    def test_driving_features_round_trip_and_historical_runs(self):
+        names = ("queue_anticipation", "dynamic_filtering", "reactive_startup")
+        default = load_sim_config()
+        self.assertTrue(all(default[name] for name in names))
+        old = load_sim_config(config={"training_config": {"simulation_config": {}}})
+        self.assertTrue(all(old[name] is False for name in names))
+        mixed = load_sim_config(config={"dynamic_filtering": False})
+        self.assertEqual(load_sim_config(config={"simulation_config": mixed}), mixed)
+        sim = LeVanLuongSimulator(flow_per_approach=0, **mixed)
+        self.assertEqual(tuple(getattr(sim, name) for name in names), (True, False, True))
+        parity = LeVanLuongSimulator(flow_per_approach=0, mode="gama_2025_6_4", **default)
+        self.assertTrue(all(getattr(parity, name) is False for name in names))
+        with self.assertRaises(ValueError):
+            LeVanLuongSimulator(queue_anticipation="false")
+
+    def test_worker_saved_before_queue_spreading_uses_its_original_rules(self):
+        sim = LeVanLuongSimulator(seed=18, flow_per_approach=0)
+        params = sim._negotiation.negotiator.p
+        for name in ("queue_anticipation", "dynamic_filtering", "reactive_startup",
+                     "gap_seek", "gap_seek_moves"):
+            delattr(sim, name)
+        del params.left_row_width
+        del params.through_rows
+        worker = pickle.loads(pickle.dumps(sim))
+        self.assertFalse(worker.queue_anticipation or worker.dynamic_filtering or
+                         worker.reactive_startup or worker.gap_seek)
+        self.assertEqual(worker.gap_seek_moves, 0)
+        self.assertEqual(worker._negotiation.negotiator.p.left_row_width, 0)
+        self.assertFalse(worker._negotiation.negotiator.p.through_rows)
+
     def test_training_switch_observes_every_clearance_tick(self):
         for yellow, all_red in ((4.0, 2.0), (4.0, 0.0), (0.0, 0.0)):
             with self.subTest(yellow=yellow, all_red=all_red):

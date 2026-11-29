@@ -18,7 +18,7 @@ class SafeStartupIntegrationTests(unittest.TestCase):
     def test_green_onset_snapshot_releases_staggered_queue(self):
         sim = LeVanLuongSimulator(
             seed=1, flow_per_approach=0, green_lvl=50, green_hdt=40,
-            all_red=3,
+            all_red=3, reactive_startup=False,
         )
         # Make the timing visible in only a few ticks while retaining the
         # production scheduler and movement path.

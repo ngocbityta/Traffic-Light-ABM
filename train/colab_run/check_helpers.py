@@ -36,7 +36,7 @@ def native():
     print("OK native extensions loaded")
 
 
-def simhash(out, seed, scale, imbalance, ticks):
+def simhash(out, seed, scale, imbalance, ticks, sim_config=None):
     """Per-tick hash of the whole simulator state (compare native vs pure Python)."""
     from python_simulation.python_sim import LeVanLuongSimulator, Vehicle
     from python_simulation.demand import axis_flows, generate_demand
@@ -52,7 +52,7 @@ def simhash(out, seed, scale, imbalance, ticks):
             return repr(x)
         return type(x).__name__
 
-    cfg = load_sim_config()
+    cfg = load_sim_config(sim_config)
     seed, ticks = int(seed), int(ticks)
     path = Path(tempfile.gettempdir()) / f"check_demand_{seed}_{scale}_{imbalance}.csv"
     generate_demand(path, seed, 8000, heavy_ratio=cfg["heavy_ratio"],
@@ -69,7 +69,9 @@ def simhash(out, seed, scale, imbalance, ticks):
         for v in sim.vehicles:
             h.update(("|".join(enc(getattr(v, n)) for n in fields) + ";").encode())
         h.update(enc((sim.cycle, sim.phase, sim.created, sim.passed, sim.system_time_integral,
-                      sim.queue_time_integral, sim.jam_removed)).encode())
+                      sim.queue_time_integral, sim.weighted_delay_integral,
+                      sim.jam_removed, dict(sim.zone_arrivals), dict(sim.stopline_crossings),
+                      len(sim.zone_stop_time))).encode())
         hashes.append(h.hexdigest()[:16])
     Path(out).write_text(json.dumps({"hashes": hashes, "passed": sim.passed,
                                      "vehicles": len(sim.vehicles)}))
@@ -91,14 +93,15 @@ def config(*train_args):
     args = parse_args(list(train_args))
     c = training_config(args)
     c_view = dict(c, total_steps=args.total_steps)
-    keys = ("algorithm", "reward_mode", "total_steps", "episode_horizon", "gamma", "lr",
+    keys = ("algorithm", "reward_mode", "state_version", "total_steps", "episode_horizon", "gamma", "lr",
             "buffer_size", "warmup", "batch_size", "n_step", "c51_atoms", "c51_v_min",
             "c51_v_max", "demand_scale_min", "demand_scale_max", "axis_imbalance_max",
             "validation_levels", "queue_feature_scale")
     for key in keys:
         print(f"  {key} = {c_view.get(key)}")
-    expected = {"algorithm": "rainbow", "reward_mode": "r1", "total_steps": 5_000_000,
-                "c51_atoms": 201, "c51_v_min": -8000.0, "demand_scale_min": 0.5,
+    expected = {"algorithm": "rainbow", "reward_mode": "r4", "state_version": "v5",
+                "total_steps": 2_000_000, "gamma": 0.99,
+                "c51_atoms": 301, "c51_v_min": -12000.0, "demand_scale_min": 0.5,
                 "demand_scale_max": 1.3, "axis_imbalance_max": 0.2,
                 "queue_feature_scale": "log",
                 "validation_levels": [[0.5, 0.1], [0.9, 0.1], [1.3, 0.1]]}
@@ -111,6 +114,10 @@ def config(*train_args):
             ok = got == value
         if not ok:
             fail(f"{key} = {got}, expected {value}")
+    sim_cfg = c.get("simulation_config", {})
+    if (sim_cfg.get("signal_control") != "extend" or sim_cfg.get("all_red") != 0.0
+            or sim_cfg.get("observation_zone") != 50.0):
+        fail(f"unexpected simulation_config for v5+extend: {sim_cfg}")
     from train.logic.train import check_resume_config
     if check_resume_config(json.loads(json.dumps(c)), c):
         fail("config does not survive the JSON round trip")
@@ -162,9 +169,11 @@ def run(run_dir):
         fail("validation_log must hold episode, step, 3 level scores, score")
     best = torch.load(run_dir / "best_weights.pt", map_location="cpu", weights_only=False)
     settings = best.get("reward_settings", {})
-    print(f"  best_weights: reward_settings {settings}, atoms {best.get('atoms')}, v_min {best.get('v_min')}")
-    if settings.get("queue_feature_scale") != "log" or best.get("atoms") != 201:
-        fail("checkpoint does not carry the observation scale or the C51 support")
+    print(f"  best_weights: state_version {best.get('state_version')}, reward_settings {settings}, "
+          f"atoms {best.get('atoms')}, v_min {best.get('v_min')}")
+    if (best.get("state_version") != "v5" or settings.get("state_version") != "v5"
+            or best.get("atoms") != 301 or best.get("v_min") != -12000.0):
+        fail("checkpoint does not carry state_version='v5' or the C51 support [-12000, 0] / 301 atoms")
     print("OK run files")
 
 

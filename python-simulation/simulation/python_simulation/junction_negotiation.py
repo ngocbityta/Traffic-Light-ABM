@@ -234,6 +234,18 @@ class NegotiationParams:
     # Longitudinal bunching (m) for a follower to join a crossing group:
     # Vu & Shimizu (2010) l0 = 4 m to the nearest member.
     group_gap: float = 4.0
+    # Width (sublanes, from the inner edge of the connector) of the row that
+    # left turners waiting in the junction spread into; riders beyond it
+    # form a second row behind (observed at Le Van Luong - Hoang Dao Thuy:
+    # one or two rows of about five motorbikes). With 5 the rows of two
+    # opposing left turns never meet on this layout; with 6 NE_SE and SW_NW
+    # overlap at 16-24 m. 0 keeps the rule before 28/11/2026 (two sublanes
+    # either side, no band).
+    left_row_width: int = 5
+    # Through motorbikes held inside the junction spread over the free width
+    # of their connector in the same way (28/11/2026); False keeps them in
+    # their sublane behind the vehicle that holds them.
+    through_rows: bool = True
     # Storage for minors waiting inside the junction, per approach, in
     # motorbike equivalents (car = 2). Further minors wait at the stop line.
     wait_storage: int = 10**6
@@ -253,6 +265,9 @@ class NegotiationParams:
     # longest-held vehicle is released to squeeze through (nhich qua): it
     # creeps forward under the body-overlap guard only.
     squeeze_after: float = 8.0
+    # A leftover held this long after 2 * squeeze_after keeps new-phase
+    # vehicles from slipping ahead of it (see ``_starving``).
+    starve_window: float = 20.0
     # Gap acceptance of left turners against a green through stream.
     # "logit": binary logit of Vu & Shimizu (2010), Table 1, separate for
     # motorcycle and car leaders, one random draw per (left turner, through
@@ -310,6 +325,12 @@ class NegotiationParams:
     evade_leader_gap: float = 4.0
     evade_pet: float = 0.5
 
+    def __setstate__(self, state):
+        # Older workers used the unbounded left queue and fixed through lanes.
+        self.__dict__.update(state)
+        self.__dict__.setdefault("left_row_width", 0)
+        self.__dict__.setdefault("through_rows", False)
+
 
 def travel_time(distance, v0, accel, vmax):
     """Time to cover ``distance`` from ``v0`` accelerating at ``accel`` to ``vmax``."""
@@ -337,12 +358,22 @@ def braking_arrival(distance, v0, decel):
     return (v0 - math.sqrt(disc)) / decel
 
 
+
+
 @dataclass
 class PairDecision:
     first: str
     second: str
     zone_second: Zone | None
     reason: str
+
+
+@dataclass(frozen=True)
+class _LeftTurnWait:
+    exposure: tuple[float, float]
+    leader: str | None = None
+    leader_front: float = 0.0
+    reassess_at: float = 0.0
 
 
 class JunctionNegotiator:
@@ -369,8 +400,10 @@ class JunctionNegotiator:
         self.last_decisions: list[PairDecision] = []
         self.forced_events: list[tuple[float, str]] = []
         self._hard_held: dict[str, list] = {}
+        self._prev_hard_held: set[str] = set()
         # Random stream id (the simulator seed) and gap events already accepted.
         self.seed = 0
+        self._waiting_left: dict[str, _LeftTurnWait] = {}
         self._accepted: set[tuple[str, str]] = set()
         self._seen_gaps: set[tuple[str, str]] = set()
         # (minor vid, major vid): the minor gave way to a major that ran in
@@ -462,6 +495,29 @@ class JunctionNegotiator:
     @cython.annotation_typing(True)
     def clearing(ag: Agent):
         return ag.on_junction and not ag.arm_green
+
+    def _starving(self, c: Agent):
+        """A leftover held between 2 * ``squeeze_after`` and that plus
+        ``starve_window`` s: no new-phase vehicle may slip ahead of it (weave
+        and the box check treat it as not stuck), whatever holds it.
+
+        Before, a leftover that was hard-held on the previous tick stayed
+        "stuck" (weavers allowed ahead) for good. In a box where leftover
+        left turners and opposing through leftovers hold each other, every
+        new-phase vehicle that slipped in ahead re-blocked one of them, so
+        the knot lasted as long as the new phase kept coming: a through
+        leftover stood 57 s in the box (seed 42000303, demand x1.1,
+        fixed plan, t = 1060-1117 s). With the inflow paused the leftovers
+        sort themselves out; if one still cannot move after the window, the
+        old rule applies again (weaving past a hard-held leftover), so a
+        leftover that is truly stuck cannot hold the new phase for ever."""
+        held = c.hold_time
+        start = 2.0 * self.p.squeeze_after
+        if held < start:
+            return False
+        if held < start + getattr(self.p, "starve_window", 20.0):
+            return True
+        return c.vid not in self._prev_hard_held
 
     @staticmethod
     @cython.annotation_typing(True)
@@ -683,7 +739,13 @@ class JunctionNegotiator:
         # is not coming: waiting for it (a right turner parked in the merge
         # it must leave, yielding to a car that is itself blocked) closes a
         # ring that nothing else opens.
-        stuck = c.stalled or (c.speed < 0.5 and c.hold_time >= self.p.squeeze_after)
+        # Do not permanently starve a clearing vehicle that has open road ahead
+        # and is held only by weave/ahead streams once it waits 2*squeeze_after.
+        far_enough = all(q.b_in - c.front >= 3.0 for q in zones)
+        stuck = far_enough and (
+            c.stalled or (c.speed < 0.5 and c.hold_time >= self.p.squeeze_after and
+                          not self._starving(c))
+        )
         behind = ahead = True
         for q in zones:
             g_in, g_out = self.arrival(g, q.a_in), self.leave(g, q.a_out)
@@ -789,11 +851,14 @@ class JunctionNegotiator:
         return "block", "gap"
 
     # ------------------------------------------------------------ main step
-    def decide(self, agents: Iterable[Agent], now=0.0):
+    def decide(self, agents: Iterable[Agent], now=0.0, body_blocks=()):
         """Return ``(stop, commits)``.
 
         ``stop`` maps vid to ``(stop_s, obstacle_speed)`` (``inf`` = free);
         ``commits`` is the set of minors that commit to crossing this tick.
+        ``body_blocks`` is optional ``(blocked_vid, blocker_vid)`` pairs from
+        physical body-overlap resolution so wait cycles closed by tight body
+        contacts are still visible to cycle breaking and ring squeeze.
         """
         agents = list(agents)
         stop = {ag.vid: (INF, 0.0) for ag in agents}
@@ -812,6 +877,7 @@ class JunctionNegotiator:
         # on real timing (not merely share a zone with one), each with the
         # speed of the slowest leftover it yields to.
         self.clearing_holds = {}
+        pending_box_checks = []
 
         def uncleared(a, b):
             k = (a.vid, b.vid)
@@ -902,11 +968,26 @@ class JunctionNegotiator:
                         if mode == "behind":
                             continue  # g reaches the zone after c has gone
                         if mode == "ahead" and self.p.box_clear and not g.on_junction:
-                            # With the box kept clear g is held at the stop
-                            # line until the leftover has gone. Giving it the
-                            # zone as well made each wait for the other.
-                            mode = "wait"
+                            tg = self.timegap(g)
+                            pure_ahead = all(self.arrival(c, q.b_in) >= self.leave(g, q.a_out) + tg
+                                             for q in seen_g)
+                            stuck_far = all(q.b_in - c.front >= 3.0 for q in seen_g) and (
+                                c.stalled or (c.speed < 0.5 and
+                                              c.hold_time >= self.p.squeeze_after and
+                                              not self._starving(c))
+                            )
+                            if pure_ahead or stuck_far:
+                                pending_box_checks.append((g, c, seen_g))
+                                if g.vid not in pending_ids:
+                                    continue
+                            else:
+                                mode = "wait"
                         if mode == "ahead":
+                            if g.vid in pending_ids:
+                                # The minor gate below evaluates these zones in path
+                                # order. An additional weave edge would keep the
+                                # foe waiting even when that gate returns the claim.
+                                continue
                             # Lach doan: g slips through ahead of the leftover
                             # vehicle, which waits a moment if it must.
                             edges.append([g, c, [q.swapped() for q in seen_g], "weave"])
@@ -978,7 +1059,7 @@ class JunctionNegotiator:
                 item[0], item[1] = item[1], item[0]
                 item[2] = [q.swapped() for q in item[2]]
                 item[3] = "clearing"
-        self._break_cycles(edges)
+        self._break_cycles(edges, body_blocks)
 
         # Minor gate with creeping (nhich dan / cuop duong). A left turner does
         # not wait for one gap across the whole opposing stream: it enters the
@@ -997,7 +1078,38 @@ class JunctionNegotiator:
         active = [ag for ag in agents if not ag.passive and ag.vid not in pending_ids]
         first_over = {}   # foe vid -> minors that go ahead of it this tick
         claimed = []      # (minor, zones on its path it may enter this tick)
-        for m in sorted(pending, key=lambda g: -g.front):
+        # Riders that actually stopped at the opposing stream form a front
+        # row. Remember its exposed side even on the tick the foe disappears.
+        previous = getattr(self, "_waiting_left", {})
+        staged = {m.vid: m for m in pending if m.vid in previous and
+                  m.speed < 0.5 and m.on_junction and not m.stalled}
+        watching = {vid: previous[vid] for vid in staged}
+        self._waiting_left = {}
+        by_id = {ag.vid: ag for ag in agents}
+
+        def start_neighbours(m):
+            if (m.vid not in staged or m.vid in self._hard_held or
+                    stop[m.vid][0] - m.front <= 1.0):
+                return
+            del staged[m.vid]
+            # Neighbours link a continuous row. Its far end must see the
+            # same start even if it is several sublanes away from m.
+            remaining = dict(staged)
+            front_row = [m]
+            while front_row:
+                neighbour = front_row.pop()
+                for vid, g in tuple(remaining.items()):
+                    if (g.corridor == neighbour.corridor and
+                            abs(g.front - neighbour.front) <= self.p.group_gap and
+                            abs(g.connector_shift - neighbour.connector_shift) <= self.p.group_gap and
+                            self.laterally_apart(g, neighbour, margin=0.0)):
+                        watching[vid] = _LeftTurnWait(previous[vid].exposure, m.vid,
+                                                      m.front, now + 0.8)
+                        front_row.append(remaining.pop(vid))
+
+        for m in sorted(pending, key=lambda g: (
+                previous[g.vid].exposure if g.vid in staged else (INF, INF),
+                -g.front, g.vid if g.vid in staged else "")):
             items = []  # (zone on m's path, foe)
             m_corridor, m_arm, m_movement = m.corridor, m.arm, m.movement
             for f in active + [c for c, _ in claimed]:
@@ -1007,19 +1119,40 @@ class JunctionNegotiator:
                     continue
                 for q in uncleared(m, f):
                     items.append((q, f))
+            watch = watching.get(m.vid)
+            if watch is not None and watch.leader is not None:
+                neighbour = by_id.get(watch.leader)
+                # Give the next driver a visible cue. If the starter is
+                # blocked again, the timeout lets its neighbours reconsider.
+                if (neighbour is not None and now < watch.reassess_at and
+                        neighbour.front < watch.leader_front + 0.15 and
+                        not any(self.in_zone(m, q.a_in, q.a_out) for q, _ in items)):
+                    stop[m.vid] = (min(m.front, stop[m.vid][0]), 0.0)
+                    self._waiting_left[m.vid] = watch
+                    continue
             if not items:
+                start_neighbours(m)
                 if m.on_junction:
                     commits.add(m.vid)
                     m.commit_time = now
                 continue
             items.sort(key=lambda it: it[0].a_in)
+            # A group follower can take a cue only from a nearby member
+            # already moving ahead of this foe.
             leader = None
             for g in pending:
-                if (g is not m and g.arm == m.arm and g.turn == m.turn and
-                        g.front > m.front and m.front >= g.back - self.p.group_gap):
+                if (g.arm != m.arm or g.turn != m.turn or g.front <= m.front or
+                        m.front < g.back - self.p.group_gap):
+                    continue
+                if m.turn == "left" and (g.speed < 0.5 or g.corridor != m_corridor or
+                        abs(g.connector_shift - m.connector_shift) > self.p.group_gap):
+                    continue
+                if leader is None or g.front < leader.front:
                     leader = g
+                if m.turn != "left":
                     break
             target, taken, blocker = INF, [], None
+            rev_claims = []
             for q, f in items:
                 if q.a_in >= target:
                     break
@@ -1028,13 +1161,14 @@ class JunctionNegotiator:
                     self.clearing_holds[m.vid] = min(
                         f.speed, self.clearing_holds.get(m.vid, INF))
                 if verdict == "ok":
-                    if mode in ("ahead", "forced", "group", "claimed"):
-                        edges.append([m, f, [q.swapped()], mode if mode != "claimed" else "in_zone"])
+                    if mode in ("ahead", "forced", "group"):
+                        rev_claims.append((q, f, mode))
+                    elif mode == "claimed":
+                        edges.append([m, f, [q.swapped()], "in_zone"])
                         first_over.setdefault(f.vid, []).append(m)
-                        if mode in ("forced", "group"):
-                            self.stats[mode] += 1
-                            self.forced_events.append((now, m.vid))
-                    taken.append(q)
+                        taken.append(q)
+                    else:
+                        taken.append(q)
                     continue
                 if not self.can_stop(m, q.a_in) and (
                         self.can_stop(f, q.b_in) or
@@ -1045,8 +1179,34 @@ class JunctionNegotiator:
                     taken.append(q)
                     continue
                 target = min(target, q.a_in - m.min_gap)
+                if (blocker is None and m.turn == "left" and m.on_junction and
+                        m.speed < 0.5 and f.turn == "through" and f.arm_green and
+                        q.kind == "cross" and target - m.front <= 1.0):
+                    # The upstream edge on the foe's path faces the oncoming
+                    # flow. Distance to our own zone breaks geometric ties.
+                    self._waiting_left[m.vid] = _LeftTurnWait((q.b_in, q.a_in - m.front))
                 blocker = blocker or f
                 minor_waits.append((f, m))
+            if (math.isfinite(target) and rev_claims and
+                    m.speed < 0.5 and m.hold_time >= self.p.squeeze_after and
+                    target - m.front <= 1.5 + m.min_gap):
+                # A minor already stopped against a downstream wait point for
+                # squeeze_after s cannot clear earlier zones: withdraw
+                # ahead/forced/group claims that pin foes behind that stop.
+                for q, f, _ in rev_claims:
+                    target = min(target, q.a_in - m.min_gap)
+                    blocker = blocker or f
+                    minor_waits.append((f, m))
+                rev_claims = []
+            if target - m.front > 1.0:
+                start_neighbours(m)
+            for q, f, mode in rev_claims:
+                edges.append([m, f, [q.swapped()], mode])
+                first_over.setdefault(f.vid, []).append(m)
+                if mode in ("forced", "group"):
+                    self.stats[mode] += 1
+                    self.forced_events.append((now, m.vid))
+                taken.append(q)
             claimed.append((m, taken))
             if math.isfinite(target):
                 self.stats["minor_wait"] += 1
@@ -1056,9 +1216,11 @@ class JunctionNegotiator:
             else:
                 self.stats["minor_gap"] += 1
 
-        self._release_blocked_minor_claims(edges, minor_waits, stop, agents)
+        self._release_blocked_minor_claims(edges, minor_waits, stop, agents, body_blocks)
+        self._break_cycles(edges, body_blocks)
 
-        for first, second, seen, reason in edges:
+        def eval_edge(item):
+            first, second, seen, reason = item
             target = INF
             for zs in seen:  # a_* on the second vehicle's path
                 if first.back >= zs.b_out or second.back >= zs.a_out:
@@ -1072,31 +1234,101 @@ class JunctionNegotiator:
                     if t_second >= self.leave(first, zs.b_out) + self.follow_gap(second):
                         continue
                 target = min(target, zs.a_in - second.min_gap)
-            if target < stop[second.vid][0]:
-                stop[second.vid] = (target, 0.0)
-            if math.isfinite(target):
-                self.stats[reason] = self.stats.get(reason, 0) + 1
-                decisions.append(PairDecision(first.vid, second.vid, seen[0], reason))
+            return target
+
+        base_stop = dict(stop)
+        edge_targets = [eval_edge(it) for it in edges]
+        for item, target in zip(edges, edge_targets):
+            if target < stop[item[1].vid][0]:
+                stop[item[1].vid] = (target, 0.0)
         # Box rule: a green vehicle never stops with its body inside a zone
         # that a vehicle left over from the previous phase still has to cross.
         leftovers = [c for c in agents if self.clearing(c) and not c.passive]
-        if leftovers:
+
+        def apply_box_rule(subset=None, count_stats=True):
+            pulled = {}
+            if not leftovers:
+                return pulled
             for g in agents:
+                if subset is not None and g.vid not in subset:
+                    continue
                 if g.passive or self.clearing(g) or not math.isfinite(stop[g.vid][0]):
                     continue
-                zs = []
-                for c in leftovers:
-                    if c.arm == g.arm:
-                        continue
-                    zs.extend(q for q in uncleared(g, c) if g.front <= q.a_in)
+                zs = [q for c in leftovers if c.arm != g.arm
+                      for q in uncleared(g, c) if g.front <= q.a_in]
                 if not zs:
                     continue
-                target, spd = stop[g.vid]
+                orig_target, spd = stop[g.vid]
+                target = orig_target
                 for q in sorted(zs, key=lambda q: -q.a_in):
                     if q.a_in - g.min_gap < target < q.a_out + g.length + g.min_gap:
                         target, spd = q.a_in - g.min_gap, 0.0
-                        self.stats["box_rule"] += 1
-                stop[g.vid] = (target, spd)
+                        if count_stats:
+                            self.stats["box_rule"] += 1
+                if target < orig_target:
+                    stop[g.vid] = (target, spd)
+                    pulled[g.vid] = target
+            return pulled
+
+        pulled_back = apply_box_rule()
+        if pulled_back:
+            # A green vehicle pulled back behind a leftover's zone cannot keep
+            # ahead/forced/group/weave claims beyond that new stop point.
+            drop_idx = {
+                i for i, it in enumerate(edges)
+                if it[3] in ("ahead", "forced", "group", "weave")
+                and it[0].vid in pulled_back
+                and min(q.b_in for q in it[2]) >= pulled_back[it[0].vid]
+            }
+            if drop_idx:
+                affected = {edges[i][1].vid for i in drop_idx}
+                for vid in affected:
+                    stop[vid] = base_stop[vid]
+                kept_pairs = [(it, t) for i, (it, t) in enumerate(zip(edges, edge_targets))
+                              if i not in drop_idx]
+                edges[:] = [it for it, _ in kept_pairs]
+                edge_targets = [t for _, t in kept_pairs]
+                for it, target in kept_pairs:
+                    if it[1].vid in affected and target < stop[it[1].vid][0]:
+                        stop[it[1].vid] = (target, 0.0)
+                apply_box_rule(subset=affected, count_stats=False)
+        for item, target in zip(edges, edge_targets):
+            if math.isfinite(target):
+                first, second, seen, reason = item
+                self.stats[reason] = self.stats.get(reason, 0) + 1
+                decisions.append(PairDecision(first.vid, second.vid, seen[0], reason))
+        if pending_box_checks:
+            for g, c, seen_g in pending_box_checks:
+                clear_need = max(q.a_out for q in seen_g) + g.length + g.min_gap
+                if g.vid in self.clearing_holds or stop[g.vid][0] <= clear_need:
+                    # Would stall before clearing every shared zone with c: hold
+                    # at the stop line instead of stopping inside the box.
+                    self.clearing_holds[g.vid] = min(
+                        c.speed, self.clearing_holds.get(g.vid, INF))
+                    target = min(stop[g.vid][0],
+                                 min(q.a_in - g.min_gap for q in seen_g))
+                    if target < stop[g.vid][0]:
+                        stop[g.vid] = (target, 0.0)
+                    self.stats["clearing"] = self.stats.get("clearing", 0) + 1
+                    decisions.append(PairDecision(c.vid, g.vid, seen_g[0], "clearing"))
+                elif g.vid not in pending_ids:
+                    swapped = [q.swapped() for q in seen_g]
+                    target = INF
+                    for zs in swapped:
+                        if g.back >= zs.b_out or c.back >= zs.a_out:
+                            continue
+                        if self.arrival(c, zs.a_in) >= self.leave(g, zs.b_out) + self.follow_gap(c):
+                            continue
+                        target = min(target, zs.a_in - c.min_gap)
+                    if target < stop[c.vid][0]:
+                        stop[c.vid] = (target, 0.0)
+                    self.stats["weave"] += 1
+                    if math.isfinite(target):
+                        decisions.append(PairDecision(g.vid, c.vid, swapped[0], "weave"))
+        self._prev_hard_held = {
+            e[1].vid for e in edges
+            if e[3] in ("in_zone", "both_in_zone", "clearing", "cannot_stop")
+        }
         self.last_decisions = decisions
         return stop, commits
 
@@ -1136,12 +1368,15 @@ class JunctionNegotiator:
                             continue
                         if abs(dx * hy - dy * hx) > s.half_width + g.half_width + 0.2:
                             continue
+                        if s.corridor == g.corridor and JunctionNegotiator.laterally_apart(s, g, margin=0.105):
+                            continue
                         best, best_along = g, along
             if best is not None:
                 out.append((s, best))
         return out
 
-    def _release_blocked_minor_claims(self, edges, minor_waits, stop, agents=()):
+    def _release_blocked_minor_claims(self, edges, minor_waits, stop, agents=(),
+                                      body_blocks=()):
         """Drop a minor's claim on a zone when the claim closes a wait cycle.
 
         The minor gate runs after ``_break_cycles`` and lets a turning vehicle
@@ -1154,7 +1389,7 @@ class JunctionNegotiator:
         the minor gives the zone back: the foe goes, the minor holds before
         the zone it has not entered yet.
         """
-        claims = ("ahead", "forced", "group")
+        claims = ("ahead", "forced", "group", "weave")
         follow = self._follow_edges(agents) if agents else []
         for _ in range(len(edges) + 1):
             waits = {}
@@ -1164,6 +1399,8 @@ class JunctionNegotiator:
                 waits.setdefault(minor.vid, []).append((foe.vid, None))
             for follower, lead in follow:
                 waits.setdefault(follower.vid, []).append((lead.vid, None))
+            for blocked, blocker in body_blocks:
+                waits.setdefault(blocked, []).append((blocker, None))
             state, released = {}, False
             for root in list(waits):
                 if state.get(root) is not None or released:
@@ -1190,6 +1427,11 @@ class JunctionNegotiator:
                                 hold = min(z.b_in for z in zones) - minor.min_gap
                                 if hold < stop[minor.vid][0]:
                                     stop[minor.vid] = (hold, 0.0)
+                                    beyond = [e for e in edges
+                                              if e[0] is minor and e[3] in ("ahead", "forced", "group")
+                                              and min(q.b_in for q in e[2]) >= hold]
+                                    for e in beyond:
+                                        edges.remove(e)
                                 minor_waits.append((foe, minor))
                                 self.stats["claim_released"] = self.stats.get(
                                     "claim_released", 0) + 1
@@ -1201,7 +1443,9 @@ class JunctionNegotiator:
                             # vehicle held longest for such a body edges on
                             # (the body guard still keeps the bodies apart).
                             stuck = [c for c in cycle_items
-                                     if c is not None and c[3] in ("in_zone", "both_in_zone")
+                                     if c is not None and (
+                                         c[3] in ("in_zone", "both_in_zone")
+                                         or (c[3] == "clearing" and c[0].hold_time >= self.p.squeeze_after))
                                      and c[0].speed < 0.5 and c[1].speed < 0.5
                                      and c[1].hold_time >= self.p.squeeze_after]
                             if stuck:
@@ -1221,7 +1465,7 @@ class JunctionNegotiator:
             if not released:
                 return
 
-    def _break_cycles(self, edges):
+    def _break_cycles(self, edges, body_blocks=()):
         """Flip non-physical edges until no wait-for cycle can be broken.
 
         One pass flips at most one edge per cycle it meets (the longest-held
@@ -1234,7 +1478,9 @@ class JunctionNegotiator:
         for _ in range(len(edges) + 1):
             waits = {}
             for item in edges:
-                waits.setdefault(item[1].vid, []).append(item)
+                waits.setdefault(item[1].vid, []).append((item[0].vid, item))
+            for blocked, blocker in body_blocks:
+                waits.setdefault(blocked, []).append((blocker, None))
             state = {}
             flipped = False
             # Iterative DFS: the wait-for graph of a saturated junction is
@@ -1246,19 +1492,19 @@ class JunctionNegotiator:
                 iters = [iter(list(waits.get(root, ())))]
                 state[root] = 1
                 while stack and not flipped:
-                    item = next(iters[-1], None)
-                    if item is None:
+                    step = next(iters[-1], None)
+                    if step is None:
                         state[stack.pop()] = 2
                         iters.pop()
                         continue
-                    nxt = item[0].vid
+                    nxt, _ = step
                     if state.get(nxt) == 1:
                         # A list keeps the order independent of
                         # PYTHONHASHSEED (string vids in a set are not ordered).
                         cycle = stack[stack.index(nxt):]
                         members = set(cycle)
-                        cands = [it for v in cycle for it in waits.get(v, ())
-                                 if it[0].vid in members and it[3] not in fixed]
+                        cands = [it for v in cycle for n_v, it in waits.get(v, ())
+                                 if it is not None and n_v in members and it[3] not in fixed]
                         if cands:
                             e = max(cands, key=lambda it: (it[1].hold_time, it[1].front))
                             e[0], e[1] = e[1], e[0]
@@ -1267,8 +1513,8 @@ class JunctionNegotiator:
                             self.stats["deadlock_break"] += 1
                             flipped = True
                         else:
-                            stuck = [it for v in cycle for it in waits.get(v, ())
-                                     if it[0].vid in members and
+                            stuck = [it for v in cycle for n_v, it in waits.get(v, ())
+                                     if it is not None and n_v in members and
                                      it[3] in ("in_zone", "both_in_zone") and
                                      it[0].speed < 0.5 and it[1].speed < 0.5 and
                                      it[1].hold_time >= self.p.squeeze_after]
@@ -1341,6 +1587,7 @@ class SimulatorAdapter:
         self.box_clear = self.negotiator.p.box_clear
         self.filter_enabled = True
         self.filter_cooldown = 1.0
+        self.row_moves = 0
         self.filter_moves = 0
         # Evasion bookkeeping: gap events of through leaders facing a left
         # turner (first time seen), and manoeuvres actually performed.
@@ -1497,10 +1744,195 @@ class SimulatorAdapter:
             else:
                 lo, hi = min(shift, target), max(shift, target)
         lo, hi = lo + rigid_offset, hi + rigid_offset
+        return self._band_id(base, lo, hi, half)
+
+    @staticmethod
+    def _band_id(base, lo, hi, half):
         q = 0.15
         centre = round((lo + hi) / 2.0 / q) * q
         extra = math.ceil(((hi - lo) / 2.0 + abs((lo + hi) / 2.0 - centre)) / 0.1) * 0.1
         return f"{base}#{centre:.2f}:{half + extra:.2f}"
+
+    def _queue_pocket_clear(self, ag, leader, queue, target, lo, hi, duration):
+        for g in queue:
+            if g is ag:
+                continue
+            other_lo, other_hi = g.connector_span
+            reach = ag.half_width + g.half_width + 0.1
+            # Space in the destination band all the way to the
+            # leader's shoulder, including a closing rear vehicle.
+            if (g.back < leader.front + ag.min_gap and
+                    g.front + max(0.0, g.speed - ag.speed) * duration >
+                    ag.back - g.min_gap and
+                    other_lo - reach < target < other_hi + reach):
+                return False
+            if (g.back < ag.front + max(0.0, ag.speed - g.speed) * duration and
+                    g.front > ag.back - max(0.0, g.speed - ag.speed) * duration and
+                    max(lo - other_hi, other_lo - hi) < reach and
+                    not self.sim._moving_away(ag.lateral_shift, target,
+                                              other_lo, other_hi)):
+                return False
+        return True
+
+    def _spread_left_queue(self, road, queue, agents, by_vid):
+        """Move a slow rider towards an empty place beside its queue leader."""
+        width = int(self.negotiator.p.left_row_width)
+        if width > 0:
+            self._spread_rows(road, queue, agents, by_vid,
+                              max(0, self.sim.roads[road]["num_lanes"] - width), True)
+            return
+        # Front riders choose first. Each accepted sweep is visible to the
+        # next rider and to conflict negotiation in this same tick.
+        for ag in queue:
+            v = by_vid[ag.vid]
+            if (v.kind == "heavy" or v.road != road or ag.speed > 3.0 or
+                    v.lane_change_progress < 1.0 or
+                    v.time_since_lane_change < self.filter_cooldown):
+                continue
+            leaders = [g for g in queue if g.front > ag.front and
+                       g.back - ag.front <= self.negotiator.p.group_gap and
+                       not self.negotiator.laterally_apart(ag, g, margin=0.1)]
+            if not leaders:
+                continue
+            leader = min(leaders, key=lambda g: (g.back, g.vid))
+            if (leader.speed >= 1.0 or leader.road != road or
+                    leader.front + v.gap >= self.sim.roads[road]["length"]):
+                continue
+            for dl in (1, -1, 2, -2):
+                lane = v.lane + dl
+                if not 0 <= lane <= self.sim.roads[road]["num_lanes"] - v.occupied:
+                    continue
+                target = (lane + (v.occupied - 1) / 2.0) * 1.05
+                lo, hi = sorted((v.current_lateral_shift, target))
+                duration = v.lane_change_duration(hi - lo)
+                if not self._queue_pocket_clear(ag, leader, queue, target, lo, hi, duration):
+                    continue
+                swept = self._band_id(road, lo, hi, self._body_half(v, road, ag.lateral_shift))
+                # Never start a move into cross traffic already at the
+                # rider's body or reaching it during the lateral move.
+                if self._cross_traffic_during(ag, road, swept, duration, agents):
+                    continue
+                self._start_filter(v, lane)
+                ag.movement = swept
+                ag.connector_span = (lo, hi)
+                break
+
+    def _cross_traffic_during(self, ag, road, swept, duration, agents):
+        braking_room = ag.speed ** 2 / (2.0 * ag.decel) + ag.min_gap
+        return any(z.a_in <= ag.front + braking_room and ag.back < z.a_out and
+                   g.back < z.b_out and self.negotiator.arrival(g, z.b_in) <= duration
+                   for g in agents if g.corridor != road and (g.on_junction or not g.passive)
+                   for z in self.zone_map.zones(swept, g.movement))
+
+    def _spread_rows(self, road, queue, agents, by_vid, low, cars, high=None):
+        """Riders waiting in the junction fill rows (lach dan hang).
+
+        A slow rider held close behind a slow body of its queue looks up to
+        three sublanes either side, between sublanes ``low`` and ``high``
+        (left turns: the ``left_row_width`` sublanes next to the inner edge
+        of the connector; through: the sublanes the through corridor of the
+        approach leads to), for more free road ahead (up to the front of the
+        row) and slips sideways into the best place. Cars take part only with
+        ``cars``; heavy vehicles never.
+        The lateral move passes only behind bodies, not through one that is
+        alongside; it never starts into cross traffic, and the free road
+        counts only up to the first conflict zone that a visible vehicle of
+        another movement still has to pass (riders do not stop in its path).
+        Riders who find no place wait in a second row and move up when a
+        place opens.
+        """
+        p = self.negotiator.p
+        n_lanes = self.sim.roads[road]["num_lanes"]
+        row_front = max((g.front for g in queue if g.speed < 1.0 and g.road == road),
+                        default=None)
+        if row_front is None or row_front + 0.5 >= self.sim.roads[road]["length"]:
+            return
+        # Vehicles of other movements that may still cross this connector.
+        foes = [g for g in agents if g.corridor != road and (g.on_junction or not g.passive)]
+        for ag in queue:
+            v = by_vid[ag.vid]
+            if (v.kind == "heavy" or (not cars and v.occupied > 1) or
+                    v.road != road or ag.speed > 3.0 or
+                    v.lane_change_progress < 1.0 or
+                    v.time_since_lane_change < self.filter_cooldown or
+                    ag.front >= row_front - 0.5):
+                continue
+            cap = row_front - ag.front
+
+            def room(shift, half):
+                # Free road ahead of ag at lateral position ``shift``, up to
+                # the front of the row; -1 when a body is alongside it.
+                best = cap
+                for g in queue:
+                    if g is ag:
+                        continue
+                    lo_g, hi_g = g.connector_span
+                    if max(lo_g - shift, shift - hi_g, 0.0) >= half + g.half_width + 0.1:
+                        continue
+                    if g.front <= ag.back:
+                        continue  # behind
+                    if g.back < ag.front:
+                        return -1.0  # alongside
+                    best = min(best, g.back - ag.front - ag.min_gap)
+                return best
+
+            own = room(v.current_lateral_shift, ag.half_width)
+            if own > p.group_gap:
+                continue  # not held: it simply rolls on
+            ahead = [g for g in queue if g is not ag and g.front > ag.front and
+                     g.back - ag.front <= p.group_gap + ag.min_gap and
+                     not self.negotiator.laterally_apart(ag, g, margin=0.1)]
+            if not ahead or min(ahead, key=lambda g: g.back).speed >= 1.0:
+                continue
+            best = None
+            top = n_lanes - v.occupied if high is None else min(high, n_lanes - v.occupied)
+            for dl in (1, -1, 2, -2, 3, -3):
+                lane = v.lane + dl
+                if not low <= lane <= top:
+                    continue
+                target = (lane + (v.occupied - 1) / 2.0) * 1.05
+                free = room(target, ag.half_width)
+                if free - max(0.0, own) < 1.5:
+                    continue
+                # Do not stand in the path of a visible vehicle of another
+                # movement: stop before the first conflict zone it still has
+                # to pass (or give up if that zone is already at the body).
+                band = self._band_id(road, target, target, self._body_half(v, road, target))
+                for g in foes:
+                    for z in self.zone_map.zones(band, g.movement):
+                        if g.back < z.b_out and z.a_out > ag.back - ag.min_gap:
+                            free = min(free, z.a_in - ag.min_gap - ag.front)
+                gain = free - max(0.0, own) - 0.3 * (abs(dl) - 1)
+                if gain < 1.5 or (best is not None and gain <= best[0]):
+                    continue
+                lo, hi = sorted((v.current_lateral_shift, target))
+                duration = v.lane_change_duration(hi - lo)
+                # The sideways path: no body of the queue alongside the rider
+                # (or closing on it) inside the swept band.
+                blocked = False
+                for g in queue:
+                    if g is ag:
+                        continue
+                    other_lo, other_hi = g.connector_span
+                    if (g.back < ag.front + max(0.0, ag.speed - g.speed) * duration and
+                            g.front > ag.back - max(0.0, g.speed - ag.speed) * duration and
+                            max(lo - other_hi, other_lo - hi) < ag.half_width + g.half_width + 0.1 and
+                            not self.sim._moving_away(ag.lateral_shift, target,
+                                                      other_lo, other_hi)):
+                        blocked = True
+                        break
+                if blocked:
+                    continue
+                swept = self._band_id(road, lo, hi, self._body_half(v, road, ag.lateral_shift))
+                if self._cross_traffic_during(ag, road, swept, duration, agents):
+                    continue
+                best = (gain, lane, swept, lo, hi)
+            if best is not None:
+                _, lane, swept, lo, hi = best
+                self._start_filter(v, lane)
+                self.row_moves += 1
+                ag.movement = swept
+                ag.connector_span = (lo, hi)
 
     def step(self, dt):
         sim = self.sim
@@ -1590,8 +2022,28 @@ class SimulatorAdapter:
             if ag.turn == "through":
                 continue
             groups.setdefault((ag.arm, ag.corridor), []).append(ag)
-        for members in groups.values():
+        if self.filter_enabled and self.negotiator.p.through_rows:
+            # Through riders held inside the junction do not wait in single
+            # file either: they spread over the free width of their connector.
+            through = {}
+            for ag in agents:
+                if ag.turn == "through" and ag.motorbike and ag.road == ag.corridor:
+                    through.setdefault(ag.corridor, []).append(ag)
+            for road, members in through.items():
+                if len(members) > 1:
+                    members.sort(key=lambda g: -g.front)
+                    # The sublanes the through corridor of the approach leads
+                    # to (median-aligned, as ``_mapped_lane``): riders do not
+                    # spread into the paths of the turns of their own arm.
+                    in_lanes = sim.roads[f"{members[0].arm}_in"]["num_lanes"]
+                    shift = sim.roads[road]["num_lanes"] - in_lanes
+                    first, final = sim._through_corridor(in_lanes)
+                    self._spread_rows(road, members, agents, by_vid,
+                                      max(0, first + shift), False, final + shift)
+        for (_, road), members in groups.items():
             members.sort(key=lambda g: -g.front)
+            if self.filter_enabled and len(members) > 1 and members[0].turn == "left":
+                self._spread_left_queue(road, members, agents, by_vid)
             slow_prefix = [0]
             for ag in members:
                 slow_prefix.append(slow_prefix[-1] + (ag.speed < 4.0))
@@ -1624,7 +2076,20 @@ class SimulatorAdapter:
             if ag.on_junction and not ag.arm_green and vid not in self.commit:
                 self.commit[vid] = now  # clearing after the phase ended
                 ag.commit_time = now
-        stop, commits = self.negotiator.decide(agents, now)
+        bg_waits = getattr(sim, "_body_guard_waits", {})
+        bg_blockers = getattr(sim, "_body_guard_blockers", {})
+        leaders = getattr(sim, "_leader_by_vid", {})
+        extra_waits = [
+            (str(vid), str(blk))
+            for vid, blk in bg_blockers.items()
+            if bg_waits.get(vid, 0) >= 3 and vid in live and blk in live
+        ]
+        for ag in agents:
+            if ag.stalled:
+                lid = leaders.get(int(ag.vid), -1)
+                if lid in live and lid != int(ag.vid):
+                    extra_waits.append((ag.vid, str(lid)))
+        stop, commits = self.negotiator.decide(agents, now, tuple(extra_waits))
         # A seam follower is longitudinal traffic, not a crossing foe. The
         # negotiator's fixed seam stop can appear only after its leader enters
         # the connector, forcing an impossible one-tick stop. Follow the
@@ -1715,7 +2180,9 @@ class SimulatorAdapter:
                     blocked_by_clearing.add(ag.vid)
         storage = {}
         for ag in agents:
-            if ag.on_junction and ag.turn == "left" and ag.commit_time is None:
+            v = by_vid[ag.vid]
+            if ((ag.on_junction or v.junction_entry_token) and ag.turn == "left"
+                    and ag.commit_time is None):
                 # Motorbike equivalents: a car counts 2, a 9 m heavy vehicle 4.
                 storage[ag.arm] = storage.get(ag.arm, 0) + (
                     1 if ag.motorbike else max(2, int(round(ag.length / 2.25))))
@@ -1739,8 +2206,10 @@ class SimulatorAdapter:
                        dilemma_hold or sim._destination_has_room(v))
             # Enter only if the whole body fits before the wait point, and
             # (for left turns) while waiting storage inside the junction is left.
-            store_ok = (ag.turn != "left" or not math.isfinite(s) or
-                        storage.get(ag.arm, 0) < self.negotiator.p.wait_storage)
+            needs_storage = ag.turn == "left" and math.isfinite(s) and not committed
+            units = 1 if ag.motorbike else max(2, int(round(ag.length / 2.25)))
+            store_ok = (not needs_storage or
+                        storage.get(ag.arm, 0) + units <= self.negotiator.p.wait_storage)
             # Creeping: a vehicle may cross the stop line whenever it can
             # move forward at all; it then inches up to its stop point
             # inside the junction instead of waiting behind the line.
@@ -1774,6 +2243,8 @@ class SimulatorAdapter:
                 v.junction_wait_since = None
                 if v.position + max(0.0, v.speed) * dt >= sim._stop_position(v):
                     v.junction_entry_token = True
+                    if needs_storage:
+                        storage[ag.arm] = storage.get(ag.arm, 0) + units
             elif v.junction_wait_since is None:
                 v.junction_wait_since = now
         sim._junction_grants = grants
@@ -1802,10 +2273,14 @@ class SimulatorAdapter:
             # A permissive right turn merges with a through stream. A lateral
             # filtering move changes its conflict band after the through
             # vehicle has committed, so keep it in its curb corridor here.
-            if (not ag.motorbike or ag.turn != "left" or
+            # Moving through motorbikes are handled by _evade; stalled ones
+            # below 0.5 m/s may filter past the crossing body that blocks them.
+            if (not ag.motorbike or ag.turn not in ("left", "through") or
                     not ag.on_junction or ag.vid not in blockers):
                 continue
             v = by_vid[ag.vid]
+            if ag.turn == "through" and (v.speed >= 0.5 or ag.hold_time < 0.6):
+                continue
             road = f"{v.arm}_{v.to_arm}"
             if v.road != road or v.lane_change_progress < 1.0:
                 continue
@@ -1841,9 +2316,7 @@ class SimulatorAdapter:
                         break
                 if not room:
                     continue
-                q = 0.15
-                centre = round(target / q) * q
-                cand = f"{road}#{centre:.2f}:{v.half_width + self.sweep_moto + math.ceil(abs(target - centre) / 0.1) * 0.1:.2f}"
+                cand = self._target_band(v, road, target)
                 # the new band must get past every foe that holds the bike now
                 clear = True
                 for f in foes:
@@ -1871,23 +2344,23 @@ class SimulatorAdapter:
                     break
             if best is None:
                 continue
-            v.lane_change_from = v.lane
-            v.lane = best
-            v.start_lateral_shift = v.current_lateral_shift
-            v.target_lateral_shift = (best + (v.occupied - 1) / 2.0) * 1.05
-            v.lane_change_progress = 0.0
-            v.time_since_lane_change = 0.0
-            dist = abs(v.target_lateral_shift - v.start_lateral_shift)
-            v.lateral_duration = max(0.4, math.sqrt(6.0 * max(0.4, dist) / 2.0) * 0.6)
-            self.filter_moves += 1
+            self._start_filter(v, best)
+
+    def _start_filter(self, v, lane):
+        v.lane_change_from = v.lane
+        v.lane = lane
+        v.start_lateral_shift = v.current_lateral_shift
+        v.target_lateral_shift = (lane + (v.occupied - 1) / 2.0) * 1.05
+        v.lane_change_progress = 0.0
+        v.time_since_lane_change = 0.0
+        dist = abs(v.target_lateral_shift - v.start_lateral_shift)
+        v.lateral_duration = v.lane_change_duration(dist)
+        self.filter_moves += 1
 
     # ------------------------------------------------------------ evasion
     def _target_band(self, v, road, target):
         half = self._body_half(v, road, target)
-        q = 0.15
-        centre = round(target / q) * q
-        extra = math.ceil(abs(target - centre) / 0.1) * 0.1
-        return f"{road}#{centre:.2f}:{half + extra:.2f}"
+        return self._band_id(road, target, target, half)
 
     def _evade_clear(self, alt, ego, main, agents, d_move, swept, force=False):
         """Can ``alt`` (ego in its target band) go on without stopping?

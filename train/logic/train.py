@@ -625,7 +625,10 @@ def validate_seed_process(env_bytes, actor_bytes, seed, horizon, parameters, def
     actor = pickle.loads(actor_bytes)
     state, _, _, _ = asyncio.run(evaluate_episode(
         env, actor, seed, horizon, None, 0, collect_samples=False, parameters=parameters))
-    return validation_score(env, state, horizon, default_dt)
+    return {"score": validation_score(env, state, horizon, default_dt),
+            "passed": int(state["total_vehicles_passed"]),
+            "created": int(state["total_vehicles_created"]),
+            "jam_removed": int(state.get("jam_removed", 0))}
 
 
 async def amain(args):
@@ -769,7 +772,9 @@ async def amain(args):
             eps_start=args.eps_start, eps_decay_steps=args.eps_decay_steps,
             eps_min=args.eps_min, seed=args.seed_base, reward_mode=args.reward_mode,
             **agent_kwargs)
-        state_label = "4x6x20x16 + 17 aux" if args.algorithm in ("rainbow", "hybrid") else "3x8x20"
+        state_label = ("4x7x10x12 + 30 aux (v5)" if getattr(args, "state_version", "v4") == "v5"
+                       else "4x6x20x16 + 17 aux" if args.algorithm in ("rainbow", "hybrid")
+                       else "3x8x20")
         print(f"[Train] {args.algorithm} | Scenario: {args.scenario} | Device: {agent.device} | State: {state_label} | Actions: {'2 legal phases' if args.scenario == 'lvl' else '4 phases'}")
 
         # 3. Vong lap huan luyen
@@ -791,8 +796,9 @@ async def amain(args):
         worker_sim_payloads = [None] * args.workers
         validation_queue = deque()  # frozen-policy jobs in submission order
         validation_log_path = os.path.join(outdir, "validation_log.csv")
+        validation_details_path = os.path.join(outdir, "validation_details.csv")
 
-        def record_validation(episode, step, scores, weights=None):
+        def record_validation(episode, step, scores, weights=None, details=None):
             """Log one finished validation and keep the best policy; returns a marker."""
             nonlocal best_validation_queue
             if len(set(args.validation_levels)) > 1:
@@ -816,9 +822,27 @@ async def amain(args):
                 marker = "  <- best validation queue"
             with open(validation_log_path, "a", newline="") as f:
                 csv.writer(f).writerow([episode, step, *scores, score])
+            extra_msg = ""
+            if details:
+                total_passed = sum(d["passed"] for d in details)
+                total_created = sum(d["created"] for d in details)
+                total_jam = sum(d["jam_removed"] for d in details)
+                extra_msg = f" | passed={total_passed}/{total_created} | jam={total_jam}"
+                write_header = not os.path.exists(validation_details_path) or os.path.getsize(validation_details_path) == 0
+                with open(validation_details_path, "a", newline="") as f:
+                    w = csv.writer(f)
+                    if write_header:
+                        cols = ["episode", "step", "geo_score", "total_passed", "total_created", "total_jam_removed"]
+                        for idx in range(len(details)):
+                            cols.extend([f"score_{idx}", f"passed_{idx}", f"created_{idx}", f"jam_{idx}"])
+                        w.writerow(cols)
+                    row = [episode, step, round(score, 6), total_passed, total_created, total_jam]
+                    for d in details:
+                        row.extend([round(d["score"], 6), d["passed"], d["created"], d["jam_removed"]])
+                    w.writerow(row)
             if weights is not None:
                 print(f"[Validation] episode {episode} | step {step} | "
-                      f"score {score:.4f}{marker}", flush=True)
+                      f"score {score:.4f}{extra_msg}{marker}", flush=True)
             return marker
 
         def submit_validation(job):
@@ -839,9 +863,10 @@ async def amain(args):
                     if not wait:
                         return
                     await asyncio.wait(job["futures"])
-                scores = [future.result() for future in job["futures"]]
+                results = [future.result() for future in job["futures"]]
+                scores = [r["score"] for r in results]
                 validation_queue.popleft()
-                record_validation(job["episode"], job["step"], scores, job["weights"])
+                record_validation(job["episode"], job["step"], scores, job["weights"], details=results)
 
         async def validate_policy(episode, reset_worker0=False):
             """Score the current policy on the held-out seeds.
@@ -861,21 +886,26 @@ async def amain(args):
             # Validation must not change the training reward normalizer.
             normalizer = env._worst_delay_sq
             scores = []
+            details = []
             try:
                 for validation_seed in validation_seeds:
                     last, _, _, _ = await evaluate_episode(
                         env, agent, validation_seed, args.episode_horizon,
                         DiscardSamples(), 0, collect_samples=False,
                         parameters=episode_parameters(validation_seed))
-                    scores.append(validation_score(env, last, args.episode_horizon,
-                                                   validation_dt))
+                    s = validation_score(env, last, args.episode_horizon, validation_dt)
+                    scores.append(s)
+                    details.append({"score": s,
+                                    "passed": int(last["total_vehicles_passed"]),
+                                    "created": int(last["total_vehicles_created"]),
+                                    "jam_removed": int(last.get("jam_removed", 0))})
             finally:
                 env._worst_delay_sq = normalizer
                 if reset_worker0:
                     # Validation ran on worker 0's environment.
                     worker_states[0] = None
                     worker_seeds[0] = None
-            return record_validation(episode, agent.decisions, scores)
+            return record_validation(episode, agent.decisions, scores, details=details)
 
         if args.resume_dir:
             snapshot = torch.load(os.path.join(outdir, "training_state.pt"),
@@ -919,8 +949,8 @@ async def amain(args):
             if pending_validations:
                 # A checkpoint can be written while frozen policies are being
                 # scored. Drop newer scores, then replay those validations.
+                first_pending = min(job["step"] for job in pending_validations)
                 if os.path.exists(validation_log_path):
-                    first_pending = min(job["step"] for job in pending_validations)
                     with open(validation_log_path, newline="") as f:
                         previous = [row for row in csv.reader(f)
                                     if int(row[1]) < first_pending]
@@ -928,6 +958,15 @@ async def amain(args):
                     with open(tmp, "w", newline="") as f:
                         csv.writer(f).writerows(previous)
                     os.replace(tmp, validation_log_path)
+                if os.path.exists(validation_details_path):
+                    with open(validation_details_path, newline="") as f:
+                        rows = list(csv.reader(f))
+                    previous = [row for row in rows
+                                if row and (row[0] == "episode" or int(row[1]) < first_pending)]
+                    tmp = validation_details_path + ".tmp"
+                    with open(tmp, "w", newline="") as f:
+                        csv.writer(f).writerows(previous)
+                    os.replace(tmp, validation_details_path)
                 for job in pending_validations:
                     submit_validation(dict(job))
         else:
@@ -974,10 +1013,22 @@ async def amain(args):
 
         learner = None  # LearnerThread of the async Python path
         learner_stats = {}
+        milestone_step = 500_000
+        saved_milestones = {m for m in range(milestone_step, args.total_steps + 1, milestone_step)
+                            if agent.decisions >= m}
 
         async def validate_and_checkpoint(completed_episode, finished):
             """Validation and checkpoint cadence of one learned rollout."""
             await collect_validation()
+            for milestone in range(milestone_step, args.total_steps + 1, milestone_step):
+                if agent.decisions >= milestone and milestone not in saved_milestones:
+                    milestone_path = os.path.join(outdir, f"{args.algorithm}_{milestone}_steps.pt")
+                    if learner is None:
+                        agent.save(milestone_path)
+                    else:
+                        with learner.lock:
+                            agent.save(milestone_path)
+                    saved_milestones.add(milestone)
             marker = ""
             if (not time_budget_reached() and
                     ((completed_episode and

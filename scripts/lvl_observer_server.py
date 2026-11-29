@@ -18,7 +18,7 @@ sys.path.insert(0, str(PYTHON_SIM_ROOT))
 
 from python_simulation.demand import generate_demand
 from python_simulation.python_sim import LeVanLuongSimulator
-from python_simulation.sim_config import load_sim_config
+from python_simulation.sim_config import load_sim_config, saved_driving_behavior
 from python_simulation.vehicle_geometry import SUBLANE_WIDTH
 from python_simulation.python_sim import DT
 
@@ -30,13 +30,15 @@ class RainbowController:
     def __init__(self, weights):
         import torch
         from train.logic.gama_env import featurize
-        from train.logic.lvl_env import _observation
-        from train.logic.rainbow_agent import (ARCHITECTURE, LEGACY_ARCHITECTURE,
+        from train.logic.lvl_env import ZoneTracker, _observation, observation_v5
+        from train.logic.rainbow_agent import (ARCHITECTURE, ARCHITECTURE_V5,
+                                               LEGACY_ARCHITECTURE,
                                                PREVIOUS_ARCHITECTURE, RainbowAgent)
         weights = Path(weights).resolve()
         checkpoint = torch.load(weights, map_location="cpu", weights_only=False)
         architecture = checkpoint.get("architecture")
-        if architecture not in (ARCHITECTURE, LEGACY_ARCHITECTURE, PREVIOUS_ARCHITECTURE):
+        if architecture not in (ARCHITECTURE, ARCHITECTURE_V5,
+                                LEGACY_ARCHITECTURE, PREVIOUS_ARCHITECTURE):
             raise ValueError(f"Not a Rainbow checkpoint: {architecture}")
         settings = dict(checkpoint.get("reward_settings", {}))
         r1_ref = settings.get("r1_ref", checkpoint.get("r1_ref", 50.0))
@@ -45,28 +47,48 @@ class RainbowController:
         config = json.loads(config_path.read_text()) if config_path.exists() else {}
         self.queue_feature_scale = (settings.get("queue_feature_scale") or
                                     config.get("queue_feature_scale", "linear"))
+        aux_size = (None if architecture == ARCHITECTURE_V5
+                    else 17 if architecture == ARCHITECTURE else 13)
         self.agent = RainbowAgent(buffer_size=1, warmup=1, batch_size=1,
                                   atoms=checkpoint["atoms"], v_min=checkpoint["v_min"],
                                   v_max=checkpoint["v_max"], r1_ref=r1_ref,
                                   reward_mode=checkpoint["reward_mode"],
                                   reward_settings=settings, device="cpu",
-                                  aux_size=17 if architecture == ARCHITECTURE else 13)
+                                  aux_size=aux_size)
         self.agent.load(str(weights))
         self.agent.eps = 0.0
         self.name = f"Rainbow DQN ({checkpoint['reward_mode'].upper()}) · {weights.parent.name}/{weights.name}"
         self._featurize, self._observation = featurize, _observation
+        self._observation_v5, self._ZoneTracker = observation_v5, ZoneTracker
+        self._zone_tracker = ZoneTracker()
         self.decisions = 0
         self.last_action = None
 
+    def reset(self, sim=None):
+        self.decisions = 0
+        self.last_action = None
+        self._zone_tracker = self._ZoneTracker()
+        if sim is not None and self.agent.state_version == "v5":
+            self._zone_tracker.update(sim)
+
     def observe(self, sim):
         # Same observation as LVLPythonEnv.read_state (train/logic/lvl_env.py).
-        vehicles = []
-        for vehicle in sim.vehicles:
-            road, progress = sim._road_state(vehicle)
-            remaining = max(0.0, sim.roads[road]["length"] - progress)
-            vehicles.append((vehicle.speed, vehicle.desired, vehicle.lane,
-                             vehicle.occupied, road, remaining))
         yellow_total = int(round(sim._yellow / DT))
+        if self.agent.state_version == "v5":
+            grid, aux = self._observation_v5(sim, self._zone_tracker)
+            extra = {"spatial": grid, "aux_v5": aux,
+                     "jam_removed": sim.jam_removed,
+                     "hard_brake_events": sim.hard_brake_events}
+            vehicles = []
+        else:
+            vehicles = []
+            for vehicle in sim.vehicles:
+                road, progress = sim._road_state(vehicle)
+                remaining = max(0.0, sim.roads[road]["length"] - progress)
+                vehicles.append((vehicle.speed, vehicle.desired, vehicle.lane,
+                                 vehicle.occupied, road, remaining))
+            extra = {"jam_removed": sim.jam_removed,
+                     "hard_brake_events": sim.hard_brake_events}
         return self._observation(sim.cycle, sim.phase, sim.dqn_waiting_action,
                                  sim.next_decision_in_cycles, sim.created, sim.passed,
                                  sim.queue_time_integral, sim.system_time_integral,
@@ -76,8 +98,7 @@ class RainbowController:
                                  transition_of=(sim.yellow_phase or sim._last_yellow),
                                  yellow_cycles=(yellow_total - sim.yellow_ticks_left
                                                 if sim.yellow_phase else 0),
-                                 extra={"jam_removed": sim.jam_removed,
-                                        "hard_brake_events": sim.hard_brake_events})
+                                 extra=extra)
 
     def act(self, sim):
         state = self.observe(sim)
@@ -124,8 +145,7 @@ class Observer:
                                        junction_model=self.junction_model,
                                        **self.sim_kwargs)
         if self.controller is not None:
-            self.controller.decisions = 0
-            self.controller.last_action = None
+            self.controller.reset(self.sim)
         self.auto_act()
         return self.state()
 
@@ -348,7 +368,22 @@ def main():
                              "policy drives the signal, e.g. "
                              "train/results/rainbow_r1_5m/best_weights.pt")
     args = parser.parse_args()
-    simulation = load_sim_config(args.sim_config)
+    controller = RainbowController(args.weights) if args.weights else None
+    saved_sim_cfg = None
+    if args.sim_config is None and args.weights is not None:
+        weights_dir = Path(args.weights).resolve().parent
+        summary_path = weights_dir / "training_summary.json"
+        config_path = weights_dir / "training_config.json"
+        if summary_path.exists():
+            saved_sim_cfg = json.loads(summary_path.read_text()).get("training_config", {}).get("simulation_config")
+        elif config_path.exists():
+            saved_sim_cfg = json.loads(config_path.read_text()).get("simulation_config")
+        if saved_sim_cfg is not None:
+            saved_sim_cfg.setdefault("heavy_ratio", 0.0)
+        saved_sim_cfg = saved_driving_behavior(saved_sim_cfg)
+    simulation = load_sim_config(args.sim_config, config=saved_sim_cfg)
+    if controller is not None and controller.agent.state_version == "v5":
+        simulation.setdefault("observation_zone", 50.0)
     if args.junction_model:
         simulation["junction_model"] = args.junction_model
     if args.heavy_ratio is not None:
@@ -360,7 +395,6 @@ def main():
         startup["discharge_headway"] = args.startup_headway
     simulation["startup_params"] = startup
     junction_model = simulation.pop("junction_model")
-    controller = RainbowController(args.weights) if args.weights else None
     observer = Observer(args.seed, junction_model=junction_model,
                         sim_kwargs=simulation, flow=args.flow, controller=controller)
     print(f"Junction model: {junction_model}")
