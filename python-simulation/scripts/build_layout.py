@@ -33,6 +33,14 @@ CORNER_OF = {('NE', 'SE'): 'E', ('SE', 'SW'): 'S', ('SW', 'NW'): 'W', ('NW', 'NE
 RIGHT_TURN_SUBLANES = 5      # bề rộng nhánh rẽ phải (sublane, tính từ bó vỉa); hành lang rẽ phải trên nhánh vào là 3 sublane
 RIGHT_TURN_CLEARANCE = 0.3   # m, khe hở giữa thân xe máy ở sublane sát bó vỉa và bó vỉa góc
 MAX_EXIT_SHIFT = 9.0         # m, nhánh ra được bắt đầu xa hơn mép vạch qua đường tối đa chừng này để cung rẽ phải hết cong
+# Quay đầu (29/11/2026): mỗi nhánh HAI connector, mép trái là nửa vòng tròn quanh mũi dải phân cách:
+# {nhánh}_{nhánh}_m cho xe máy (k = 0: quay gọn vào làn ra trong cùng) và {nhánh}_{nhánh} cho ô tô
+# (k, j theo uturn_design). Một connector chung buộc xe máy ra sublane thứ 4/5/7 và cắt nhiều làn
+# đi thẳng hơn cần.
+UTURN_CAR_RADIUS = 6.4       # m, bán kính quay tối thiểu (tâm trục trước) của xe thiết kế P, AASHTO 2011 Bảng 2-2b (21 ft)
+UTURN_CAR_SUBLANES = 2       # ô tô chiếm 2 sublane (python_sim: ceil(1,7 / 1,05))
+UTURN_LEFT_POSITIONS = 3     # vị trí xuất phát của ô tô nằm trong 3 vị trí sát dải phân cách (hành lang rẽ trái)
+UTURN_NOSE_CLEARANCE = 0.5   # m, tâm vòng quay lùi vào trong mũi dải phân cách / vạch dừng / đầu nhánh ra
 
 LAT0, LON0 = 21.005326, 105.804685
 KX, KY = 111320 * math.cos(math.radians(LAT0)), 110574
@@ -314,6 +322,60 @@ def right_turn_lane0(a, b):
     return t0_in, t0_out, r0, s2 + r0 * math.tan(theta / 2.0)
 
 
+def uturn_design(a):
+    """(k, j_car) của connector quay đầu ô tô {a}_{a}.
+
+    k: số sublane đầu ra lệch về phía làn ngoài; j_car: vị trí xuất phát của ô tô
+    (sublane tính từ dải phân cách). Mọi sublane là cung tròn đồng tâm; sublane
+    cách mép trái ``o`` có bán kính (med + k·W)/2 + o. Ô tô ra ở sublane e = j + k
+    và e + 1 (tính từ dải phân cách). Chọn **làn ra gần nhất trước** (e nhỏ nhất),
+    hòa thì j nhỏ hơn (sát dải phân cách hơn, luật: quay đầu từ làn trái), với các
+    ràng buộc: bán kính tâm ô tô ≥ UTURN_CAR_RADIUS, j ∈ {0, 1, 2} (hành lang rẽ
+    trái), ô tô nằm trọn trong connector (j + 2 ≤ n = min(n_in, n_out − k)).
+    Ô tô rẽ được vào làn gần như xe máy nếu đủ bán kính. Không có cặp nào: (0, None).
+    """
+    A = ARMS[a]
+    n_in, n_out = n_sub(A['w_in']), n_sub(A['w_out'])
+    best = None
+    for j in range(UTURN_LEFT_POSITIONS):
+        for k in range(n_out - UTURN_CAR_SUBLANES + 1):
+            n = min(n_in, n_out - k)
+            radius = (A['med'] + k * SUBLANE_W) / 2 + (j + UTURN_CAR_SUBLANES / 2) * SUBLANE_W
+            if j + UTURN_CAR_SUBLANES <= n and radius >= UTURN_CAR_RADIUS:
+                if best is None or (j + k, j) < (best[0] + best[1], best[1]):
+                    best = (k, j)
+    return best if best is not None else (0, None)
+
+
+def uturn_connector(a, exit_s, k=None, step=0.5):
+    """Mép trái (phía tâm quay) của connector quay đầu a → a, cùng số sublane và k.
+
+    ``k=None``: connector ô tô (k của ``uturn_design``); ``k=0``: connector xe máy.
+
+    Đi thẳng từ vạch dừng vào tới s_c, quay nửa vòng tròn quanh tâm nằm trên
+    trục lệch k·W/2 về phía chiều ra, rồi đi thẳng ra tới đầu nhánh ra, lệch
+    k sublane vào trong lòng đường ra. s_c nằm trước mũi dải phân cách, vạch
+    dừng và đầu nhánh ra nên hai đoạn thẳng tiếp tuyến với hai nhánh.
+    """
+    A = ARMS[a]
+    if k is None:
+        k, _ = uturn_design(a)
+    _, ti, to, _ = edges(a)
+    s_c = min(A['stop'], exit_s, A['nose']) - UTURN_NOSE_CLEARANCE
+    r = (A['med'] + k * SUBLANE_W) / 2
+    t_c = ti - r
+    pts = [P(a, A['stop'], ti)]
+    count = max(1, int(math.ceil((A['stop'] - s_c) / step)))
+    pts += [P(a, A['stop'] - (A['stop'] - s_c) * i / count, ti) for i in range(1, count + 1)]
+    arc = max(8, int(math.ceil(math.pi * r / step)))
+    pts += [P(a, s_c - r * math.sin(math.pi * i / arc), t_c + r * math.cos(math.pi * i / arc))
+            for i in range(1, arc + 1)]
+    count = max(1, int(math.ceil((exit_s - s_c) / step)))
+    pts += [P(a, s_c + (exit_s - s_c) * i / count, to - k * SUBLANE_W) for i in range(1, count + 1)]
+    n = min(n_sub(A['w_in']), n_sub(A['w_out']) - k)
+    return pts, n, k
+
+
 _TO_UTM = Transformer.from_crs('EPSG:4326', 'EPSG:32648', always_xy=True)
 
 
@@ -464,6 +526,12 @@ def build():
                            p1[1] - final_length * ub[1])
             roads.append(feature(LineString(pts), id=f'{a}_{b}', kind='connector', arm=a, to_arm=b, turn=turn, num_lanes=n,
                                  width=round(n * SUBLANE_W, 2), name=''))
+    # --- quay đầu: thêm sau 12 connector cũ (chỉ cho mô phỏng Python, xem __main__)
+    for a in CLOCKWISE:
+        for suffix, k, name in (('', None, 'quay đầu ô tô'), ('_m', 0, 'quay đầu xe máy')):
+            pts, n, _ = uturn_connector(a, exit_s[a], k)
+            roads.append(feature(LineString(pts), id=f'{a}_{a}{suffix}', kind='connector', arm=a, to_arm=a,
+                                 turn='uturn', num_lanes=n, width=round(n * SUBLANE_W, 2), name=name))
     return roads, areas, conflict, paved
 
 
@@ -481,8 +549,9 @@ if __name__ == '__main__':
     here =os.path.dirname(os.path.abspath(__file__))
     inc = os.path.join(here, '..', 'simulation', 'python_simulation', 'includes')
     gama_inc = os.path.join(here, '..', '..', 'gama-simulation', 'simulation', 'includes')
-    for target in (inc, gama_inc):
-        os.makedirs(target, exist_ok=True)
+    os.makedirs(inc, exist_ok=True)
+    # Chỉ ghi bản GAMA khi project GAMA có mặt (không tự tạo thư mục mới trong repo).
+    targets = [inc] + ([gama_inc] if os.path.isdir(os.path.dirname(gama_inc)) else [])
     roads, areas, conflict, _ = build()
     for fn, feats in (('roads.geojson', roads), ('areas.geojson', areas)):
         # GAMA lấy schema từ feature đầu tiên → mọi feature phải có cùng bộ thuộc tính, cùng kiểu
@@ -492,11 +561,15 @@ if __name__ == '__main__':
                 keys.setdefault(k, 0.0 if isinstance(v, (int, float)) else '')
         for f in feats:
             f['properties'] = {k: f['properties'].get(k, d) for k, d in keys.items()}
-        collection = {'type': 'FeatureCollection', 'crs': {'type': 'name', 'properties': {'name': 'EPSG:32648'}},
-                      'features': feats}
-        for target in (inc, gama_inc):
+        for target in targets:
+            # Model GAML chưa có quay đầu: bản GAMA không có connector quay đầu.
+            kept = [f for f in feats if target == inc or f['properties'].get('turn') != 'uturn']
+            collection = {'type': 'FeatureCollection', 'crs': {'type': 'name', 'properties': {'name': 'EPSG:32648'}},
+                          'features': kept}
             with open(os.path.join(target, fn), 'w', encoding='utf-8') as f:
                 json.dump(collection, f, ensure_ascii=False)
+    if gama_inc not in targets:
+        print('bỏ qua bản GAMA: không có thư mục', os.path.normpath(os.path.dirname(gama_inc)))
     # self-check: tổng góc = 360, sublane đúng công thức, vùng xung đột là 1 đa giác hợp lệ
     assert abs(sum(x[2] for x in angles()) - 360) < 1e-6
     assert all(r['properties']['num_lanes'] == n_sub(r['properties']['width']) for r in roads)
@@ -507,4 +580,18 @@ if __name__ == '__main__':
             w = A['w_' + side]
             print(f'{a:4} {side:5} {w:8.1f} {n_sub(w):8d} {w - n_sub(w) * SUBLANE_W:6.2f}')
     print('góc giữa các nhánh kề nhau:', ', '.join(f'{a}-{b} {g:.1f}°' for a, b, g in angles()))
+    print('quay đầu ô tô {a}_{a}: k (sublane đầu ra lệch ra ngoài), j_car, làn ra e = j + k, sublane, R tâm ô tô')
+    for a, A in ARMS.items():
+        k, j = uturn_design(a)
+        n = min(n_sub(A['w_in']), n_sub(A['w_out']) - k)
+        r = (A['med'] + k * SUBLANE_W) / 2
+        if j is None:
+            print(f'  {a}: không quay được')
+            continue
+        print(f'  {a}: k={k} j_car={j} e={j + k} (sublane {j + k}–{j + k + 1}) n={n} '
+              f'R_car={r + (j + UTURN_CAR_SUBLANES / 2) * SUBLANE_W:.3f}')
+    print('quay đầu xe máy {a}_{a}_m: k = 0, sublane, R xe máy trong cùng')
+    for a, A in ARMS.items():
+        n = min(n_sub(A['w_in']), n_sub(A['w_out']))
+        print(f'  {a}: n={n} R_moto={A["med"] / 2 + SUBLANE_W / 2:.3f}')
     print(f'vùng xung đột: {conflict.area:.0f} m²; roads: {len(roads)}; areas: {len(areas)}')

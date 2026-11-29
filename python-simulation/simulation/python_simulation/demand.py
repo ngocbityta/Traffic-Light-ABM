@@ -6,7 +6,8 @@ import math
 import random
 from pathlib import Path
 
-from .python_sim import (ARMS, DEFAULT_HEAVY_RATIO, DEFAULT_VEHICLE_PARAMS, DT,
+from .python_sim import (ARMS, DEFAULT_HEAVY_RATIO, DEFAULT_UTURN_RATIO,
+                         DEFAULT_VEHICLE_PARAMS, DT,
                          VEHICLE_KINDS, kind_from_draw, occupied_sublanes,
                          road_lengths, turn_lane_bounds, vehicle_kind)
 
@@ -21,8 +22,10 @@ def normalize_requested_lane(roads, arm, is_car, turn, lane):
     Demand files retain the requested lane. Both backends must apply this same
     turn-corridor rule when creating the vehicle. ``is_car`` is the legacy car
     flag (bool) or a vehicle type name ("motorbike", "car", "heavy").
+    Turn codes: 0 left, 1 right, 2 through, 3 U-turn (Python model only; it
+    queues in the left-turn corridor and the simulator narrows the lane).
     """
-    if (arm not in ARMS or turn not in (0, 1, 2) or
+    if (arm not in ARMS or turn not in (0, 1, 2, 3) or
             not isinstance(is_car, (bool, str)) or
             (isinstance(is_car, str) and is_car not in VEHICLE_KINDS)):
         raise ValueError("Invalid arm, vehicle type, or turn")
@@ -34,7 +37,7 @@ def normalize_requested_lane(roads, arm, is_car, turn, lane):
     if turn == 2:
         return lane
     minimum, maximum = turn_lane_bounds(road["num_lanes"], occupied,
-                                        ("left", "right", "through")[turn])
+                                        ("left", "right", "through", "uturn")[turn])
     return min(max(lane, minimum), maximum)
 
 
@@ -42,7 +45,8 @@ def read_demand(path, roads=None):
     """Read and validate the six-column paired demand format.
 
     The third column is the vehicle type: 0 motorbike, 1 car, 2 heavy vehicle
-    (files written before heavy vehicles existed only hold 0 and 1).
+    (files written before heavy vehicles existed only hold 0 and 1). The fifth
+    is the turn: 0 left, 1 right, 2 through, 3 U-turn (since 29/11/2026).
     """
     roads = road_lengths() if roads is None else roads
     rows = []
@@ -60,8 +64,8 @@ def read_demand(path, roads=None):
                 raise ValueError(f"Demand line {line_number}: invalid numeric field") from exc
             if cycle < 1 or not 0 <= origin < len(ARMS) or not 0 <= car < len(VEHICLE_KINDS):
                 raise ValueError(f"Demand line {line_number}: invalid cycle, arm, or vehicle type")
-            if not math.isfinite(speed) or speed <= 0 or turn not in (0, 1, 2):
-                raise ValueError(f"Demand line {line_number}: speed must be finite and positive; turn must be 0..2")
+            if not math.isfinite(speed) or speed <= 0 or turn not in (0, 1, 2, 3):
+                raise ValueError(f"Demand line {line_number}: speed must be finite and positive; turn must be 0..3")
             arm = ARMS[origin]
             try:
                 normalize_requested_lane(roads, arm, VEHICLE_KINDS[car], turn, lane)
@@ -107,20 +111,24 @@ def sample_demand_level(seed, scale_min=1.0, scale_max=1.0, imbalance_max=0.0):
 
 def generate_demand(path, seed, horizon, flow_per_approach=2400.0,
                     motorbike_ratio=0.85, p_left=0.2, p_right=0.2,
-                    heavy_ratio=DEFAULT_HEAVY_RATIO, flow_by_arm=None):
+                    heavy_ratio=DEFAULT_HEAVY_RATIO, flow_by_arm=None,
+                    p_uturn=DEFAULT_UTURN_RATIO):
     """CSV rows: cycle, arm, vehicle type, speed in km/h, turn, initial lane.
 
-    Vehicle type: 0 motorbike, 1 car, 2 heavy vehicle (truck or bus). Pass
-    ``heavy_ratio=0`` for the two-type demand the GAMA model replays.
+    Vehicle type: 0 motorbike, 1 car, 2 heavy vehicle (truck or bus). Turn:
+    0 left, 1 right, 2 through, 3 U-turn. Pass ``heavy_ratio=0`` and
+    ``p_uturn=0`` for the demand the GAMA model replays (it has neither).
+    U-turns take a band of the turn draw, so ``p_uturn=0`` gives exactly the
+    rows of the three-movement generator.
     ``flow_by_arm`` ({arm: vehicles/h}) replaces ``flow_per_approach`` arm by
     arm (see ``axis_flows``); the random stream is the same either way.
     """
-    params = (flow_per_approach, motorbike_ratio, p_left, p_right, heavy_ratio)
+    params = (flow_per_approach, motorbike_ratio, p_left, p_right, heavy_ratio, p_uturn)
     if (isinstance(horizon, bool) or not isinstance(horizon, int) or horizon < 0 or
             any(not math.isfinite(x) for x in params) or
             flow_per_approach < 0 or not 0 <= motorbike_ratio <= 1 or
             not 0 <= heavy_ratio <= 1 or motorbike_ratio + heavy_ratio > 1 + 1e-12 or
-            p_left < 0 or p_right < 0 or p_left + p_right > 1):
+            p_left < 0 or p_right < 0 or p_uturn < 0 or p_left + p_right + p_uturn > 1):
         raise ValueError("Invalid demand parameters")
     if flow_by_arm is not None and (set(flow_by_arm) != set(ARMS) or any(
             not math.isfinite(flow_by_arm[arm]) or flow_by_arm[arm] < 0 for arm in ARMS)):
@@ -137,10 +145,11 @@ def generate_demand(path, seed, horizon, flow_per_approach=2400.0,
             if rng.random() >= probabilities[origin]:
                 continue
             draw = rng.random()
-            turn = 0 if draw < p_left else 1 if draw < p_left + p_right else 2
+            turn = (0 if draw < p_left else 1 if draw < p_left + p_right else
+                    3 if draw < p_left + p_right + p_uturn else 2)
             kind = kind_from_draw(rng.random(), motorbike_ratio, heavy_ratio)
             occupied = OCCUPIED[kind]
-            turn_name = ("left", "right", "through")[turn]
+            turn_name = ("left", "right", "through", "uturn")[turn]
             minimum, maximum = ((0, roads[f"{arm}_in"]["num_lanes"] - occupied)
                                 if turn_name == "through" else turn_lane_bounds(
                                     roads[f"{arm}_in"]["num_lanes"], occupied, turn_name))

@@ -31,7 +31,9 @@ except ImportError:  # flat import
 FLOAT_COLUMNS = ("progress", "shift", "x", "y", "heading", "speed", "accel",
                  "length", "half_width", "sample_dt")
 INT_COLUMNS = ("cycle", "vid", "road", "is_car", "kind", "movement", "arm", "maneuver")
-MANEUVERS = ("left", "right", "through")
+# "uturn" (29/11/2026) is appended so the codes of the other movements, and
+# trajectories saved before, keep their meaning.
+MANEUVERS = ("left", "right", "through", "uturn")
 PHASES = ("LVL", "HDT", "none")
 
 
@@ -97,7 +99,7 @@ class TrajectoryRecorder:
                      (v.speed - previous) / elapsed)
             last_speed[v.creation_id] = v.speed
             last_cycle[v.creation_id] = sim.cycle
-            on_connector = road == f"{v.arm}_{v.to_arm}"
+            on_connector = road == v.conn_road
             movement = (self._movement_code.get(sim._lane_movement_id(v, on_connector=True), -1)
                         if on_connector else -1)
             rows["progress"].append(progress)

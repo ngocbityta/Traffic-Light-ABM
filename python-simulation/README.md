@@ -289,6 +289,95 @@ cũ (cấu hình chưa có `heavy_ratio`) dùng 0 % xe nặng như lúc train.
 
 Kiểm thử: `tests/test_heavy_vehicles_20261116.py`.
 
+## Quay đầu (29/11/2026)
+
+Hướng đi thứ tư: quay đầu trong nút. Mã hướng trong file demand (cột thứ năm):
+0 trái, 1 phải, 2 thẳng, 3 quay đầu. Nghiên cứu, nguồn và giả định xem
+`CHUNG_MINH_QUAY_DAU.md` ở thư mục gốc repo (lý thuyết, chứng minh, vấn đề còn mở
+và nguồn, gộp một file).
+
+- **Tỷ lệ:** `p_uturn=0.03` (`DEFAULT_UTURN_RATIO`, khóa `p_uturn` của
+  `--sim-config`, `--p-uturn` của `python_sim.py`), lấy từ dải đi thẳng của
+  cùng lần rút: trái 0,20 / phải 0,20 / quay đầu 0,03 / thẳng 0,57. Chưa có số
+  đếm ở nút này: giá trị giữ chỗ. `p_uturn=0` cho dòng demand trùng từng dòng
+  với mô hình ba hướng.
+- **Hình học** (`scripts/build_layout.py`, cập nhật 29/11 tối): mỗi nhánh **hai**
+  connector, `{nhánh}_{nhánh}_m` cho xe máy và `{nhánh}_{nhánh}` cho ô tô. Mép trái
+  đi thẳng từ vạch dừng tới trước mũi dải phân cách, quay nửa vòng tròn đường
+  kính `med + k·1,05`, rồi đi thẳng ra, kết thúc lệch `k` sublane vào trong đường
+  ra. Mọi sublane là cung đồng tâm; connector có `n_out − k` sublane nên trùng
+  lưới sublane của đường ra.
+  - Xe máy: `k = 0`, quay sát dải phân cách vào sublane trong cùng của đường ra.
+  - Ô tô: chọn làn ra gần dải phân cách nhất (`e = j + k` nhỏ nhất, hoà thì `j`
+    nhỏ hơn) mà bán kính tâm xe ≥ 6,4 m (xe thiết kế P của AASHTO,
+    `min_turn_radius`), xuất phát trong ba vị trí của hành lang rẽ trái.
+
+  | Nhánh | Xe máy: sublane connector, R | Ô tô: k, j (xuất phát), sublane connector, R |
+  | --- | --- | --- |
+  | NE | 12, 4,4 m | 1, 1, 11, 6,5 m |
+  | SW | 11, 4,5 m | 1, 1, 10, 6,6 m |
+  | SE | 8, 1,8 m | 4, 2, 4, 6,5 m |
+  | NW | 9, 1,8 m | 4, 2, 5, 6,5 m |
+
+  Đường xe máy và đường ô tô cùng nhánh không cắt nhau. Ô tô (xuất phát ở `j ≥ 1`)
+  cắt đường rẽ trái và đi thẳng ở các sublane sát dải phân cách hơn nó, ở cả 4
+  nhánh.
+- **Loại xe:** xe nặng không đủ bán kính ở nhánh nào nên rẽ trái thay
+  (`uturns_rerouted` trong snapshot). Xe máy chưa có bán kính tối thiểu (giả định).
+- **Tốc độ:** giới hạn cua có sẵn √(3·R): khoảng 8–13 km/h với xe máy, 16 km/h
+  với ô tô trên cung quay.
+- **Quyền ưu tiên:** xe quay đầu là luồng phụ thấp nhất (SUMO
+  `NBRequest::setBlocking`). Chưa cam kết thì nó nhường mọi luồng phụ khác và mọi
+  xe đã cam kết (`uturn_yield`), trừ khi đi sau được hoặc qua trước với đủ khe
+  thời gian (0,5 s xe máy, 1,0 s ô tô). Trong lượt xét luồng phụ, xe quay đầu
+  được xét sau cùng nên không xe nào phải chờ một xe quay đầu chưa cam kết. Cặp
+  xe cùng nhánh được xét khi đường quay đầu cắt ngang đường kia.
+- **Chờ đủ khe cả đường** (`uturn_whole_path`, 29/11 tối): xe quay đầu chỉ đi khi
+  mọi vùng xung đột còn ở phía trước đều được phép; nếu không, nó dừng trước vùng
+  đầu tiên và không nhận vùng nào. Nó **cam kết** khi cả đường được phép, đã qua
+  vạch dừng và đang chạy (> 0,5 m/s), hoặc khi thân đã nằm trong một vùng có đối
+  thủ; trừ khi đang bám sau xe rẽ trái cùng nhánh. Lý do: nhích từng vùng làm xe
+  đứng giữa dòng đi thẳng (nút SE khoá 30–50 s ở 3000 xe/h).
+- **Chấp nhận khe:** logit Vu & Shimizu (2010) của xe rẽ trái, áp cho xe quay đầu
+  (giả định). Thời gian rời vùng xung đột tính với tốc độ tối đa bằng giới hạn
+  cua của đường quay đầu. Sự kiện ghi riêng ở `uturn_gap_events`; `gap_events`
+  vẫn chỉ có xe rẽ trái.
+- **Lách và né:**
+  - Xe máy quay đầu bị giữ trong nút được lách ngang 1–2 sublane như xe máy rẽ
+    trái (`_filter`), khi còn chạy ≥ 1 m/s. Nó xuất phát ở sublane trong cùng
+    nên chỉ lách ra ngoài, sang cung có bán kính lớn hơn.
+  - Xe đi thẳng phải phanh vì xe quay đầu có thể cắt đuôi hoặc lách lên trước
+    nó (`_evade`), với cùng xác suất đã hiệu chỉnh cho xe rẽ trái (giả định).
+  - Các sự kiện liên quan xe quay đầu ghi riêng ở `evade_gap_events_uturn`,
+    `evade_events_uturn`, `filter_moves_uturn`.
+- **Dịch ngang gắn với quãng đi tới** (mọi xe, chỉ chế độ `safe`, 29/11 tối):
+  trong mỗi tick, xe dịch ngang tối đa `tan(δ_max)` lần quãng nó đi tới
+  (`δ_max` = 30° xe máy, 0,2 rad ô tô; `_lateral_step`), nên xe đứng yên không
+  trượt ngang. Dịch ngang tự nguyện chỉ bắt đầu khi xe chạy ≥ 1 m/s (xe máy) /
+  2 m/s (ô tô) và còn đủ quãng để dịch xong. Xe đứng vắt hai làn quá 10 s thì
+  dịch nốt chậm nếu dải đích trống (`lateral_fallback_moves`). Cú đẩy ngang của
+  bộ chống chồng thân không được đưa xe vào cùng dải với xe bên cạnh. Giao diện
+  vẽ góc lái bằng `atan2(Δy, Δx)`.
+- **GAMA:** model GAML không có quay đầu. Chế độ `gama_2025_6_4` bỏ qua
+  `p_uturn` và từ chối dòng demand mã 3; script đối chiếu, train và đánh giá với
+  GAMA sinh demand `p_uturn=0`; run cũ được đánh giá với 0. `build_layout.py`
+  không ghi connector quay đầu vào bản GeoJSON của GAMA.
+
+- **Quỹ đạo ghi lại** (`trajectory.py`): mã `maneuver` 3 = quay đầu (thêm vào
+  cuối bảng nên file cũ giữ nguyên nghĩa); `validation/sim_to_amit.py` xuất xe
+  quay đầu với nhánh ra trùng nhánh vào (quy ước "U" của AMIT).
+
+Kết quả đo **trước** đợt sửa 29/11 tối (một connector mỗi nhánh, nhích từng
+vùng, dịch ngang cũ; 4 seed × 3000 tick, 2400 xe/h, so theo cặp với
+`p_uturn=0`): 0 xe kẹt, 0 chồng thân chưa gỡ, xe qua −0,5 %. Các số này không
+còn đại diện cho bản hiện tại; bản hiện tại chưa đo lại. Kết quả chế độ `safe`
+với `p_uturn=0` cũng không còn trùng mốc trước đó, vì động học dịch ngang đổi
+cho mọi xe. Chứng minh và danh sách kiểm chứng: `CHUNG_MINH_QUAY_DAU.md`.
+
+Sau khi sửa mã, chạy lại `scripts/build_native.py` trong môi trường train.
+
+Kiểm thử: `tests/test_uturn_20261129.py`.
+
 ## Chỉ số an toàn thay thế (SSM)
 
 `scripts/ssm_report.py --seed 1 --ticks 3000 --save run.npz` ghi quỹ đạo

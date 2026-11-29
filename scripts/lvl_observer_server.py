@@ -116,7 +116,8 @@ class Observer:
         self._demand_path = Path(temp.name)
         generate_demand(self._demand_path, seed=seed, horizon=8000,
                         flow_per_approach=self.flow,
-                        heavy_ratio=self.sim_kwargs["heavy_ratio"])
+                        heavy_ratio=self.sim_kwargs["heavy_ratio"],
+                        p_uturn=self.sim_kwargs["p_uturn"])
         self.seed = seed
         self.mode = mode
         self.sim = LeVanLuongSimulator(seed=seed, demand_file=self._demand_path,

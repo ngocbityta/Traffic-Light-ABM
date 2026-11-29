@@ -7,7 +7,10 @@ DEFAULT_CONFIG = {"junction_model": "negotiation", "yellow": 4.0,
                   "min_green": 10.0, "jam_timeout": 120.0,
                   "curve_lat_accel": 3.0, "curve_decel": 2.0, "max_decel": 7.5,
                   # Share of heavy vehicles (trucks, buses) in generated demand.
-                  "heavy_ratio": 0.03}
+                  "heavy_ratio": 0.03,
+                  # Share of U-turns in generated demand (29/11/2026); the
+                  # GAMA backend and runs saved before it use 0.
+                  "p_uturn": 0.03}
 # Signal control and observation zone (27/11/2026). Not in DEFAULT_CONFIG,
 # so configurations saved before keep their exact meaning; the simulator
 # defaults apply (legacy phase choice every 10 s, no zone counters).

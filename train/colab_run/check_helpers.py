@@ -55,7 +55,7 @@ def simhash(out, seed, scale, imbalance, ticks):
     cfg = load_sim_config()
     seed, ticks = int(seed), int(ticks)
     path = Path(tempfile.gettempdir()) / f"check_demand_{seed}_{scale}_{imbalance}.csv"
-    generate_demand(path, seed, 8000, heavy_ratio=cfg["heavy_ratio"],
+    generate_demand(path, seed, 8000, heavy_ratio=cfg["heavy_ratio"], p_uturn=cfg["p_uturn"],
                     flow_by_arm=axis_flows(float(scale), float(imbalance)))
     sim = LeVanLuongSimulator(seed=seed, demand_file=str(path), train_mode=True, mode="safe", **cfg)
     rng = random.Random(seed)

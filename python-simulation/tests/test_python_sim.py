@@ -23,7 +23,9 @@ class LeVanLuongTests(unittest.TestCase):
 
     def test_geometry_and_empty_network_phase(self):
         roads = road_lengths()
-        self.assertEqual(len(roads), 20)
+        # 4 approaches, 4 exits, 12 connectors and 8 U-turn connectors (one for
+        # motorbikes, one for cars per arm, 29/11/2026).
+        self.assertEqual(len(roads), 28)
         self.assertEqual({roads[f"{arm}_in"]["kind"] for arm in ("NE", "SE", "SW", "NW")},
                          {"approach"})
         # Fixed plan without yellow under default all_red=0.0 (50 s LVL, 40 s HDT).
