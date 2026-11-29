@@ -108,6 +108,47 @@ class StateV5EnvTests(unittest.IsolatedAsyncioTestCase):
         # After a few decisions the arrival EWMA is positive on every arm.
         self.assertTrue((out[-1][0]["aux"][16:20] > 0).all())
 
+    async def test_eval_sample_collection_preserves_v5_rate_features(self):
+        import io, csv as csv_mod
+        from train.logic.evaluate import evaluate_episode
+        agent = RainbowAgent(buffer_size=8, warmup=8, batch_size=1, atoms=11,
+                             v_min=-100.0, v_max=0.0, reward_mode="r4", device="cpu",
+                             seed=7, reward_settings={"r1_ref": 50.0, "state_version": "v5"})
+        env_nosample = make_env()
+        st1, r1, d1, _ = await evaluate_episode(
+            env_nosample, agent, seed=11, horizon=600, writer=None, episode=1,
+            collect_samples=False, parameters=self.parameters)
+        env_sample = make_env()
+        buf = io.StringIO()
+        writer = csv_mod.DictWriter(buf, fieldnames=[
+            "episode", "cycle", "time_sec", "throughput", "avg_waiting_time",
+            "queue_length", "avg_speed", "avg_travel_time", "max_waiting_time"])
+        writer.writeheader()
+        st2, r2, d2, rows = await evaluate_episode(
+            env_sample, agent, seed=11, horizon=600, writer=writer, episode=1,
+            collect_samples=True, parameters=self.parameters)
+        self.assertGreater(rows, 10)
+        self.assertEqual((d1, st1["total_vehicles_passed"]), (d2, st2["total_vehicles_passed"]))
+        self.assertAlmostEqual(r1, r2, places=6)
+
+    async def test_exit_count_counts_only_stopped_exit_vehicles(self):
+        from train.logic.lvl_env import ZoneTracker, observation_v5
+        env = make_env()
+        await env.reset(seed=11, parameters=self.parameters)
+        sim = env.sim
+        sim.vehicles.clear()
+        sim._create_vehicle("SW", "through", "car", 0, 40.0, demand_row_id=1)
+        v = sim.vehicles[-1]
+        v.road = v.out_road
+        v.position = v.connector_end + 10.0
+        v.speed = 12.0
+        tracker = ZoneTracker()
+        _, aux_fast = observation_v5(sim, tracker)
+        self.assertEqual(aux_fast[24], 0.0)
+        v.speed = 0.0
+        _, aux_stopped = observation_v5(sim, tracker)
+        self.assertGreater(aux_stopped[24], 0.0)
+
     async def test_reset_clears_the_rate_memory(self):
         env, _ = await self.episode(decisions=10)
         state = await env.reset(seed=12, parameters=self.parameters)
@@ -207,6 +248,30 @@ class TrainArgsV5Tests(unittest.TestCase):
             train.parse_args(["--algorithm", "hybrid", "--backend", "python",
                               "--scenario", "lvl", "--reward-mode", "r4",
                               "--state-version", "v5"])
+
+
+class ObserverControllerV5Tests(unittest.TestCase):
+    def test_observer_controller_runs_v5_checkpoint(self):
+        from python_simulation.python_sim import LeVanLuongSimulator
+        from scripts.lvl_observer_server import RainbowController
+        with tempfile.TemporaryDirectory() as tmp:
+            demand = Path(tmp) / "d.csv"
+            generate_demand(demand, 11, 600, heavy_ratio=.03,
+                            flow_by_arm=axis_flows(1.0, .1))
+            weights = Path(tmp) / "best_weights.pt"
+            agent = RainbowAgent(buffer_size=8, warmup=8, batch_size=1, atoms=11,
+                                 v_min=-100.0, v_max=0.0, reward_mode="r4", device="cpu",
+                                 reward_settings={"r1_ref": 50.0, "state_version": "v5"})
+            agent.save(weights)
+            ctrl = RainbowController(weights)
+            sim = LeVanLuongSimulator(seed=11, demand_file=str(demand), train_mode=True, **SIM,
+                                      observation_zone=50.0)
+            ctrl.reset(sim)
+            while not sim.dqn_waiting_action:
+                sim.step(1)
+            action = ctrl.act(sim)
+            self.assertIn(action, (0, 2))
+            self.assertEqual(ctrl.decisions, 1)
 
 
 if __name__ == "__main__":

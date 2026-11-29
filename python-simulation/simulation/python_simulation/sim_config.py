@@ -7,7 +7,12 @@ DEFAULT_CONFIG = {"junction_model": "negotiation", "yellow": 4.0,
                   "min_green": 10.0, "jam_timeout": 120.0,
                   "curve_lat_accel": 3.0, "curve_decel": 2.0, "max_decel": 7.5,
                   # Share of heavy vehicles (trucks, buses) in generated demand.
-                  "heavy_ratio": 0.03,
+                  "heavy_ratio": 0.03, "queue_anticipation": True,
+                  "dynamic_filtering": True, "reactive_startup": True,
+                  # Riders fill the width instead of waiting in single file
+                  # (28/11/2026): gap seeking in approach queues, rows of left
+                  # turners and of through riders waiting in the junction.
+                  "gap_seek": True, "left_rows": True, "through_rows": True,
                   # Share of U-turns in generated demand (29/11/2026); the
                   # GAMA backend and runs saved before it use 0.
                   "p_uturn": 0.03}
@@ -16,7 +21,24 @@ DEFAULT_CONFIG = {"junction_model": "negotiation", "yellow": 4.0,
 # defaults apply (legacy phase choice every 10 s, no zone counters).
 SIGNAL_FIELDS = {"signal_control", "max_green", "ext_step", "countdown_lock",
                  "decision_lead", "observation_zone"}
-ALLOWED = set(DEFAULT_CONFIG) | {"negotiation_params"} | SIGNAL_FIELDS
+# Knot escape (28/11/2026): seconds a vehicle stands blocked on its connector
+# before it steers around the standing body in front; 0 disables it. Not in
+# DEFAULT_CONFIG either: the simulator default (5 s) applies when absent.
+ALLOWED = (set(DEFAULT_CONFIG) | {"negotiation_params", "guard_teleport", "knot_after"}
+           | SIGNAL_FIELDS)
+
+
+def saved_driving_behavior(config):
+    """Restore the behavior switches recorded in a trained policy's environment."""
+    if config is not None and not isinstance(config, dict):
+        raise ValueError("Saved simulation parameters must be a JSON object")
+    config = dict(config or {})
+    for name in ("queue_anticipation", "dynamic_filtering", "reactive_startup",
+                 "gap_seek", "left_rows", "through_rows"):
+        config.setdefault(name, False)
+    # Runs saved before U-turns existed (29/11/2026) trained without them.
+    config.setdefault("p_uturn", 0.0)
+    return config
 
 
 def load_sim_config(path=None, *, config=None):
@@ -30,7 +52,7 @@ def load_sim_config(path=None, *, config=None):
     if "training_config" in config:
         config = config["training_config"]
     if "simulation_config" in config:
-        config = config["simulation_config"]
+        config = saved_driving_behavior(config["simulation_config"])
     # calibrate_discharge.py emits {best, kwargs, evaluations, history}.
     if "kwargs" in config:
         config = config["kwargs"]

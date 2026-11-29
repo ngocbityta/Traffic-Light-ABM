@@ -66,8 +66,8 @@ def action_mask(phase, green_cycles, min_green_cycles=MIN_GREEN_CYCLES):
 #   12-15  occupied share of the 40-50 m band (queue reaching the edge of view)
 #   16-19  arrivals into the zone, EWMA over 60 s, veh/s / 1.5
 #   20-23  longest stopped time of a vehicle in the zone / 120 s
-#   24-27  vehicles on the first 30 m of each exit road, log1p(n) / log1p(100)
-#   28-29  stop-line crossings since the last decision, LVL / HDT, veh/s / 3
+#   24-27  stopped vehicles on the first 30 m of each exit road, log1p(n) / log1p(100)
+#   28-29  stop-line crossings since the last decision, LVL / HDT, veh/s / 5
 # Every value is clipped to [0, 1].
 # ---------------------------------------------------------------------------
 V5_GRID_SHAPE = (4, 7, 10, 12)
@@ -147,7 +147,7 @@ def observation_v5(sim, tracker):
                 longest[a] = max(longest[a], stop_time.get(v.creation_id, 0.0))
             elif max(0.0, d) <= speed * V5_EFFECTIVE_SECONDS:
                 effective[a] += 1
-        elif v.road == v.out_road:
+        elif v.road == v.out_road and v.speed * 3.6 < 1.0:
             _, progress = sim._road_state(v)
             if progress <= V5_EXIT_ZONE:
                 exit_count[arm_index[v.to_arm]] += 1
@@ -173,7 +173,7 @@ def observation_v5(sim, tracker):
     aux[16:20] = tracker.arrival_rate / 1.5
     aux[20:24] = longest / 120.0
     aux[24:28] = np.log1p(exit_count) / _LOG100
-    aux[28:30] = tracker.discharge / 3.0
+    aux[28:30] = tracker.discharge / 5.0
     np.clip(aux, 0.0, 1.0, out=aux)
     return grid, aux
 
@@ -375,12 +375,13 @@ class LVLPythonEnv(_LVLCommon, GamaTrafficEnv):
                             transition_of=(sim.yellow_phase or sim._last_yellow),
                             yellow_cycles=(yellow_total - sim.yellow_ticks_left
                                            if sim.yellow_phase else 0),
-                            extra=self._extra(sim))
+                            extra=self._extra(
+                                sim, include_v5=(sim.dqn_waiting_action or sim.cycle == 0 or force_dtse)))
 
-    def _extra(self, sim):
+    def _extra(self, sim, include_v5=True):
         extra = {"jam_removed": sim.jam_removed,
                  "hard_brake_events": sim.hard_brake_events}
-        if getattr(self, "state_version", "v4") == "v5":
+        if include_v5 and getattr(self, "state_version", "v4") == "v5":
             if not hasattr(self, "_zone_tracker"):
                 self._zone_tracker = ZoneTracker()
             grid, aux = observation_v5(sim, self._zone_tracker)

@@ -1,5 +1,5 @@
 #!/bin/zsh -l
-# Full pre-flight check on this machine before the 5M run (about 25-40 min).
+# Full pre-flight check on this machine before the 2M V5+R4 pilot run (about 25-40 min).
 # Spends no Colab compute units. Log: train/results/_check/check.log
 setopt null_glob
 cd "$(dirname "$0")/../.." || exit 1
@@ -34,9 +34,10 @@ step "Demand levels 50-130 %, NW-SE busier" $PY $H demand
 
 native_vs_pure() {
   local seed level
+  local cfg=train/colab_run/sim_config_extend_5s.json
   for seed level in 1001 1.0 1002 1.3 1003 0.5; do
-    $PY $H simhash "$C/n_$seed.json" $seed $level 0.2 3000 || return 1
-    LVL_PURE_PYTHON=1 $PY $H simhash "$C/p_$seed.json" $seed $level 0.2 3000 || return 1
+    $PY $H simhash "$C/n_$seed.json" $seed $level 0.2 3000 $cfg || return 1
+    LVL_PURE_PYTHON=1 $PY $H simhash "$C/p_$seed.json" $seed $level 0.2 3000 $cfg || return 1
     $PY $H compare "$C/n_$seed.json" "$C/p_$seed.json" || return 1
   done
 }

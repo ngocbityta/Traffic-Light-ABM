@@ -230,7 +230,9 @@ class SimulatorTests(unittest.TestCase):
         self.assertEqual(ad.evade_events, [])
         self.assertEqual(sum(ad.evade_gap_events.values()), 0)
         self.assertGreater(len(ad.evade_events_uturn), 0)
-        self.assertEqual(ad.filter_moves, ad.filter_moves_uturn)
+        # Through riders move sideways too (stalled lach, through rows): every
+        # move is by a U-turner or a through rider, none by a left turner.
+        self.assertEqual(ad.filter_moves, ad.filter_moves_uturn + ad.filter_moves_through)
 
     def test_clearing_time_uses_curve_speed(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -241,9 +243,9 @@ class SimulatorTests(unittest.TestCase):
             seen = []
             original = negotiator.decide
 
-            def spy(agents, now=0.0):
+            def spy(agents, now=0.0, body_blocks=()):
                 seen.extend(ag for ag in agents if ag.turn == "uturn")
-                return original(agents, now)
+                return original(agents, now, body_blocks)
 
             negotiator.decide = spy
             for _ in range(800):

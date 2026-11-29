@@ -40,7 +40,7 @@ from .lvl_env import LVLGamaEnv, LVLPythonEnv
 from .server_manager import GamaServerManager
 from .demand import generate_demand, demand_parameters
 from python_simulation.demand import axis_flows, generate_demand as generate_lvl_demand
-from python_simulation.sim_config import load_sim_config
+from python_simulation.sim_config import load_sim_config, saved_driving_behavior
 from python_simulation.demand import demand_parameters as lvl_demand_parameters
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -56,8 +56,8 @@ def _training_sim_config(training_summary):
     """
     config = training_summary.get("training_config", {}).get("simulation_config")
     if config is None:
-        return None
-    config = dict(config)
+        return saved_driving_behavior({})
+    config = saved_driving_behavior(config)
     config.setdefault("heavy_ratio", 0.0)
     config.setdefault("p_uturn", 0.0)
     return config
@@ -166,8 +166,10 @@ async def amain(args):
         if manager is not None:
             manager.start()
         checkpoint = torch.load(args.weights, map_location="cpu", weights_only=False)
-        run_summary = os.path.join(os.path.dirname(os.path.abspath(args.weights)),
-                                   "training_summary.json")
+        weights_dir = os.path.dirname(os.path.abspath(args.weights))
+        run_summary = os.path.join(weights_dir, "training_summary.json")
+        run_config = os.path.join(weights_dir, "training_config.json")
+        training_summary = None
         if os.path.exists(run_summary):
             with open(run_summary) as summary_file:
                 training_summary = json.load(summary_file)
@@ -175,6 +177,15 @@ async def amain(args):
             if trained_scenario != args.scenario:
                 raise ValueError(f"Checkpoint belongs to scenario {trained_scenario}, "
                                  f"but evaluation requested {args.scenario}")
+        elif os.path.exists(run_config):
+            with open(run_config) as config_file:
+                saved_config = json.load(config_file)
+            trained_scenario = saved_config.get("scenario", "legacy")
+            if trained_scenario != args.scenario:
+                raise ValueError(f"Checkpoint belongs to scenario {trained_scenario}, "
+                                 f"but evaluation requested {args.scenario}")
+            training_summary = {"python_sim_mode": saved_config.get("python_sim_mode", "safe"),
+                                "training_config": saved_config}
         architecture = checkpoint.get("architecture")
         is_spatial = architecture in (RAINBOW_ARCHITECTURE, LEGACY_ARCHITECTURE,
                                       PREVIOUS_ARCHITECTURE, RAINBOW_V5_ARCHITECTURE,
@@ -191,10 +202,9 @@ async def amain(args):
                              reward_mode=checkpoint.get("reward_mode", "reference"),
                              state_mode="spatial" if is_spatial else "dtse",
                              **({"python_sim_mode": training_summary.get("python_sim_mode", "safe")
-                                if os.path.exists(run_summary) else "safe",
+                                if training_summary is not None else "safe",
                                 "sim_config": load_sim_config(args.sim_config) if args.sim_config else
-                                _training_sim_config(training_summary)
-                                if os.path.exists(run_summary) else None}
+                                _training_sim_config(training_summary or {})}
                                if args.scenario == "lvl" and args.backend == "python" else {}),
                              **reward_options)
         if args.scenario == "lvl" and args.backend == "python":
