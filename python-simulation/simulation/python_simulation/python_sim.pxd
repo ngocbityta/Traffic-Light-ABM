@@ -56,6 +56,7 @@ cdef class Vehicle:
     cdef public object rear_axle
     cdef public double front_axle_s
     cdef public double lat_accel
+    cdef public object gap_path
     cdef public bint dynamic_lateral
     cdef public object in_road
     cdef public object conn_road

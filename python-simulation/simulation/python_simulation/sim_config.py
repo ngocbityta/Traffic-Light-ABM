@@ -22,7 +22,11 @@ DEFAULT_CONFIG = {"junction_model": "negotiation", "yellow": 4.0,
                   # the kerb; a standing left turner gives up claims it cannot
                   # use (30/11/2026).
                   "left_keep_clear": True, "through_rows_wide": True,
-                  "claim_withdraw": True}
+                  "claim_withdraw": True,
+                  # Opt-in gap seeking of cars and rigid heavy vehicles
+                  # (30/11/2026), see four_wheel_gap.py.
+                  "gap_seek_car": False, "gap_seek_heavy": False,
+                  "gap_seek_junction": False, "lateral_params": {}}
 # Signal control and observation zone (27/11/2026). Not in DEFAULT_CONFIG,
 # so configurations saved before keep their exact meaning; the simulator
 # defaults apply (legacy phase choice every 10 s, no zone counters).
@@ -45,13 +49,14 @@ def saved_driving_behavior(config):
     for name in ("queue_anticipation", "dynamic_filtering", "reactive_startup",
                  "gap_seek", "left_rows", "through_rows", "group_claim",
                  "quick_lateral", "left_keep_clear", "through_rows_wide",
-                 "claim_withdraw"):
+                 "claim_withdraw", "gap_seek_car", "gap_seek_heavy",
+                 "gap_seek_junction"):
         config.setdefault(name, False)
     return config
 
 
 def load_sim_config(path=None, *, config=None):
-    result = {**DEFAULT_CONFIG, "vehicle_params": {}, "startup_params": {}}
+    result = {**DEFAULT_CONFIG, "vehicle_params": {}, "startup_params": {}, "lateral_params": {}}
     if path is not None:
         config = json.loads(Path(path).read_text(encoding="utf-8"))
     if config is None:
