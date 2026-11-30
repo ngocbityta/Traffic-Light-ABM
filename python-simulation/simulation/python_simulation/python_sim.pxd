@@ -57,6 +57,8 @@ cdef class Vehicle:
     cdef public double front_axle_s
     cdef public double lat_accel
     cdef public bint dynamic_lateral
+    cdef public long uturn_exit
+    cdef public long uturn_k
     cdef public object in_road
     cdef public object conn_road
     cdef public object out_road

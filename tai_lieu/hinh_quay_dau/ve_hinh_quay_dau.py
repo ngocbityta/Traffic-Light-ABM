@@ -1,8 +1,7 @@
 """Hình minh họa cho CHUNG_MINH_QUAY_DAU.md, vẽ từ hình học và số liệu thật của mô phỏng.
 
-uv run --no-project --with matplotlib --with numpy --with pyproj --with shapely python uturn_figures.py HEALTH_DIR HEALTH0_DIR
+uv run --no-project --with matplotlib --with numpy --with pyproj --with shapely python ve_hinh_quay_dau.py
 """
-import glob
 import importlib.util
 import json
 import math
@@ -20,7 +19,7 @@ from matplotlib.patches import Rectangle, FancyBboxPatch  # noqa: E402
 REPO = Path("/home/lynxadmin/project/Traffic-Light-ABM")
 sys.path.insert(0, str(REPO / "python-simulation" / "simulation"))
 from python_simulation.python_sim import (LeVanLuongSimulator, ARMS, SUBLANE_WIDTH as W,  # noqa: E402
-                                          uturn_connector_id)
+                                          uturn_exit_weights)
 from python_simulation.junction_negotiation import ZoneMap, travel_time  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("bl", REPO / "python-simulation" / "scripts" / "build_layout.py")
@@ -29,8 +28,6 @@ spec.loader.exec_module(bl)
 
 OUT = REPO / "tai_lieu" / "hinh_quay_dau"
 OUT.mkdir(parents=True, exist_ok=True)
-# Hình 12 (đối chứng) chỉ vẽ khi truyền thư mục số liệu sức khỏe đo bằng code hiện tại.
-HEALTH, HEALTH0 = (sys.argv[1], sys.argv[2]) if len(sys.argv) > 2 else (None, None)
 
 # Bảng màu tham chiếu (dataviz): 3 slot đầu, chữ và lưới trung tính.
 C1, C2, C3 = "#257de0", "#f47230", "#00b894"
@@ -84,22 +81,22 @@ def lane_path(road, shift, p0=None, p1=None, n=200, offset=0.0):
 
 
 def arm_geom(a, occ=2):
-    """Hình học nhánh a và connector quay đầu của loại xe chiếm ``occ`` sublane
-    (1: xe máy, ``{a}_{a}_m`` với k = 0; 2: ô tô, ``{a}_{a}`` theo quy tắc mục 1.3)."""
+    """Hình học nhánh a và connector của lựa chọn làn ra GẦN NHẤT của loại xe chiếm
+    ``occ`` sublane (1: xe máy, k = 0; 2: ô tô, mục 1.3). Các lựa chọn khác: mục 11, Hình 12."""
     A = bl.ARMS[a]
     _, ti, to, _ = bl.edges(a)
     to_st = frame(a)
     exit_s = float(to_st(sim._geometry_roads[f"{a}_out"].points[0][:2])[0, 0])
-    kc, j = bl.uturn_design(a)
-    k = 0 if occ == 1 else kc
+    opt = sim._uturn_options[a, occ][0]
+    k, j = opt["k"], opt["j"]
     s_c = min(A["stop"], exit_s, A["nose"]) - bl.UTURN_NOSE_CLEARANCE
     r = (A["med"] + k * W) / 2
     n_in, n_out = bl.n_sub(A["w_in"]), bl.n_sub(A["w_out"])
-    conn = uturn_connector_id(a, occ)
+    conn = opt["road"]
     n = sim.roads[conn]["num_lanes"]
-    lane = sim._uturn_lane[a, occ] - (n_in - n)
+    lane = opt["conn_lane"]
     return dict(A=A, ti=ti, to=to, to_st=to_st, exit_s=exit_s, k=k, j=j, s_c=s_c, r=r,
-                t_c=ti - r, n_in=n_in, n_out=n_out, n=n, conn=conn, lane=lane,
+                t_c=ti - r, n_in=n_in, n_out=n_out, n=n, conn=conn, lane=lane, approach_lane=opt["lane"],
                 path=f"{conn}@{lane}:{occ}", shift=(lane + (occ - 1) / 2) * W)
 
 
@@ -147,8 +144,8 @@ for f in areas["features"]:
     elif kind == "stopline":
         line = to_st([q[:2] for q in geom["coordinates"]])
         axa.plot(line[:, 0], line[:, 1], color=INK, lw=1.6, zorder=3)
-for conn, col, ls, lab in (("NE_NE", C2, "-", "Γ ô tô (NE_NE, k = 1)"),
-                          ("NE_NE_m", INK, (0, (3, 2)), "Γ xe máy (NE_NE_m, k = 0)")):
+for conn, col, ls, lab in (("NE_NE_k1", C2, "-", "Γ ô tô, làn ra gần nhất (NE_NE_k1, k = 1)"),
+                          ("NE_NE_k0", INK, (0, (3, 2)), "Γ xe máy, làn ra gần nhất (NE_NE_k0, k = 0)")):
     gam = to_st([q[:2] for q in sim._geometry_roads[conn].points])
     axa.plot(gam[:, 0], gam[:, 1], color=col, lw=2.0, ls=ls, zorder=4, label=lab)
 for a in ARMS:
@@ -255,7 +252,7 @@ for ax, a in zip(axes, ("NE", "SE")):
         ax.fill(np.r_[lo[:, 0], hi[::-1, 0]], np.r_[lo[:, 1], hi[::-1, 1]], color=col, alpha=0.18, lw=0, zorder=3)
         ax.plot(path[:, 0], path[:, 1], color=col, lw=2, zorder=5,
                 label=f"{name} trên {conn} (dải mờ: bề rộng thân)")
-        in_shift = (sim._uturn_lane[a, occ] + (occ - 1) / 2) * W
+        in_shift = (gg["approach_lane"] + (occ - 1) / 2) * W
         ap = to_st(lane_path(f"{a}_in", in_shift, sim._geometry_roads[f"{a}_in"].length - 12))
         ex = to_st(lane_path(f"{a}_out", shift, 0, 10))
         ax.plot(ap[:, 0], ap[:, 1], color=col, lw=1.2, alpha=0.7, zorder=5)
@@ -283,8 +280,8 @@ for ax, a in zip(axes, ("NE", "SE")):
     ax.set_xlabel("s: khoảng cách tới tâm nút (m)")
     ax.set_ylabel("t: lệch ngang (m)")
     ax.legend(loc="lower left", fontsize=8)
-fig.suptitle("Hình 1b. Hai connector quay đầu mỗi nhánh: xe máy quay sát dải phân cách (k = 0), ô tô đi cung ngoài "
-             "đủ R ≥ 6,4 m",
+fig.suptitle("Hình 1b. Làn ra gần nhất của mỗi loại xe: xe máy quay sát dải phân cách (k = 0), ô tô đi cung ngoài "
+             "đủ R ≥ 6,4 m (các làn ra khác: Hình 12)",
              x=0.01, ha="left", fontsize=12, fontweight="bold")
 save(fig, "hinh01b_hinh_hoc.png")
 
@@ -355,7 +352,7 @@ ax.set_ylim(to - n_out * W - 0.5, to + 1.6)
 ax.set_aspect("equal")
 ax.axis("off")
 ax.set_title("Hình 3. Mối nối connector ô tô → đường ra ở SE: hai lưới sublane trùng nhau vì n = n_out − k (MĐ 4)\n"
-             "(connector xe máy SE_SE_m có k = 0, n = n_out: trùng hiển nhiên)",
+             "(connector SE_SE_k0 của xe máy có k = 0, n = n_out: trùng hiển nhiên)",
              loc="left")
 save(fig, "hinh03_moi_noi.png")
 
@@ -388,13 +385,13 @@ ax.text(L1 + Larc / 2, math.sqrt(3 * R) - 0.25, f"√(a_lat·R) = √(3·{vn(R, 
         fontsize=8.5, ha="center", va="top")
 ax.plot(ref, caps, color=C1, label="giới hạn tốc độ theo vị trí (đã gồm phanh trước cua)")
 ax.plot(prog, spd, color=C2, lw=1.6, label="tốc độ thực của một xe máy quay đầu (mô phỏng)")
-ax.set_xlabel("vị trí trên connector NE_NE_m (m, đường tham chiếu)")
+ax.set_xlabel("vị trí trên connector NE_NE_k0 (m, đường tham chiếu)")
 ax.set_ylabel("tốc độ (m/s)")
 ax.set_ylim(0, 12)
 ax.set_xlim(0, ref[-1])
 ax.grid(True, axis="y")
 ax.legend(loc="upper center", fontsize=8.5)
-ax.set_title("Hình 4. Tốc độ xe máy trên connector quay đầu NE_NE_m: v ≤ √(a_lat·R) trên cung, "
+ax.set_title("Hình 4. Tốc độ xe máy trên connector quay đầu NE_NE_k0: v ≤ √(a_lat·R) trên cung, "
              "tăng tốc lại trên đoạn thẳng ra",
              loc="left")
 save(fig, "hinh04_toc_do.png")
@@ -545,7 +542,7 @@ def arrow(p, q, text="", col=INK2, off=(0.08, 0.0), ha="left", rad=0.0):
 
 
 X, XR = 3.6, 9.3
-box(X, 9.2, 4.2, 0.62, "Xe quay đầu tới gần vạch dừng\n(đã vào đúng 1 sublane: _uturn_lane)", NET, bold=True)
+box(X, 9.2, 4.2, 0.62, "Xe quay đầu tới gần vạch dừng\n(đã rút làn ra e; vào đúng 1 sublane)", NET, bold=True)
 box(X, 8.1, 4.2, 0.72, "(a) Đèn nhánh xanh? Vàng: dừng nếu dừng kịp.\nĐếm ngược: tự chọn dừng nếu không kịp qua", DEC)
 box(X, 6.95, 4.2, 0.72, "(b) Được cấp quyền vào nút?\n(entry grant, đường ra còn chỗ)", DEC)
 box(X, 5.8, 4.2, 0.72, "Thân xe đã nằm trong một vùng\nxung đột có đối thủ?", DEC, ec=C1)
@@ -710,29 +707,35 @@ ax.set_title("Hình 11. Xe nặng xuất phát từ làn trái không đủ bán
              fontsize=10.5)
 save(fig, "hinh11_xe_nang.png")
 
-# ---------------------------------------------------------------- Hình 12
-if HEALTH is not None:
-    runs = sorted(os.path.basename(f)[:-5] for f in glob.glob(os.path.join(HEALTH, "*.json")))
-    u = {r: json.load(open(os.path.join(HEALTH, r + ".json"))) for r in runs}
-    z = {r: json.load(open(os.path.join(HEALTH0, r + ".json"))) for r in runs}
-    labels = [r.replace("fixed_", "cố định ").replace("train_", "train ") for r in runs]
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 4.2))
-    for ax, key, title in ((ax1, "passed", "Xe qua nút trong 600 s"), (ax2, "hard_brake_events", "Số lần phanh > 8 m/s²")):
-        y0 = [z[r][key] for r in runs]
-        y1 = [u[r][key] for r in runs]
-        xs = np.arange(len(runs))
-        for x, a_, b_ in zip(xs, y0, y1):
-            ax.plot([x, x], [a_, b_], color="#bdbdbd", lw=1.5, zorder=1)
-        ax.scatter(xs, y0, s=95, facecolor="white", edgecolor=C1, zorder=3, label="p_U = 0 (vòng rỗng)", lw=2)
-        ax.scatter(xs, y1, s=45, color=C2, zorder=4, label="p_U = 0,03", edgecolor="white", lw=1)
-        ax.set_xticks(xs, labels, rotation=30, ha="right")
-        ax.grid(True, axis="y")
-        tot0, tot1 = sum(y0), sum(y1)
-        pct = f"{(tot1 / tot0 - 1) * 100:+.1f}".replace(".", ",")
-        ax.set_title(f"{title}: tổng {tot0:,} → {tot1:,}".replace(",", ".") + f" ({pct} %)", loc="left", fontsize=10)
-        for sp in ("top", "right"):
-            ax.spines[sp].set_visible(False)
-    ax1.legend(loc="lower left", fontsize=8.5)
-    fig.suptitle("Hình 12. Đối chứng theo cặp, cùng seed (mục 7b). Cả 16 lần chạy: 0 xe kẹt, 0 chồng thân chưa gỡ",
-                 x=0.01, ha="left", fontsize=12, fontweight="bold")
-    save(fig, "hinh12_doi_chung.png")
+# ---------------------------------------------------------------- Hình 12: làn ra ngẫu nhiên
+Q = 0.5
+fig, axes = plt.subplots(1, 2, figsize=(15, 6.6))
+for ax, a in zip(axes, ("NE", "NW")):
+    g = arm_geom(a)
+    to_st = g["to_st"]
+    s_max = g["s_c"] + 15
+    draw_arm_background(ax, g, s_max)
+    for occ, col, name, dx in ((1, C1, "xe máy", 0.4), (2, C2, "ô tô", 11.0)):
+        opts = sim._uturn_options[a, occ]
+        w = uturn_exit_weights([o["e"] for o in opts], Q)
+        tot = sum(w)
+        for o, wi in zip(opts, w):
+            shift = (o["conn_lane"] + (occ - 1) / 2) * W
+            st = to_st(lane_path(o["road"], shift))
+            ax.plot(st[:, 0], st[:, 1], color=col, lw=0.8 + 3.2 * wi / tot, alpha=0.9, zorder=4)
+            ax.text(s_max + dx, st[-1, 1], f"e = {o['e']} (j = {o['j']}): {vn(100 * wi / tot, 0)} %",
+                    fontsize=7.6, color=col, va="center")
+        ax.plot([], [], color=col, lw=2.2, label=f"{name}: {len(opts)} lựa chọn")
+    ax.text(s_max + 0.4, g["ti"] + g["A"]["w_in"] + 0.6, "xe máy", fontsize=8.5, color=C1, fontweight="bold")
+    ax.text(s_max + 11.0, g["ti"] + g["A"]["w_in"] + 0.6, "ô tô", fontsize=8.5, color=C2, fontweight="bold")
+    ax.set_xlim(g["s_c"] - 11, s_max + 21)
+    ax.set_ylim(g["to"] - g["A"]["w_out"] - 1, g["ti"] + g["A"]["w_in"] + 1.5)
+    ax.set_aspect("equal")
+    ax.set_xlabel("s: khoảng cách tới tâm nút (m)")
+    ax.set_ylabel("t: lệch ngang (m)")
+    ax.set_title(f"{a} (dải phân cách {vn(g['A']['med'])} m)", fontsize=10.5)
+    ax.legend(loc="upper left", fontsize=8.5)
+fig.suptitle("Hình 12. Làn ra ngẫu nhiên (mục 11): mọi lựa chọn ở NE và NW; e là sublane ra tính từ dải phân cách, "
+             "j là vị trí xuất phát;\nđộ dày nét và số % là P(e) ∝ q^(e − e_min) với q = 0,5",
+             x=0.01, ha="left", fontsize=11.5, fontweight="bold")
+save(fig, "hinh12_lan_ra_ngau_nhien.png")

@@ -68,6 +68,15 @@ DT = 0.2
 SEAM_FOLLOW_DISTANCE = 40.0
 STOP_MARGIN = 0.5
 LATERAL_CLEARANCE = 0.1
+# Temporarily OFF (30/11/2026): lateral motion runs as on ``main`` (timed
+# move, also at standstill, blocked only where it would overlap a body). With
+# the tie on, the queue moves of ``main`` (gap seeking, rows, corridor pass,
+# finishing a change behind a standing body) start while the rider stands
+# close behind its leader; it has no room to move forward, so the move never
+# advances: 6 tests failed and more vehicles stood long in the box. See
+# ``python-simulation/LOI_DA_BIET.md``, section 1. The constants below,
+# ``_lateral_step`` and ``filter_min_speed`` apply only when this is True.
+LATERAL_FORWARD_TIE = False
 # Lateral motion is tied to forward motion (safe mode, 29/11/2026): in a tick
 # a vehicle moves sideways at most tan(delta_max) times the distance it moved
 # forward, delta_max the heading cone of the evasion model (motorcycles
@@ -104,11 +113,21 @@ GAP_SEEK_LEADER = 8.0   # m: bumper gap to a slow leader (< 2 m/s) that holds it
 GAP_SEEK_GREEN_ROOM = 8.0  # m to the stop line the move needs on green
 
 
-def uturn_connector_id(arm, occupied):
-    """U-turn connector of a vehicle type (29/11/2026): motorbikes have their
-    own tight one, ``{arm}_{arm}_m`` (k = 0, into the innermost exit sublane);
-    cars and anything wider use ``{arm}_{arm}`` (wide, see build_layout.py)."""
-    return f"{arm}_{arm}_m" if occupied == 1 else f"{arm}_{arm}"
+# Random U-turn exit lane (30/11/2026, CHUNG_MINH_QUAY_DAU.md section 11): the
+# exit sublane e is at most this many sublanes beyond the nearest feasible one.
+UTURN_DELTA_MAX = 3
+
+
+def uturn_connector_id(arm, k):
+    """U-turn connector with exit offset ``k`` sublanes (build_layout.py);
+    shared by every vehicle type, which differ in the k they use."""
+    return f"{arm}_{arm}_k{k}"
+
+
+def uturn_exit_weights(exits, q):
+    """P(e) proportional to q**(e - e_min) over the exit sublanes ``exits``
+    (truncated geometric law; q = 0: always the nearest exit)."""
+    return [q ** (e - exits[0]) for e in exits]
 
 
 @lru_cache(maxsize=256)
@@ -116,7 +135,7 @@ def turn_lane_bounds(lane_count, occupied, maneuver):
     """Turn corridors and the required through queue corridor, from the right curb.
 
     A U-turn queues in the left-turn corridor; the simulator narrows it to
-    the single sublane its vehicle type turns from (``_uturn_lane``).
+    the sublane of the vehicle's own exit option (``_uturn_options``).
     """
     last = lane_count - occupied
     right_last = max(0, lane_count // 4 - occupied)
@@ -339,10 +358,11 @@ DEFAULT_VEHICLE_PARAMS = {
 # an assumption for Le Van Luong - Hoang Dao Thuy, to be replaced by counts.
 DEFAULT_HEAVY_RATIO = 0.03
 # Share of vehicles that U-turn at the junction (29/11/2026), taken from the
-# through share (left 0.20, right 0.20, U-turn 0.03, through 0.57). No count
+# through share. One third of the left-turn share (30/11/2026): left 0.20,
+# right 0.20, U-turn 0.067, through 0.533. No count
 # exists for this junction: a placeholder until one is made. Safe mode only;
 # the GAMA model has no U-turns.
-DEFAULT_UTURN_RATIO = 0.03
+DEFAULT_UTURN_RATIO = 0.2 / 3
 # Body widths (m) by number of occupied sublanes, used where only a lane
 # movement id ("<connector>@<lane>:<occupied>") is known.
 HALF_WIDTH_BY_OCCUPIED = {
@@ -494,6 +514,10 @@ class Vehicle:
     # Safe-mode oblique following on an approach; base is the lane centre to
     # restore when the predicted lateral opening closes.
     dynamic_lateral: bool = False
+    # U-turn exit lane drawn at creation (30/11/2026): exit sublane e counted
+    # from the median and connector offset k; -1 when not a U-turn.
+    uturn_exit: int = -1
+    uturn_k: int = -1
 
     in_road: str = ""
     conn_road: str = ""
@@ -508,10 +532,12 @@ class Vehicle:
             setattr(self, name, value)
         if "dynamic_lateral" not in state[1]:
             self.dynamic_lateral = False
+        if "uturn_k" not in state[1]:
+            self.uturn_exit = self.uturn_k = -1
 
     def __post_init__(self):
         self.in_road = f"{self.arm}_in"
-        self.conn_road = (uturn_connector_id(self.arm, self.occupied) if self.maneuver == "uturn"
+        self.conn_road = (uturn_connector_id(self.arm, self.uturn_k) if self.maneuver == "uturn"
                           else f"{self.arm}_{self.to_arm}")
         self.out_road = f"{self.to_arm}_out"
         if not self.kind:
@@ -994,9 +1020,10 @@ class LeVanLuongSimulator:
         if self._merge_given_up and vehicle.creation_id in self._merge_given_up:
             return vehicle.lane
         if vehicle.maneuver == "uturn":
-            lane = self._uturn_lane.get((vehicle.arm, vehicle.occupied))
-            if lane is not None:
-                return lane
+            # the approach lane of the option drawn at creation
+            option = self._uturn_option(vehicle)
+            if option is not None:
+                return option["lane"]
         incoming = self.roads[vehicle.in_road]
         minimum, maximum = turn_lane_bounds(
             incoming["num_lanes"], vehicle.occupied, vehicle.maneuver)
@@ -1227,7 +1254,8 @@ class LeVanLuongSimulator:
                  countdown_lock=8.0, decision_lead=1.0, observation_zone=0.0,
                  guard_teleport=20.0, knot_after=5.0, queue_anticipation=True,
                  dynamic_filtering=True, reactive_startup=True, gap_seek=True,
-                 left_rows=True, through_rows=True, p_uturn=None):
+                 left_rows=True, through_rows=True, p_uturn=None,
+                 uturn_exit_q_moto=0.5, uturn_exit_q_car=0.5):
         if yellow_rule not in ("law", "logit"):
             raise ValueError("yellow_rule must be 'law' or 'logit'")
         self.yellow_rule = yellow_rule
@@ -1259,7 +1287,18 @@ class LeVanLuongSimulator:
                 min(p_left, p_right, p_uturn, green_lvl, green_hdt, all_red) < 0 or
                 p_left + p_right + p_uturn > 1 or flow_per_approach / 3600 * DT > 1):
             raise ValueError("Invalid flow, vehicle mix, turn split, or signal timing")
+        for name, q in (("uturn_exit_q_moto", uturn_exit_q_moto),
+                        ("uturn_exit_q_car", uturn_exit_q_car)):
+            if not (isinstance(q, (int, float)) and not isinstance(q, bool)
+                    and math.isfinite(q) and 0.0 <= q <= 1.0):
+                raise ValueError(f"{name} must be in [0, 1]")
+        self.uturn_exit_q = {"motorbike": float(uturn_exit_q_moto),
+                             "car": float(uturn_exit_q_car)}
         self.rng = random.Random(seed)
+        # Dedicated stream for the U-turn exit lane (30/11/2026): one draw per
+        # U-turning vehicle, never from ``self.rng``, so arrivals, turns, kinds
+        # and speeds do not depend on the exit ratios (nor on p_uturn = 0).
+        self._uturn_exit_rng = random.Random((int(seed) * 2654435761 + 0x5BD1E995) & 0xFFFFFFFFFFFF)
         # Vehicle types first: the lane-level movements below need the number
         # of sublanes each type occupies.
         self.vehicle_params = {kind: dict(values)
@@ -1330,33 +1369,47 @@ class LeVanLuongSimulator:
                     lane = candidate
                     break
             self._heavy_right_lane[road_id] = lane
-        # U-turns (29/11/2026): approach sublane each vehicle type turns from,
-        # {(arm, occupied sublanes): lane or None}. The one nearest the median,
-        # among the three median-side positions of the left-turn corridor,
-        # whose path on the U-turn connector allows the type's minimum turning
-        # radius (cars: AASHTO P; motorbikes: no limit). None: the type does
-        # not U-turn on that arm; heavy vehicles never do (``_create_vehicle``).
-        self._uturn_lane = {}
+        # U-turns (29/11/2026, random exit lane 30/11/2026): exit options of each
+        # vehicle type, {(arm, occupied sublanes): [option, ...]} ordered from the
+        # nearest exit (e = j + k, sublanes from the median). A connector
+        # {arm}_{arm}_k{k} exists for each k used; a type starting at sublane j
+        # (counted from the median, within the three median-side positions of the
+        # left-turn corridor) on connector k exits at e = j + k. For every e take
+        # the smallest j whose path allows the type's minimum turning radius
+        # (cars: AASHTO P; motorbikes: no limit) and keep e up to
+        # UTURN_DELTA_MAX beyond the nearest feasible one. No option: the type
+        # does not U-turn on that arm; heavy vehicles never do
+        # (``_create_vehicle``). Built from the connectors present, so it works
+        # from the GeoJSON alone.
+        self._uturn_options = {}
         self.uturns_rerouted = 0
+        self.uturn_exit_counts = {}
         for arm in ARMS:
             incoming = self.roads[f"{arm}_in"]
+            n_out = self.roads[f"{arm}_out"]["num_lanes"]
             for kind in ("motorbike", "car"):
                 occupied = self._occupied[kind]
-                road_id = uturn_connector_id(arm, occupied)
-                road = self.roads.get(road_id)
-                if road is None or road.get("turn") != "uturn":
-                    continue  # no U-turn connector for this type on this arm
                 radius = self.vehicle_params[kind].get("min_turn_radius", 0.0)
-                lane = None
-                for j in range(3):
-                    conn_lane = road["num_lanes"] - occupied - j
-                    if conn_lane < 0:
-                        break
-                    shift = (conn_lane + (occupied - 1) / 2.0) * SUBLANE_WIDTH
-                    if radius <= 0.0 or self._path_min_radius(road_id, shift) >= radius - 0.05:
-                        lane = conn_lane + incoming["num_lanes"] - road["num_lanes"]
-                        break
-                self._uturn_lane[arm, occupied] = lane
+                found = []
+                for e in range(n_out):
+                    for j in range(3):
+                        k = e - j
+                        road_id = uturn_connector_id(arm, k)
+                        road = self.roads.get(road_id) if k >= 0 else None
+                        if road is None or road.get("turn") != "uturn":
+                            continue
+                        conn_lane = road["num_lanes"] - occupied - j
+                        if conn_lane < 0:
+                            continue
+                        shift = (conn_lane + (occupied - 1) / 2.0) * SUBLANE_WIDTH
+                        if radius <= 0.0 or self._path_min_radius(road_id, shift) >= radius - 0.05:
+                            found.append({"e": e, "j": j, "k": k, "road": road_id,
+                                          "conn_lane": conn_lane,
+                                          "lane": conn_lane + incoming["num_lanes"] - road["num_lanes"]})
+                            break
+                if found:
+                    found = [o for o in found if o["e"] <= found[0]["e"] + UTURN_DELTA_MAX]
+                    self._uturn_options[arm, occupied] = found
         self._lane_conflict_pair_cache = {}
         self._conflict_engine = ConflictEngine(
             self._conflict_map, left_wait_priority_after=10.0)
@@ -1376,6 +1429,8 @@ class LeVanLuongSimulator:
         self._negotiation = None
         if junction_model == "negotiation":
             self._negotiation = SimulatorAdapter(self, negotiation_params)
+            if not LATERAL_FORWARD_TIE:
+                self._negotiation.filter_min_speed = 0.0
             # Rows of riders waiting in the junction (28/11/2026). The switches
             # turn off what ``negotiation_params`` would otherwise allow.
             if not left_rows:
@@ -1893,6 +1948,31 @@ class LeVanLuongSimulator:
             speed_kmh = max(1.0, self.rng.gauss(params["speed_mean"], params["speed_sd"]))
             self._create_vehicle(arm, turn, kind, lane, speed_kmh)
 
+    def _draw_uturn_option(self, arm, kind, options):
+        """Exit lane of a new U-turner (30/11/2026): P(e) ~ q**rank over the
+        options of its type, e counted from the nearest exit. One draw from the dedicated
+        stream per U-turner (even with a single option, so the stream does not
+        depend on the geometry of other arms), both in random and replay
+        demand."""
+        weights = uturn_exit_weights([o["e"] for o in options], self.uturn_exit_q[kind])
+        draw = self._uturn_exit_rng.random() * sum(weights)
+        chosen = options[-1]
+        for option, weight in zip(options, weights):
+            if draw < weight:
+                chosen = option
+                break
+            draw -= weight
+        key = f"{arm}:{kind}:e{chosen['e']}"
+        self.uturn_exit_counts[key] = self.uturn_exit_counts.get(key, 0) + 1
+        return chosen
+
+    def _uturn_option(self, vehicle: Vehicle):
+        """The exit option of a U-turning vehicle (matched on its k)."""
+        for option in self._uturn_options.get((vehicle.arm, vehicle.occupied), ()):
+            if option["k"] == vehicle.uturn_k:
+                return option
+        return None
+
     def _create_vehicle(self, arm, turn, kind, lane, speed_kmh, demand_row_id=-1):
         """Add a vehicle. ``kind`` is a type name ("motorbike", "car",
         "heavy"), a demand code (0, 1, 2) or the legacy car flag (bool)."""
@@ -1904,14 +1984,19 @@ class LeVanLuongSimulator:
             # vehicle's minimum turning radius: it goes straight on instead.
             turn = "through"
             self.heavy_turns_rerouted += 1
-        if turn == "uturn" and self._uturn_lane.get((arm, self._occupied[kind])) is None:
-            # Heavy vehicles do not U-turn, nor does a type whose minimum
-            # turning radius no U-turn sublane allows: it turns left instead
-            # (same corridor and signal phase).
-            turn = "left"
-            self.uturns_rerouted += 1
-        connector = (self.roads[uturn_connector_id(arm, self._occupied[kind])]
-                     if turn == "uturn" else self._connectors_by_turn[arm, turn])
+        option = None
+        if turn == "uturn":
+            options = self._uturn_options.get((arm, self._occupied[kind]))
+            if options is None:
+                # Heavy vehicles do not U-turn, nor does a type whose minimum
+                # turning radius no U-turn sublane allows: it turns left
+                # instead (same corridor and signal phase).
+                turn = "left"
+                self.uturns_rerouted += 1
+            else:
+                option = self._draw_uturn_option(arm, kind, options)
+        connector = (self.roads[option["road"]]
+                     if option is not None else self._connectors_by_turn[arm, turn])
         target = connector["to_arm"]
         incoming = self.roads[f"{arm}_in"]
         outgoing = self.roads[f"{target}_out"]
@@ -1924,7 +2009,7 @@ class LeVanLuongSimulator:
         # joining the signal queue. Turning requests keep their turn corridor;
         # a U-turn starts in the one sublane its type turns from.
         if turn == "uturn":
-            lane = self._uturn_lane[arm, occupied]
+            lane = option["lane"]
         elif turn != "through":
             lane_min, lane_max = turn_lane_bounds(incoming["num_lanes"], occupied, turn)
             lane = min(max(lane, lane_min), lane_max)
@@ -1977,6 +2062,8 @@ class LeVanLuongSimulator:
         self._max_vehicle_gap = max(self._max_vehicle_gap, kind_params["gap"])
         self.vehicles.append(Vehicle(
             arm=arm, to_arm=target, maneuver=turn, lane=lane, occupied=occupied,
+            uturn_exit=option["e"] if option is not None else -1,
+            uturn_k=option["k"] if option is not None else -1,
             length=length, desired=speed_kmh / 3.6,
             accel=kind_params["accel"], decel=kind_params["decel"],
             gap=kind_params["gap"], headway=kind_params["headway"],
@@ -3304,7 +3391,7 @@ class LeVanLuongSimulator:
                     u = min(1.0, vehicle.lane_change_progress +
                             rate * DT / max(0.001, vehicle.lateral_duration))
                     fallback = False
-                    if self.mode == "safe":
+                    if self.mode == "safe" and LATERAL_FORWARD_TIE:
                         u, fallback = self._lateral_step(
                             vehicle, u, starting_positions[vehicle.creation_id])
                     # Cubic Bezier curve per Naseri et al. (2017) Section 3.1:
@@ -4633,7 +4720,7 @@ class LeVanLuongSimulator:
                     min(front_gap, stop_gap) - min(old_gap, stop_gap) <= 1.5):
                 continue
             cand_shift = (lane + (vehicle.occupied - 1) / 2.0) * SUBLANE_WIDTH
-            if not mandatory:
+            if not mandatory and LATERAL_FORWARD_TIE:
                 # A sideways move advances only with forward motion
                 # (``_lateral_step``, 29/11/2026): start a voluntary one (lane
                 # change, queue filtering) only while rolling at the start
@@ -5265,6 +5352,7 @@ class LeVanLuongSimulator:
                       jam_removed=self.jam_removed,
                       heavy_turns_rerouted=self.heavy_turns_rerouted,
                       uturns_rerouted=self.uturns_rerouted,
+                      uturn_exit_counts=dict(self.uturn_exit_counts),
                       hard_brake_events=self.hard_brake_events,
                       permitted_right_on_red_entries=self.permitted_right_on_red_entries)
         return result
@@ -5312,7 +5400,11 @@ def main():
     parser.add_argument("--p-left", type=float, default=.2)
     parser.add_argument("--p-right", type=float, default=.2)
     parser.add_argument("--p-uturn", type=float, default=None,
-                        help="share of U-turns (default 0.03 in safe mode, 0 in GAMA mode)")
+                        help="share of U-turns (default 0.2/3 in safe mode, 0 in GAMA mode)")
+    parser.add_argument("--uturn-exit-q-moto", type=float, default=0.5,
+                        help="ratio q of the U-turn exit lane law for motorbikes (0: nearest exit)")
+    parser.add_argument("--uturn-exit-q-car", type=float, default=0.5,
+                        help="ratio q of the U-turn exit lane law for cars (0: nearest exit)")
     parser.add_argument("--green-lvl", type=float, default=50)
     parser.add_argument("--green-hdt", type=float, default=40)
     parser.add_argument("--all-red", type=float, default=0)
@@ -5333,6 +5425,7 @@ def main():
         flow_per_approach=args.flow_per_approach,
         motorbike_ratio=args.motorbike_ratio, heavy_ratio=args.heavy_ratio,
         p_left=args.p_left, p_right=args.p_right, p_uturn=args.p_uturn,
+        uturn_exit_q_moto=args.uturn_exit_q_moto, uturn_exit_q_car=args.uturn_exit_q_car,
         green_lvl=args.green_lvl, green_hdt=args.green_hdt, all_red=args.all_red,
         yellow=args.yellow,
         demand_file=args.demand_file, mode=args.mode)

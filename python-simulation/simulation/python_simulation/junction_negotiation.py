@@ -1144,8 +1144,13 @@ class JunctionNegotiator:
                     continue
                 if not zone_lookup(m_movement, f.movement):
                     continue
+                # Two U-turners of one arm on different connectors can also
+                # merge into one exit sublane, and car following does not
+                # reach across connectors (random exit lane, 30/11/2026).
+                # (f.corridor != m_corridor here: the connectors differ.)
                 for q in uncleared(m, f):
-                    if same_arm and q.kind != "cross":
+                    if same_arm and q.kind != "cross" and (
+                            q.kind != "merge" or not (m_uturn and f.turn == "uturn")):
                         continue
                     items.append((q, f))
             watch = watching.get(m.vid)

@@ -15,7 +15,11 @@ DEFAULT_CONFIG = {"junction_model": "negotiation", "yellow": 4.0,
                   "gap_seek": True, "left_rows": True, "through_rows": True,
                   # Share of U-turns in generated demand (29/11/2026); the
                   # GAMA backend and runs saved before it use 0.
-                  "p_uturn": 0.03}
+                  "p_uturn": 0.2 / 3,
+                  # Random U-turn exit lane (30/11/2026): ratio q of the
+                  # truncated geometric law over the feasible exit sublanes,
+                  # per vehicle type; 0 = always the nearest exit.
+                  "uturn_exit_q_moto": 0.5, "uturn_exit_q_car": 0.5}
 # Signal control and observation zone (27/11/2026). Not in DEFAULT_CONFIG,
 # so configurations saved before keep their exact meaning; the simulator
 # defaults apply (legacy phase choice every 10 s, no zone counters).

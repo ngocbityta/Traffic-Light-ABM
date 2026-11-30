@@ -362,7 +362,7 @@ def write_report(res):
         "| `motorbike_ratio` | Tỷ lệ xe máy trong số xe sinh ra | 0,85 |",
         "| `heavy_ratio` | Tỷ lệ xe nặng (xe tải, xe buýt) | 0,03 |",
         "| ô tô | Phần còn lại: 1 − 0,85 − 0,03 | 0,12 |",
-        "| `p_left`, `p_right`, `p_uturn` | Xác suất mỗi xe rẽ trái, rẽ phải, quay đầu; còn lại đi thẳng | 0,2; 0,2 và 0,03 (thẳng 0,57) |",
+        "| `p_left`, `p_right`, `p_uturn` | Xác suất mỗi xe rẽ trái, rẽ phải, quay đầu; còn lại đi thẳng | 0,2; 0,2 và 0,067 (thẳng 0,533) |",
         "| mã loại xe | Cột 3 của CSV: 0 xe máy, 1 ô tô, 2 xe nặng | |",
         "| mã hướng rẽ | Cột 5 của CSV. Python: 0 trái, 1 phải, 2 thẳng. GAMA: 0 thẳng, 1 trái, 2 phải | |",
         "| tốc độ | Cột 4 của CSV, km/h, bốc từ phân phối chuẩn gauss(μ, σ), tối thiểu 1 km/h | xe máy 40 ± 5, ô tô 50 ± 5, xe nặng 50 ± 2,5 |",
