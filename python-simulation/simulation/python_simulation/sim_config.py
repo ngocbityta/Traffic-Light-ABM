@@ -12,6 +12,7 @@ DEFAULT_CONFIG = {"junction_model": "negotiation", "yellow": 4.0,
                   # Riders fill the width instead of waiting in single file
                   # (28/11/2026): gap seeking in approach queues, rows of left
                   # turners and of through riders waiting in the junction.
+                  "gap_seek_junction": False, "gap_seek_car": False, "gap_seek_heavy": False, "lateral_params": {},
                   "gap_seek": True, "left_rows": True, "through_rows": True}
 # Signal control and observation zone (27/11/2026). Not in DEFAULT_CONFIG,
 # so configurations saved before keep their exact meaning; the simulator
@@ -31,13 +32,13 @@ def saved_driving_behavior(config):
         raise ValueError("Saved simulation parameters must be a JSON object")
     config = dict(config or {})
     for name in ("queue_anticipation", "dynamic_filtering", "reactive_startup",
-                 "gap_seek", "left_rows", "through_rows"):
+                 "gap_seek", "left_rows", "through_rows", "gap_seek_car", "gap_seek_heavy", "gap_seek_junction"):
         config.setdefault(name, False)
     return config
 
 
 def load_sim_config(path=None, *, config=None):
-    result = {**DEFAULT_CONFIG, "vehicle_params": {}, "startup_params": {}}
+    result = {**DEFAULT_CONFIG, "vehicle_params": {}, "startup_params": {}, "lateral_params": {}}
     if path is not None:
         config = json.loads(Path(path).read_text(encoding="utf-8"))
     if config is None:

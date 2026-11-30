@@ -154,7 +154,8 @@ class Observer:
             self.controller.act(self.sim)
 
     def _body(self, vehicle):
-        pose = self.sim._rigid_pose(vehicle)
+        pose = (self.sim._rigid_pose(vehicle) if vehicle.wheelbase > 0 else
+                vehicle.gap_path.pose(self.sim._geometry_roads[vehicle.road], vehicle.position))
         return [round(pose.x, 4), round(pose.y, 4), round(pose.tx, 6), round(pose.ty, 6)]
 
     def state(self):
@@ -195,7 +196,7 @@ class Observer:
                 "width": round(2 * vehicle.half_width, 2),
                 # Rigid two-axle body (heavy vehicles): centre and heading
                 # in map coordinates, placed by its axles in the simulator.
-                "body": (self._body(vehicle) if vehicle.wheelbase > 0.0 else None),
+                "body": (self._body(vehicle) if vehicle.wheelbase > 0.0 or (vehicle.gap_path is not None and road == vehicle.gap_path.road) else None),
                 "wheelbase": round(vehicle.wheelbase, 2),
                 "front_overhang": round(vehicle.front_overhang, 2),
                 "arm": vehicle.arm,

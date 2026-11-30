@@ -1824,7 +1824,7 @@ class SimulatorAdapter:
                    for g in agents if g.corridor != road and (g.on_junction or not g.passive)
                    for z in self.zone_map.zones(swept, g.movement))
 
-    def _spread_rows(self, road, queue, agents, by_vid, low, cars, high=None):
+    def _spread_rows(self, road, queue, agents, by_vid, low, cars, high=None, four_only=False):
         """Riders waiting in the junction fill rows (lach dan hang).
 
         A slow rider held close behind a slow body of its queue looks up to
@@ -1851,7 +1851,12 @@ class SimulatorAdapter:
         foes = [g for g in agents if g.corridor != road and (g.on_junction or not g.passive)]
         for ag in queue:
             v = by_vid[ag.vid]
-            if (v.kind == "heavy" or (not cars and v.occupied > 1) or
+            gap_engine = self.sim.four_wheel_gap
+            four = four_only and gap_engine.junction and gap_engine.enabled.get(v.kind, False)
+            if four_only and not four:
+                continue
+            profile = gap_engine.profiles[v.kind] if four else None
+            if ((v.kind == "heavy" and not four) or (not cars and v.occupied > 1 and not four) or
                     v.road != road or ag.speed > 3.0 or
                     v.lane_change_progress < 1.0 or
                     v.time_since_lane_change < self.filter_cooldown or
@@ -1877,15 +1882,18 @@ class SimulatorAdapter:
                 return best
 
             own = room(v.current_lateral_shift, ag.half_width)
-            if own > p.group_gap:
+            held_gap = profile.leader_gap if four else p.group_gap
+            if own > held_gap:
                 continue  # not held: it simply rolls on
             ahead = [g for g in queue if g is not ag and g.front > ag.front and
-                     g.back - ag.front <= p.group_gap + ag.min_gap and
+                     g.back - ag.front <= held_gap + ag.min_gap and
                      not self.negotiator.laterally_apart(ag, g, margin=0.1)]
             if not ahead or min(ahead, key=lambda g: g.back).speed >= 1.0:
                 continue
             best = None
             top = n_lanes - v.occupied if high is None else min(high, n_lanes - v.occupied)
+            if four and high is not None:
+                top = min(top, high - v.occupied + 1)
             for dl in (1, -1, 2, -2, 3, -3):
                 lane = v.lane + dl
                 if not low <= lane <= top:
@@ -1903,10 +1911,16 @@ class SimulatorAdapter:
                         if g.back < z.b_out and z.a_out > ag.back - ag.min_gap:
                             free = min(free, z.a_in - ag.min_gap - ag.front)
                 gain = free - max(0.0, own) - 0.3 * (abs(dl) - 1)
-                if gain < 1.5 or (best is not None and gain <= best[0]):
+                if gain < (profile.row_gain if four else 1.5) or (best is not None and gain <= best[0]):
                     continue
                 lo, hi = sorted((v.current_lateral_shift, target))
-                duration = v.lane_change_duration(hi - lo)
+                path = None
+                if four:
+                    path = gap_engine.candidate(self.sim, v, lane, None, free)
+                    if path is None:
+                        continue
+                duration = (path.distance / max(0.5, v.speed) if path is not None
+                            else v.lane_change_duration(hi - lo))
                 # The sideways path: no body of the queue alongside the rider
                 # (or closing on it) inside the swept band.
                 blocked = False
@@ -1926,13 +1940,19 @@ class SimulatorAdapter:
                 swept = self._band_id(road, lo, hi, self._body_half(v, road, ag.lateral_shift))
                 if self._cross_traffic_during(ag, road, swept, duration, agents):
                     continue
-                best = (gain, lane, swept, lo, hi)
+                best = (gain, lane, swept, lo, hi, path)
             if best is not None:
-                _, lane, swept, lo, hi = best
+                _, lane, swept, lo, hi, path = best
                 self._start_filter(v, lane)
+                if path is not None:
+                    v.gap_path = path
+                    v.lateral_duration = path.distance / max(0.5, v.speed)
+                    gap_engine.counts[(v.kind, "junction_started")] += 1
                 self.row_moves += 1
                 ag.movement = swept
                 ag.connector_span = (lo, hi)
+        if cars and not four_only and self.sim.four_wheel_gap.junction:
+            self._spread_rows(road, queue, agents, by_vid, low, cars, high, four_only=True)
 
     def step(self, dt):
         sim = self.sim
@@ -2040,6 +2060,21 @@ class SimulatorAdapter:
                     first, final = sim._through_corridor(in_lanes)
                     self._spread_rows(road, members, agents, by_vid,
                                       max(0, first + shift), False, final + shift)
+        if self.filter_enabled and self.negotiator.p.through_rows and sim.four_wheel_gap.junction:
+            # Evaluate the add-on after the unchanged motorcycle row policy.
+            # If every optional path is rejected, legacy decisions are intact.
+            through_four = {}
+            for ag in agents:
+                if ag.turn == "through" and ag.road == ag.corridor:
+                    through_four.setdefault(ag.corridor, []).append(ag)
+            for road, members in through_four.items():
+                if len(members) > 1:
+                    members.sort(key=lambda g: -g.front)
+                    in_lanes = sim.roads[f"{members[0].arm}_in"]["num_lanes"]
+                    shift = sim.roads[road]["num_lanes"] - in_lanes
+                    first, final = sim._through_corridor(in_lanes)
+                    self._spread_rows(road, members, agents, by_vid,
+                                      max(0, first + shift), False, final + shift, four_only=True)
         for (_, road), members in groups.items():
             members.sort(key=lambda g: -g.front)
             if self.filter_enabled and len(members) > 1 and members[0].turn == "left":

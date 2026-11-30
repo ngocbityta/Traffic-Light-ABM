@@ -26,7 +26,7 @@ def build_path(profile=None):
     if profile is None:
         profile = profile_requested()
     digest = hashlib.sha256()
-    for name in (*MODULES, "_native"):
+    for name in (*MODULES, "_native", "four_wheel_gap"):
         digest.update((ROOT / (name + ".py")).read_bytes())
     for header in ("python_sim.pxd", "junction_negotiation.pxd"):
         digest.update((ROOT / header).read_bytes())
