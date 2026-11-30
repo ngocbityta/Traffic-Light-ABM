@@ -187,6 +187,13 @@ class Agent:
     # front quarter) with its heading, ((x, y, tx, ty), ...); None for cars
     # and motorbikes.
     units: tuple | None = None
+    # U-turners only (MO_HINH_QUAY_DAU.md sections 2.8, 7.2): coordinate of the
+    # merge point M on the connector (-1: unknown, the zone end is used) and
+    # the physical metres per metre of connector progress, one value per
+    # ``scale_step`` metres (None: 1).
+    merge_s: float = -1.0
+    path_scale: object = None
+    scale_step: float = 0.5
 
     @property
     def back(self):
@@ -328,10 +335,19 @@ class NegotiationParams:
     evade_min_speed: float = 1.0
     evade_leader_gap: float = 4.0
     evade_pet: float = 0.5
+    # U-turn decision of MO_HINH_QUAY_DAU.md sections 6-11 (30/11/2026): one
+    # personal draw U_i per driver, effective waiting time, the "can go" floor
+    # b_req <= uturn_safe_decel. False keeps the rule of the first phase.
+    uturn_gap_v2: bool = True
+    uturn_safe_decel: float = 3.0
+    uturn_ewt_max: float = 40.0
 
     def __setstate__(self, state):
         # Older workers used the unbounded left queue and fixed through lanes.
         self.__dict__.update(state)
+        self.__dict__.setdefault("uturn_gap_v2", False)
+        self.__dict__.setdefault("uturn_safe_decel", 3.0)
+        self.__dict__.setdefault("uturn_ewt_max", 40.0)
         self.__dict__.setdefault("left_row_width", 0)
         self.__dict__.setdefault("through_rows", False)
 
@@ -348,6 +364,41 @@ def travel_time(distance, v0, accel, vmax):
     if distance <= d_acc:
         return (-v0 + math.sqrt(v0 * v0 + 2.0 * accel * distance)) / accel
     return (vmax - v0) / accel + (distance - d_acc) / vmax
+
+
+def follow_decel(D, vf, tau, tu, vu):
+    """Smallest constant deceleration (after ``tau``) that keeps the follower's
+    front behind D until ``tu`` and behind D + vu * (t - tu) afterwards."""
+    if D < 0.0:
+        return INF
+    dv = vf - vu
+    if dv > 0.0:
+        room = D - vu * tu - dv * tau
+        b2 = dv * dv / (2.0 * room) if room > 0.0 else INF
+        if b2 < INF and tau + dv / b2 >= tu:
+            return b2
+        if tu <= tau:
+            return INF
+    if vf * tu <= D:
+        return dv / (tu - tau) if dv > 0.0 else 0.0
+    if tu <= tau:
+        return INF
+    b1 = 2.0 * (vf * tu - D) / (tu - tau) ** 2
+    end_speed = vf - b1 * (tu - tau)
+    if end_speed >= 0.0:
+        return max(b1, dv / (tu - tau)) if end_speed > vu else b1
+    return vf * vf / (2.0 * (D - vf * tau)) if D > vf * tau else INF
+
+
+_M64 = (1 << 64) - 1
+
+
+def splitmix64(x):
+    """Steele, Lea & Flood (2014) mixer on a 64-bit integer."""
+    z = (x + 0x9E3779B97F4A7C15) & _M64
+    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & _M64
+    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & _M64
+    return z ^ (z >> 31)
 
 
 def braking_arrival(distance, v0, decel):
@@ -418,6 +469,10 @@ class JunctionNegotiator:
         # The same records for U-turns (29/11/2026), kept apart so the left-turn
         # statistics compared with Vu & Shimizu are unchanged.
         self.uturn_gap_events: list[tuple] = []
+        # EWT frozen when a U-turner's answer turned to "go" (MO_HINH 8.2), and
+        # the value used by the last ``_uturn_path`` call.
+        self._uturn_ewt: dict[str, float] = {}
+        self._uturn_ewt_now = None
 
     # ------------------------------------------------------------ helpers
     @cython.annotation_typing(True)
@@ -553,10 +608,13 @@ class JunctionNegotiator:
             longitudinal = self.arrival(f, z.b_in)
         return longitudinal - self.leave(m, z.a_out)
 
-    def accept_probability(self, m: Agent, tg: float):
+    def accept_probability(self, m: Agent, tg: float, ewt=None):
+        """Logit probability (34) of accepting the gap ``tg``. ``ewt`` None:
+        the time the vehicle has waited (left turns); U-turns pass (35)."""
         b_tg, b_ewt, b_mc, b_v1, const = (self.p.logit_moto if m.motorbike
                                           else self.p.logit_car)
-        v = (b_tg * tg + b_ewt * m.wait_time + b_mc * m.group_moto +
+        v = (b_tg * tg + b_ewt * (m.wait_time if ewt is None else ewt) +
+             b_mc * m.group_moto +
              b_v1 * m.speed + const)
         v = max(-60.0, min(60.0, v))
         return 1.0 / (1.0 + math.exp(-v))
@@ -565,6 +623,192 @@ class JunctionNegotiator:
         """Uniform draw fixed per (driver, gap): independent of tick and of
         the process hash seed."""
         return zlib.crc32(f"{self.seed}:{a}:{b}".encode()) / 2.0 ** 32
+
+    def _driver_draw(self, vid):
+        """Personal uniform number U_i of driver ``vid`` (MO_HINH_QUAY_DAU.md
+        section 4.4, formula 24): splitmix64 of (seed * golden + id) / 2^64,
+        fixed for the whole life of the vehicle."""
+        try:
+            n = int(vid)
+        except (TypeError, ValueError):
+            n = zlib.crc32(str(vid).encode())
+        x = (int(self.seed) * 0x9E3779B97F4A7C15 + n) & _M64
+        return min(splitmix64(x) / 2.0 ** 64, 1.0 - 2.0 ** -53)
+
+    # ------------------------------------------------------------ U-turn decision
+    @staticmethod
+    def path_distance(u: Agent, x2):
+        """Physical metres from the front of ``u`` to connector coordinate
+        ``x2`` (0 when ``x2`` is not ahead): the integral of the path scale
+        chi (MO_HINH_QUAY_DAU.md section 7.2), 1 before the stop line and
+        without a scale table."""
+        x1 = u.front
+        if x2 <= x1:
+            return 0.0
+        scale = u.path_scale
+        if scale is None:
+            return x2 - x1
+        d = 0.0
+        if x1 < 0.0:
+            top = min(x2, 0.0)
+            d += top - x1
+            x1 = top
+            if x2 <= 0.0:
+                return d
+        step, last = u.scale_step, len(scale) - 1
+        while x1 < x2:
+            i = min(last, int(x1 / step + 1e-9))
+            x = min(x2, (i + 1) * step) if i < last else x2
+            if x <= x1:
+                x = x2
+            d += scale[i] * (x - x1)
+            x1 = x
+        return d
+
+    def _uturn_relation(self, u: Agent, f: Agent, z: Zone):
+        """"cross", "same", "beside" or "swept" (MO_HINH_QUAY_DAU.md 2.10)."""
+        for g in (u, f):
+            span = g.connector_span
+            if span is not None and span[1] - span[0] > 0.05:
+                return "swept"  # a body moving sideways sweeps a band
+        if z.kind != "merge":
+            return "cross"
+        key = (u.movement, f.movement)
+        cache = self.__dict__.setdefault("_relation_cache", {})
+        dist = cache.get(key)
+        if dist is None:
+            pu, pf = self.zones.sample(u.movement).points, self.zones.sample(f.movement).points
+            d_end = float(np.hypot(*(pu[-1] - pf[-1])))
+            d_min = float(np.sqrt(((pu[:, None, :] - pf[None, :, :]) ** 2).sum(-1).min()))
+            dist = cache[key] = (d_end, d_min)
+        need = u.half_width + f.half_width
+        if dist[0] < need:
+            return "same"
+        if u.motorbike and f.motorbike and dist[1] >= need:
+            return "beside"
+        return "swept"
+
+    def _uturn_times(self, u: Agent, f: Agent, z: Zone, rel):
+        """(TG, t_f, b_req) of U-turner ``u`` against through vehicle ``f`` in
+        zone ``z`` (formulas 26-28 and 39-43 of MO_HINH_QUAY_DAU.md)."""
+        s_m = u.merge_s if u.merge_s >= 0.0 else z.a_out
+        v_b = min(u.speed, u.desired)
+        half_acc = 0.5 * u.accel
+        if rel == "cross":
+            d_u = self.path_distance(u, z.a_out) + u.length
+        else:
+            d_u = self.path_distance(u, s_m) + (u.length if rel == "swept" else 0.0)
+        t_u = travel_time(d_u, v_b, half_acc, u.desired)
+        if rel == "same":
+            v_u = min(u.desired, math.sqrt(v_b * v_b + u.accel * self.path_distance(u, s_m)))
+            b_ref = z.b_out - (z.a_out - s_m)
+            b_obs = min(z.b_in, b_ref - u.length)
+        else:
+            v_u = f.speed
+            b_ref = b_obs = z.b_in
+        d_f = max(0.0, b_ref - f.front)
+        t_f = (d_f / f.speed if f.speed >= 2.0 else
+               travel_time(d_f, f.speed, f.accel, f.desired))
+        tau_f = self.p.timegap_moto if f.motorbike else self.p.timegap_car
+        b_req = follow_decel(b_obs - f.front - f.min_gap, f.speed, tau_f, t_u, v_u)
+        return t_f - t_u, t_f, b_req
+
+    def _platoon_length(self, f: Agent, agents):
+        """L2: from the front of ``f`` to the back of the last through vehicle
+        of its arm in the platoon behind it (consecutive bumper gaps <=
+        ``group_gap``)."""
+        behind = sorted((g for g in agents if g is not f and g.turn == "through" and
+                         g.arm == f.arm and g.front < f.front), key=lambda g: -g.front)
+        last_back = f.back
+        for g in behind:
+            if last_back - g.front > self.p.group_gap:
+                break
+            last_back = min(last_back, g.back)
+        return f.front - last_back
+
+    def _uturn_path(self, m: Agent, items, leader, first_over, agents):
+        """Verdicts of U-turner ``m`` for the main-stream foes (group C of
+        MO_HINH_QUAY_DAU.md section 6) among ``items``: {index in items:
+        (verdict, mode)}. Pairs of other groups are left to ``zone_verdict``.
+        Sets ``self._uturn_ewt_now`` to the EWT used for the draw (None when
+        no draw was made)."""
+        p = self.p
+        self._uturn_ewt_now = None
+        out = {}
+        rest = []        # (index, zone, foe) the foes that are coming
+        # Z_1: first zone ahead among ALL items (MO_HINH 11.1), unfiltered.
+        z1 = min((q.a_in for q, _ in items if not self.in_zone(m, q.a_in, q.a_out)),
+                 default=INF)
+        for i, (q, f) in enumerate(items):
+            if self.in_zone(m, q.a_in, q.a_out):
+                continue
+            if self.leave(f, q.b_out) + self.follow_gap(m) <= self.arrival(m, q.a_in):
+                continue  # m goes behind f (30): not an opponent
+            if not (f.arm_green and not self.is_minor(f) and f.commit_time is None
+                    and not self.in_zone(f, q.b_in, q.b_out)
+                    and (m.vid, f.vid) not in self._conceded):
+                continue
+            if f.stalled or (f.speed < 0.5 and
+                             any(first is not m for first in self._hard_held.get(f.vid, ()))):
+                out[i] = ("ok", "forced")  # f is not coming now (group D)
+                continue
+            if f.speed < 0.5 and f.hold_time > 0.0:
+                reclaim = p.reclaim_after_moto if f.motorbike else p.reclaim_after_car
+                if f.hold_time >= reclaim:
+                    self.stats["major_patience"] += 1
+                    out[i] = ("block", "reclaim")  # group E
+                    continue
+            rest.append((i, q, f))
+        if not rest:
+            return out
+        rows = []  # (index, zone, foe, TG, t_f, b_req)
+        for i, q, f in rest:
+            tg, t_f, b_req = self._uturn_times(m, f, q, self._uturn_relation(m, f, q))
+            rows.append((i, q, f, tg, t_f, b_req))
+        decision_dist = (m.speed * m.speed / (2.0 * max(m.decel, 0.1)) +
+                         m.min_gap + p.decision_margin)
+        if z1 - m.front > decision_dist:
+            # Before the decision point (section 11.2): nothing is decided.
+            for i, q, f, tg, _, _ in rows:
+                clear_ahead = self.arrival(f, q.b_in) >= self.leave(m, q.a_out) + self.timegap(m)
+                if tg >= p.logit_far_gap and clear_ahead:
+                    out[i] = ("ok", "ahead")
+                elif (p.logit_approach_open and not m.on_junction and
+                        self.can_stop(f, q.b_in, f.decel)):
+                    out[i] = ("ok", "approach_open")
+                else:
+                    out[i] = ("block", "approach")
+            return out
+        candidates = []
+        for row in rows:
+            i, q, f, tg, t_f, b_req = row
+            if b_req > p.uturn_safe_decel:
+                out[i] = ("block", "unsafe")  # the floor (38)
+            elif leader is not None and any(g is leader for g in first_over.get(f.vid, ())):
+                out[i] = ("ok", "group")  # follows its group leader (8.4)
+            else:
+                candidates.append(row)
+        if candidates:
+            i, q, f, tg, t_f, _ = min(candidates, key=lambda r: (r[3], r[0]))
+            frozen = self._uturn_ewt.get(m.vid)
+            if frozen is not None and m.speed >= 0.1:
+                ewt = frozen
+            else:
+                ewt = min(p.uturn_ewt_max, m.wait_time + t_f +
+                          self._platoon_length(f, agents) / max(f.speed, 2.0))
+            self._uturn_ewt_now = ewt
+            prob = self.accept_probability(m, tg, ewt)
+            accepted = self._driver_draw(m.vid) < prob
+            key = (m.vid, f.vid)
+            if key not in self._seen_gaps:
+                self._seen_gaps.add(key)
+                self.uturn_gap_events.append((m.vid, f.vid, tg, prob, accepted, m.motorbike))
+            if not accepted:
+                out[i] = ("block", "gap")
+        for i, q, f, tg, t_f, b_req in candidates:
+            if i not in out:
+                out[i] = ("ok", "ahead") if b_req == 0.0 else ("ok", "forced")
+        return out
 
     def logit_verdict(self, m: Agent, f: Agent, z: Zone, leader, first_over,
                       tm_in, tm_out, tf_in):
@@ -586,7 +830,9 @@ class JunctionNegotiator:
             return "ok", "group"
         tg = self.total_gap(m, f, z)
         key = (m.vid, f.vid)
-        if key not in self._accepted:
+        if key not in self._accepted or m.turn == "uturn":
+            # A U-turner does not remember an accepted gap: it is judged again
+            # every tick with the same draw (MO_HINH_QUAY_DAU.md section 11.3).
             decision_dist = (m.speed * m.speed / (2.0 * max(m.decel, 0.1)) +
                              m.min_gap + self.p.decision_margin)
             if z.a_in - m.front > decision_dist:
@@ -608,7 +854,7 @@ class JunctionNegotiator:
                     (m.vid, f.vid, tg, p, accepted, m.motorbike))
             if not accepted:
                 return "block", "gap"
-            self._accepted.add(key)
+            self._accepted.add(key)  # not read back for a U-turner
         if clear_ahead:
             return "ok", "ahead"
         if can_brake:
@@ -881,12 +1127,18 @@ class JunctionNegotiator:
         self._accepted = {k for k in self._accepted if k[0] in live and k[1] in live}
         self._seen_gaps = {k for k in self._seen_gaps if k[0] in live and k[1] in live}
         self._conceded = {k for k in self._conceded if k[0] in live and k[1] in live}
+        ewt_store = self.__dict__.setdefault("_uturn_ewt", {})
         decisions = []
         edges = []  # [first, second, zones seen from second, reason]
         pending = [ag for ag in agents if not ag.passive and self.is_minor(ag)
                    and ag.commit_time is None]
         pending_ids = {ag.vid for ag in pending}
+        # A frozen EWT ends with the vehicle's wait: committed vehicles and
+        # vehicles that disappeared are no longer pending.
+        for vid in [vid for vid in ewt_store if vid not in pending_ids]:
+            del ewt_store[vid]
         zone_cache = {}
+        uturn_v2 = self.p.uturn_gap_v2
 
         # Green vehicles that must yield to a leftover of the previous phase
         # on real timing (not merely share a zone with one), each with the
@@ -1152,6 +1404,10 @@ class JunctionNegotiator:
                     if same_arm and q.kind != "cross" and (
                             q.kind != "merge" or not (m_uturn and f.turn == "uturn")):
                         continue
+                    if (m_uturn and uturn_v2 and not same_arm and q.kind == "merge" and
+                            f.turn == "through" and
+                            self._uturn_relation(m, f, q) == "beside"):
+                        continue  # runs alongside: not a conflict (MO_HINH 2.10)
                     items.append((q, f))
             watch = watching.get(m.vid)
             if watch is not None and watch.leader is not None:
@@ -1165,8 +1421,12 @@ class JunctionNegotiator:
                     self._waiting_left[m.vid] = watch
                     continue
             if not items:
+                ewt_store.pop(m.vid, None)
                 start_neighbours(m)
-                if m.on_junction:
+                if m.on_junction and not m_uturn:
+                    # A U-turner does not commit on seeing no foe, nor just
+                    # for having rolled over the line (MO_HINH_QUAY_DAU.md
+                    # section 11.5); other minors keep committing here.
                     commits.add(m.vid)
                     m.commit_time = now
                 continue
@@ -1189,7 +1449,11 @@ class JunctionNegotiator:
             # A U-turn goes only when it can take every zone still ahead of
             # it (all-or-nothing, see below): remember what this pass adds so
             # it can be undone.
-            entered = any(self.in_zone(m, q.a_in, q.a_out) for q, _ in items)
+            # Only a zone with a foe of ANOTHER arm counts (condition C_B of
+            # MO_HINH_QUAY_DAU.md section 11.5): a same-arm crossing at the
+            # stop line does not commit the U-turner.
+            entered = any(f.arm != m_arm and self.in_zone(m, q.a_in, q.a_out)
+                          for q, f in items)
             # Behind a same-arm leader whose path separates from its own (a
             # left turner of its arm, ``diverge``) it does not commit: it
             # would make the through vehicles it crosses wait for it while it
@@ -1202,7 +1466,8 @@ class JunctionNegotiator:
             all_or_nothing = (m_uturn and self.p.uturn_whole_path and not commit_now and
                               bool(ahead) and self.can_stop(m, ahead[0].a_in))
             if commit_now:
-                # It entered its first zone with the whole path free: from
+                # Its body is in a zone of another arm (C_B, MO_HINH_QUAY_DAU.md
+                # section 11.5) and it is not following a diverging leader: from
                 # now on it crosses as a committed vehicle (SUMO: a vehicle
                 # inside the junction keeps its link). Yielding to every
                 # minor that arrives later (right turns on red merging where
@@ -1212,10 +1477,19 @@ class JunctionNegotiator:
             n_edges0, n_forced0 = len(edges), len(self.forced_events)
             stats0 = (self.stats["forced"], self.stats["group"])
             rev_claims = []
-            for q, f in items:
+            # Verdicts of the main-stream foes of a U-turner (MO_HINH 6-11);
+            # the other pairs go through ``zone_verdict``.
+            self._uturn_ewt_now = None
+            path = (self._uturn_path(m, items, leader, first_over, agents)
+                    if m_uturn and uturn_v2 and self.p.gap_model == "logit" else {})
+            blocked_any = kdk = False
+            for idx, (q, f) in enumerate(items):
                 if q.a_in >= target:
                     break
-                verdict, mode = self.zone_verdict(m, f, q, leader, first_over)
+                verdict, mode = path.get(idx) or self.zone_verdict(
+                    m, f, q, leader, first_over)
+                if verdict != "ok":
+                    blocked_any = True
                 if verdict != "ok" and mode == "clearing":
                     self.clearing_holds[m.vid] = min(
                         f.speed, self.clearing_holds.get(m.vid, INF))
@@ -1233,6 +1507,9 @@ class JunctionNegotiator:
                         self.can_stop(f, q.b_in) or
                         self.arrival(m, q.a_in) < self.arrival(f, q.b_in)):
                     # Too close to stop: it goes, the foe must yield if it can.
+                    # That is not GO on the whole path, so it is no C_A
+                    # (MO_HINH 11.5, formula 51).
+                    kdk = kdk or (m_uturn and uturn_v2)
                     edges.append([m, f, [q.swapped()], "cannot_stop"])
                     first_over.setdefault(f.vid, []).append(m)
                     taken.append(q)
@@ -1294,14 +1571,23 @@ class JunctionNegotiator:
                 self.stats["uturn_whole_path_wait"] = self.stats.get(
                     "uturn_whole_path_wait", 0) + 1
             elif (m_uturn and self.p.uturn_whole_path and not commit_now and not led and
-                    not math.isfinite(target) and m.on_junction and m.speed > 0.5):
-                # The whole path is free this tick and it has started over
-                # the line: it commits now (LY_THUYET_DOT_SUA_29_11 §2), not
-                # only once its body is in a zone with a foe present. A foe
-                # appearing later at a further zone would otherwise stop it
-                # in the middle of the stream.
+                    not kdk and
+                    not math.isfinite(target) and m.on_junction and ahead and
+                    not self.can_stop(m, ahead[0].a_in, m.decel)):
+                # The whole path is free this tick and it can no longer stop
+                # comfortably before its first zone (C_A of MO_HINH_QUAY_DAU.md
+                # section 11.5): it commits now, not only once its body is in
+                # a zone of another arm. A foe appearing later at a further
+                # zone would otherwise stop it in the middle of the stream.
                 commits.add(m.vid)
                 self.stats["uturn_committed"] = self.stats.get("uturn_committed", 0) + 1
+            if m_uturn and uturn_v2:
+                # EWT is frozen on the tick the answer turns to "go" and
+                # released when it turns to "wait" (MO_HINH 8.2).
+                if self._uturn_ewt_now is not None and not blocked_any:
+                    ewt_store[m.vid] = self._uturn_ewt_now
+                else:
+                    ewt_store.pop(m.vid, None)
             claimed.append((m, taken))
             if math.isfinite(target):
                 self.stats["minor_wait"] += 1
@@ -1718,6 +2004,25 @@ class SimulatorAdapter:
         pts = np.array([(p.x, p.y) for p in (road.pose(float(x), shift) for x in s)])
         return PathSample(pts, s, half_width, road.length)
 
+    def _merge_point(self, road):
+        """Coordinate s_M on connector ``road`` of the first point from which
+        the heading stays within 5 degrees of the end heading, searched
+        backwards from the end in 0.05 m steps (MO_HINH_QUAY_DAU.md 2.8)."""
+        cache = self.__dict__.setdefault("_merge_cache", {})
+        if road not in cache:
+            geometry = self.sim._geometry_roads[road]
+            cos5 = math.cos(math.radians(5.0))
+            n = int(geometry.length / 0.05)
+            end = geometry.pose(n * 0.05, 0.0)
+            k = n
+            while k > 0:
+                q = geometry.pose((k - 1) * 0.05, 0.0)
+                if q.tx * end.tx + q.ty * end.ty < cos5:
+                    break
+                k -= 1
+            cache[road] = k * 0.05
+        return cache[road]
+
     def _body_half(self, v, base, shift):
         """Half width of the band a body sweeps on path ``base`` at ``shift``:
         half its width plus the swing of its corners on curves."""
@@ -2103,6 +2408,9 @@ class SimulatorAdapter:
                 # tight curve allows, sqrt(a_lat * R) (29/11/2026). Left turns
                 # keep the 40 km/h bound they were calibrated with.
                 desired = min(desired, min(sim._curve_profile(base, seam_shift)[0]))
+            profile = None
+            if v.maneuver == "uturn":
+                profile = sim._curve_profile(base, seam_shift)
             ag = Agent(vid=str(vid), movement=movement, arm=v.arm, turn=v.maneuver,
                        front=front, length=v.length, speed=max(0.0, v.speed),
                        accel=v.accel, decel=v.decel,
@@ -2123,6 +2431,11 @@ class SimulatorAdapter:
                        wait_time=self.wait[vid], road=road, hold_time=self.hold[vid],
                        commit_time=self.commit.get(vid), passive=passive,
                        stalled=(v.speed < 0.5 and v.leading_distance < max(0.5, v.gap) + 1.5))
+            if profile is not None:
+                # Merge point and path scale of a U-turner (MO_HINH 2.8, 7.2).
+                ag.merge_s = self._merge_point(base)
+                ag.path_scale = profile[1]
+                ag.scale_step = sim.CURVE_STEP
             agents.append(ag)
             by_vid[ag.vid] = v
         for vid in tuple(self.wait):

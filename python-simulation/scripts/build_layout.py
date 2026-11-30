@@ -34,7 +34,7 @@ RIGHT_TURN_SUBLANES = 5      # bề rộng nhánh rẽ phải (sublane, tính t�
 RIGHT_TURN_CLEARANCE = 0.3   # m, khe hở giữa thân xe máy ở sublane sát bó vỉa và bó vỉa góc
 MAX_EXIT_SHIFT = 9.0         # m, nhánh ra được bắt đầu xa hơn mép vạch qua đường tối đa chừng này để cung rẽ phải hết cong
 # Quay đầu (29/11/2026): mép trái connector là nửa vòng tròn quanh mũi dải phân cách. Từ 30/11/2026
-# làn ra là lựa chọn ngẫu nhiên (CHUNG_MINH_QUAY_DAU.md mục 11), nên mỗi nhánh có một connector cho
+# làn ra là lựa chọn ngẫu nhiên (MO_HINH_QUAY_DAU.md mục 4.2), nên mỗi nhánh có một connector cho
 # mỗi k thực sự được dùng: {nhánh}_{nhánh}_k{k}, dùng chung cho mọi loại xe (xe máy k = e, j = 0;
 # ô tô lấy j nhỏ nhất thoả bán kính, k = e - j). Hai xe cùng nhánh khác k có tâm quay lệch nhau.
 UTURN_CAR_RADIUS = 6.4       # m, bán kính quay tối thiểu (tâm trục trước) của xe thiết kế P, AASHTO 2011 Bảng 2-2b (21 ft)

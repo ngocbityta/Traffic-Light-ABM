@@ -113,7 +113,7 @@ GAP_SEEK_LEADER = 8.0   # m: bumper gap to a slow leader (< 2 m/s) that holds it
 GAP_SEEK_GREEN_ROOM = 8.0  # m to the stop line the move needs on green
 
 
-# Random U-turn exit lane (30/11/2026, CHUNG_MINH_QUAY_DAU.md section 11): the
+# Random U-turn exit lane (30/11/2026, MO_HINH_QUAY_DAU.md section 4.2): the
 # exit sublane e is at most this many sublanes beyond the nearest feasible one.
 UTURN_DELTA_MAX = 3
 

@@ -5,12 +5,12 @@ Layout (build_layout.py): one connector per arm and exit offset k,
 half circles around the median nose. A vehicle starting at sublane j (from the
 median) on connector k exits at e = j + k; its exit is drawn at creation from
 a truncated geometric law over the feasible exits, with a dedicated RNG
-(CHUNG_MINH_QUAY_DAU.md section 11). Behaviour: U-turns are minor movements
+(MO_HINH_QUAY_DAU.md section 4.2). Behaviour: U-turns are minor movements
 below every other one (SUMO), use the Vu & Shimizu (2010) gap acceptance logit
 with a clearing time that respects the curve speed, wait for their whole
 path, cross as committed vehicles once inside, and heavy vehicles turn left
 instead. Two U-turners of one arm on different connectors negotiate their
-merge zones. See CHUNG_MINH_QUAY_DAU.md.
+merge zones. See MO_HINH_QUAY_DAU.md.
 """
 import hashlib
 import itertools
