@@ -2102,6 +2102,35 @@ class LeVanLuongSimulator:
         index = self._road_index.setdefault(road, _RoadIndex())
         return [_Sublane(index) for _ in range(self.roads[road]["num_lanes"])]
 
+    def _sweep_bodies_ahead(self, vehicle, road, progress):
+        """Bodies ahead on ``road`` that a vehicle moving sideways overlaps.
+
+        Half-way through a sideways move the body spans two bands, and the
+        lane-map leader is the one of the target band only. Returns
+        ``(bumper gap, body)`` for every body ahead (within the road guard's
+        window) that the band from the current to the target offset
+        overlaps, as ``_resolve_road_conflicts`` measures it. Bodies alongside
+        (overlapping lengthwise) are left to the lateral checks of the move.
+        """
+        lo_shift = min(vehicle.current_lateral_shift, vehicle.target_lateral_shift)
+        hi_shift = max(vehicle.current_lateral_shift, vehicle.target_lateral_shift)
+        found = []
+        for other in self._nearby(road, progress, progress + 6.0 + self._length_slack()):
+            if other is vehicle:
+                continue
+            other_road, other_progress = self._road_state(other)
+            if other_road != road or other_progress <= progress:
+                continue
+            bumper = other_progress - progress - (vehicle.length + other.length) / 2.0
+            if bumper < 0.0:
+                continue  # alongside: the sideways move itself keeps clear
+            if max(lo_shift - other.current_lateral_shift,
+                   other.current_lateral_shift - hi_shift, 0.0) >= (
+                       vehicle.half_width + other.half_width + LATERAL_CLEARANCE):
+                continue
+            found.append((bumper, other))
+        return found
+
     def _nearby(self, road, low, high):
         """Superset of vehicles that may lie on ``road`` within [low, high]."""
         index = self._road_index.get(road)
@@ -2940,6 +2969,23 @@ class LeVanLuongSimulator:
             acceleration = (lane_decision.acceleration if self.mode == "gama_2025_6_4"
                             else self._idm(vehicle, gap * scale,
                                            leader.speed if leader else 0.0))
+            sweep_ahead = ()
+            if (self.mode == "safe" and old_road.endswith(("_in", "_out")) and
+                    (vehicle.lane_change_progress < 1.0 or vehicle.dynamic_lateral) and
+                    self._road_index is not None):
+                # Bodies beside the target band that the sideways move still
+                # overlaps: brake for them as for the leader, to the road
+                # guard's clearance (see the clamp below).
+                sweep_ahead = self._sweep_bodies_ahead(vehicle, old_road, old_progress)
+                for bumper, other in sweep_ahead:
+                    if other is leader:
+                        continue
+                    other_clearance = max(1.0, vehicle.gap, other.gap)
+                    if other.speed >= vehicle.speed and 0.0 <= bumper < other_clearance:
+                        other_clearance = bumper
+                    acceleration = min(acceleration, self._idm(
+                        vehicle, (bumper - (other_clearance - vehicle.gap)) * scale,
+                        other.speed))
             # A motorcycle can otherwise arrive at full speed behind a moving
             # leader that is itself closing on a standing queue. Use the
             # leader's own indexed lane lookup (one additional neighbor query,
@@ -3018,6 +3064,12 @@ class LeVanLuongSimulator:
             # The safety resolver is a final guard, not a way to brake by
             # moving a vehicle backwards. Preserve the required link clearance
             # during forward motion, including connector-to-exit approaches.
+            # ``firm_distance``: the part of the limit set by obstacles that are
+            # not pulling away (slower than this vehicle, standing, stop
+            # points). Behind a body that is faster, the vehicle may not move
+            # further than the limit this tick, but it only brakes as hard as
+            # it can; the gap opens on its own (see the speed update below).
+            firm_distance = distance
             if self.mode == "safe" and math.isfinite(gap):
                 room = gap + self._leader_advance(leader, old_road, moved_ids)
                 clearance = 0.0
@@ -3035,6 +3087,8 @@ class LeVanLuongSimulator:
                                            leader.road.endswith("_out")):
                     room -= clearance
                 distance = min(distance, max(0.0, room))
+                if leader is None or leader.speed < initial_speed:
+                    firm_distance = min(firm_distance, max(0.0, room))
                 if (leader is not None and leader.road == old_road and
                         old_road.endswith(("_in", "_out")) and
                         abs(vehicle.current_lateral_shift - leader.current_lateral_shift) <
@@ -3048,18 +3102,35 @@ class LeVanLuongSimulator:
                     body_room = (lead_p - old_progress - (vehicle.length + leader.length) / 2.0
                                  - clearance)
                     distance = min(distance, max(0.0, body_room))
+                    if leader.speed < initial_speed:
+                        firm_distance = min(firm_distance, max(0.0, body_room))
+            if sweep_ahead and self.mode == "safe":
+                # Half-way through a sideways move: hold the road guard's
+                # clearance to every body the move overlaps, so the guard
+                # never has to push the vehicle back (seed 2, t = 122 s: a
+                # rider 0.1 m too close to a standing rider beside its target
+                # band, 30/11/2026).
+                for bumper, other in sweep_ahead:
+                    other_clearance = max(1.0, vehicle.gap, other.gap)
+                    if other.speed >= vehicle.speed and 0.0 <= bumper < other_clearance:
+                        other_clearance = bumper  # opening gap: held
+                    sweep_room = max(0.0, bumper + self._leader_advance(
+                        other, old_road, moved_ids) - other_clearance)
+                    distance = min(distance, sweep_room)
+                    if other.speed < initial_speed:
+                        firm_distance = min(firm_distance, sweep_room)
             if junction_stop is not None:
                 # Hard guard: the front never passes the junction stop point.
                 junction_room = max(0.0, junction_stop - (vehicle.position + vehicle.length / 2.0)
                                     + junction_obstacle_speed * DT)
                 if distance > junction_room + 1e-9:
-                    distance = junction_room
+                    distance = firm_distance = junction_room
                     vehicle.speed = max(0.0, min(
                         vehicle.speed, 2.0 * junction_room * scale / DT - initial_speed))
                     self._negotiation.hard_caps += 1
             if (route_invalid and vehicle.position <= stop_position <
                     vehicle.position + distance):
-                distance = max(0.0, stop_position - vehicle.position)
+                distance = firm_distance = max(0.0, stop_position - vehicle.position)
                 vehicle.speed = 0.0
             boundary = (vehicle.approach_end if is_in_road else
                         vehicle.connector_end if old_road not in
@@ -3254,8 +3325,13 @@ class LeVanLuongSimulator:
                 new_road, new_entry = next_road, final_entry
             else:
                 if distance < unconstrained_distance - 1e-9:
-                    vehicle.speed = min(vehicle.speed, max(
-                        0.0, 2.0 * distance * scale / DT - initial_speed))
+                    capped = 2.0 * distance * scale / DT - initial_speed
+                    if firm_distance > distance + 1e-9:
+                        # Held back only by a body pulling away: brake at most
+                        # with the emergency deceleration (a stop from 9 m/s in
+                        # one tick behind a faster rider that cut in, 30/11).
+                        capped = max(capped, initial_speed - self.max_decel * DT)
+                    vehicle.speed = min(vehicle.speed, max(0.0, capped))
                 hold_from = vehicle.position
                 vehicle.position += max(0.0, distance)
                 if is_in_road and not can_cross and vehicle.position > stop_position:
@@ -3318,6 +3394,11 @@ class LeVanLuongSimulator:
                 if self.quick_lateral and vehicle.occupied == 1:
                     min_lc_speed = min(min_lc_speed, MOTO_LATERAL_SPEED)
                     floor = MOTO_LATERAL_FLOOR
+                elif vehicle.occupied > 1:
+                    # A car or a truck steers sideways only while it rolls:
+                    # standing, its optional lane change waits (30/11/2026).
+                    # Mandatory corridor merges below keep their rate.
+                    floor = 0.0
                 road_progress = self._road_state(vehicle)[1]
                 seam_clearing = (vehicle.lane_change_from < 0 and
                                  not new_road.endswith(("_in", "_out")) and
@@ -3482,7 +3563,7 @@ class LeVanLuongSimulator:
         self._exited_this_tick = []
         if self.mode == "safe":
             self._update_body_sweep()
-            self._resolve_road_conflicts()
+            self._resolve_road_conflicts(starting_positions)
             self._resolve_connector_overlaps(starting_positions, starting_speeds)
             self._resolve_seam_overlaps(starting_positions, starting_speeds)
             self._resolve_body_overlaps(body_start)
@@ -4325,7 +4406,7 @@ class LeVanLuongSimulator:
                                          starting_speeds.get(vehicle.creation_id, 0.0)))
 
     @cython.annotation_typing(True)
-    def _resolve_road_conflicts(self):
+    def _resolve_road_conflicts(self, starting_positions=None):
         """Keep vehicle bodies and their minimum clearance apart on road links.
 
         Connector links form the intersection and are intentionally excluded.
@@ -4392,8 +4473,18 @@ class LeVanLuongSimulator:
                         # that overlap still get the full clearance.
                         clearance = min(clearance, ahead_progress - progress -
                                         (vehicle.length + ahead.length) / 2)
-                    allowed = min(allowed, ahead_progress -
-                                  (vehicle.length + ahead.length) / 2 - clearance)
+                    limit = ahead_progress - (vehicle.length + ahead.length) / 2 - clearance
+                    if (starting_positions is not None and clearance > 0.0 and
+                            ahead_progress - progress >= (vehicle.length + ahead.length) / 2):
+                        # Bodies clear of each other: the clearance is
+                        # restored by taking back this tick's move only,
+                        # never by moving the vehicle behind where it
+                        # started the tick (a leader that braked after the
+                        # follower moved, 30/11/2026).
+                        start = starting_positions.get(vehicle.creation_id)
+                        if start is not None:
+                            limit = max(limit, min(progress, progress - (vehicle.position - start)))
+                    allowed = min(allowed, limit)
                     if allowed < progress:
                         vehicle.speed = min(vehicle.speed, ahead.speed)
                 if allowed < progress:

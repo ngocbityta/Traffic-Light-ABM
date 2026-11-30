@@ -43,3 +43,52 @@ def test_overlapping_bodies_get_the_full_clearance():
     sim, follower, leader = _pair(5.0, 5.0, -0.2)
     sim._resolve_road_conflicts()
     assert _bumper_gap(sim, follower, leader) >= 1.0 - 1e-9
+
+
+def test_road_guard_never_moves_a_clear_body_behind_its_tick_start():
+    # Bodies clear of each other but inside the 1 m clearance: with the
+    # tick's start positions, only this tick's move is taken back.
+    sim, follower, leader = _pair(3.0, 0.0, 0.4)
+    start = follower.position - 0.2
+    sim._resolve_road_conflicts({follower.creation_id: start,
+                                 leader.creation_id: leader.position})
+    assert follower.position >= start - 1e-9
+
+
+def test_standing_car_does_not_slide_sideways_on_an_optional_change():
+    sim = LeVanLuongSimulator(seed=1, flow_per_approach=0)
+    sim._create_vehicle("SW", "through", "car", 4, 30)
+    car = sim.vehicles[-1]
+    _place(car, 60.0, 4, speed=0.0)
+    # A standing car just ahead across both bands keeps it standing.
+    sim._create_vehicle("SW", "through", "car", 4, 30)
+    block = sim.vehicles[-1]
+    _place(block, 60.0 + 4.5 + 1.0, 4, shift=car.current_lateral_shift + 0.5)
+    block.desired = 0.01
+    # Half-way through an optional change one sublane over.
+    car.lane_change_from = 4
+    car.lane = 5
+    car.start_lateral_shift = car.current_lateral_shift
+    car.target_lateral_shift = car.current_lateral_shift + 1.05
+    car.lane_change_progress = 0.4
+    car.current_lateral_shift += 1.05 * (3 * 0.4 ** 2 - 2 * 0.4 ** 3)  # Bezier profile
+    car.lateral_duration = 2.0
+    for _ in range(5):
+        position, shift = car.position, car.current_lateral_shift
+        sim.step(1)
+        if abs(car.position - position) < 1e-12:
+            assert car.current_lateral_shift == shift
+
+
+def test_cut_tail_allows_easing_off_but_never_stopping():
+    sim = LeVanLuongSimulator(seed=1, flow_per_approach=0)
+    adapter = sim._negotiation
+    from python_simulation.junction_negotiation import Agent
+    ag = Agent(vid="1", movement="m", arm="SW", turn="through", front=0.0, length=1.9,
+               speed=6.0, accel=2.0, decel=3.0, max_decel=7.5, min_gap=0.3, desired=10.0,
+               motorbike=True, on_junction=True, arm_green=True)
+    early = adapter.negotiator.arrival(ag, 10.0)
+    late = adapter._latest_arrival(ag, 10.0)
+    assert late > early
+    # Rolling at evade_min_speed at the end: finite.
+    assert late < 10.0 / adapter.negotiator.p.evade_min_speed + 6.0

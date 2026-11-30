@@ -345,13 +345,15 @@ class NegotiationParams:
     # Trinh et al. (2018); cars keep the +-0.2 rad cone of Kanagaraj &
     # Treiber (2018).
     evade: bool = True
-    # Willingness per gap event (independent draws). The realised shares
-    # are lower: the manoeuvre must also be possible (room, timing, heading
-    # cone). Calibrated so the realised shares match Vu & Shimizu (2010).
-    evade_cut_moto: float = 1.0
-    evade_front_moto: float = 0.18
-    evade_cut_car: float = 0.65
-    evade_front_car: float = 0.12
+    # Willingness per gap event of a straight-go group leader (independent
+    # draws). The realised shares are lower: the manoeuvre must also be
+    # possible (room, timing, heading cone). Calibrated 30/11/2026 so the
+    # realised shares match Vu & Shimizu (2010): motorcycle leaders cut the
+    # tail at 16-25 % and run in front at 0-8 % (seeds 1-3, 500 s).
+    evade_cut_moto: float = 0.45
+    evade_front_moto: float = 0.14
+    evade_cut_car: float = 0.35
+    evade_front_car: float = 0.08
     # Heavy vehicles (trucks, buses) hold their path: the observations above
     # cover motorcycle and car leaders only.
     evade_cut_heavy: float = 0.0
@@ -2708,6 +2710,15 @@ class SimulatorAdapter:
                       neg.can_stop(g, z.b_in, self.negotiator.p.evade_force_decel_share *
                                    g.max_decel)):
                     side = "run_in_front_forced"
+                elif (g is main and who is alt and
+                      self._latest_arrival(ego, z.a_in) >= g_out + behind_gap):
+                    # Cut tail with a speed adjustment (Vu & Shimizu 2010):
+                    # ego eases off with its comfortable braking, never below
+                    # ``evade_min_speed``, and passes behind the left
+                    # turner's tail without stopping. Only the earliest
+                    # arrival counted before, which left the cut tail to the
+                    # few riders who happened to arrive late enough.
+                    side = "cut_tail"
                 else:
                     return False, ("timing", g is main, g.turn, who is swept,
                                    neg.in_zone(g, z.b_in, z.b_out), g.speed < 0.5)
@@ -2723,6 +2734,20 @@ class SimulatorAdapter:
                          self.zone_map.zones(alt.movement, main.movement))
             kind = "cut_tail" if passed else "swerve"
         return True, kind
+
+    def _latest_arrival(self, ag, z_in):
+        """Latest arrival at ``z_in`` without stopping: braking at the
+        comfortable deceleration down to ``evade_min_speed``, then rolling."""
+        distance = z_in - ag.front
+        if distance <= 0.0:
+            return 0.0
+        v_min = self.negotiator.p.evade_min_speed
+        v0 = max(ag.speed, v_min)
+        b = max(ag.decel, 0.1)
+        d_brake = (v0 * v0 - v_min * v_min) / (2.0 * b)
+        if distance <= d_brake:
+            return (v0 - math.sqrt(v0 * v0 - 2.0 * b * distance)) / b
+        return (v0 - v_min) / b + (distance - d_brake) / v_min
 
     def _evade(self, agents, by_vid, stop, now):
         """Cut tail / run in front for straight-go group leaders.
@@ -2746,8 +2771,27 @@ class SimulatorAdapter:
                 holders.setdefault(d.second, []).append(d.first)
         live = set(ag_by_vid)
         self._evade_seen = {k for k in self._evade_seen if k[0] in live}
+        # Straight-go group leaders (Vu & Shimizu 2010): the front vehicle of
+        # each bunch of through vehicles on a connector, a bunch joining
+        # vehicles within ``group_gap`` (bumper gap) of the nearest member.
+        # Only leaders cut the tail or run in front (and only their gap
+        # events are counted); the riders bunched behind or beside them
+        # follow.
+        leaders = set()
+        bunches = {}
+        for g in agents:
+            if g.turn == "through":
+                bunches.setdefault(g.corridor, []).append(g)
+        for members in bunches.values():
+            members.sort(key=lambda g: -g.front)
+            min_back = math.inf
+            for g in members:
+                if min_back - g.front > p.group_gap:
+                    leaders.add(g.vid)
+                min_back = min(min_back, g.back)
         for ag in agents:
-            if ag.turn != "through" or not ag.on_junction or ag.vid not in holders:
+            if (ag.turn != "through" or not ag.on_junction or ag.vid not in holders or
+                    ag.vid not in leaders):
                 continue
             v = by_vid[ag.vid]
             road = v.conn_road
@@ -2809,8 +2853,22 @@ class SimulatorAdapter:
                         op = o.position - o.approach_end
                         ahead = op - prog
                         behind_reach = 1.0 + max(0.0, o.speed - v.speed) * duration
+                        # A body ahead in the target band is in the way only
+                        # if ego closes in on it during the move: one that
+                        # keeps its speed (no stop target close ahead) is
+                        # followed, not hit. Counting every body within the
+                        # whole move as standing left almost no band free in
+                        # a motorbike stream (30/11/2026 audit).
+                        o_speed = o.speed
+                        o_stop = stop.get(str(o.creation_id))
+                        if (o_stop is not None and math.isfinite(o_stop[0]) and
+                                o_stop[0] - (op + o.length / 2.0) <
+                                o_speed * o_speed / (2.0 * max(o.decel, 0.1)) + o_speed * duration):
+                            o_speed = 0.0
+                        reach_ahead = (max(0.0, v.speed - o_speed) * duration + 1.0 +
+                                       (o.length + v.length) / 2)
                         if not (-behind_reach - (o.length + v.length) / 2 < ahead <
-                                d_move + 2.0 + (o.length + v.length) / 2):
+                                reach_ahead):
                             continue
                         olo = min(o.current_lateral_shift, o.target_lateral_shift)
                         ohi = max(o.current_lateral_shift, o.target_lateral_shift)
