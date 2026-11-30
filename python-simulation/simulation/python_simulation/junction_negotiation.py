@@ -2508,15 +2508,21 @@ class SimulatorAdapter:
             # brakes to the negotiator's stop point before the conflict
             # zone instead, which it can reach (SUMO MSLink: an approaching
             # vehicle that cannot brake in time keeps its link).
+            # Cars and motorbikes alike (30/11/2026 audit): a grant withdrawn
+            # 0.1-0.5 m before the line at 2-4 m/s, because the exit filled
+            # up or a vehicle ahead started to wait in the box, stopped the
+            # follower on the line in one tick (> 8 m/s^2). Without a stop
+            # point on its path it simply goes on behind its leader.
             brake_through = False
-            if (v.wheelbase > 0.0 and v.creation_id in sim._junction_grants and
-                    v.speed > 0.5 and math.isfinite(s) and not ag.passive):
+            if (v.creation_id in sim._junction_grants and
+                    v.speed > 0.5 and not ag.passive):
                 hard = max(4.2, 1.4 * v.decel)
                 to_line = sim._stop_position(v) - v.position
                 front = v.position + v.length / 2.0 - v.approach_end
                 brake_through = (
                     v.speed * v.speed > 2.0 * hard * max(0.0, to_line) and
-                    s - front >= v.speed * v.speed / (2.0 * hard))
+                    (not math.isfinite(s) or
+                     s - front >= v.speed * v.speed / (2.0 * hard)))
             if brake_through or ((s > self.creep_min or not math.isfinite(s) or following)
                     and room_ok and store_ok
                     and not ag.passive and ag.vid not in blocked_by_clearing):

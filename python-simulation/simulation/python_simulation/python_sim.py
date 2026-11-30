@@ -2972,9 +2972,20 @@ class LeVanLuongSimulator:
             # during forward motion, including connector-to-exit approaches.
             if self.mode == "safe" and math.isfinite(gap):
                 room = gap + self._leader_advance(leader, old_road, moved_ids)
+                clearance = 0.0
+                if leader is not None:
+                    clearance = max(1.0, vehicle.gap, leader.gap)
+                    if leader.speed >= vehicle.speed and 0.0 <= gap < clearance:
+                        # An opening gap (the leader is not slower) is held,
+                        # not restored to the full clearance within one tick:
+                        # behind a faster rider that had just moved in 0.1 m
+                        # ahead, that stopped the follower from 9-11 m/s in
+                        # one tick (30/11/2026 audit). The road guard leaves
+                        # such a pair alone too (_resolve_road_conflicts).
+                        clearance = max(0.0, gap)
                 if leader is not None and (old_road.endswith(("_in", "_out")) or
                                            leader.road.endswith("_out")):
-                    room -= max(1.0, vehicle.gap, leader.gap)
+                    room -= clearance
                 distance = min(distance, max(0.0, room))
                 if (leader is not None and leader.road == old_road and
                         old_road.endswith(("_in", "_out")) and
@@ -2987,7 +2998,7 @@ class LeVanLuongSimulator:
                     lead_p = self._road_state(leader)[1] + self._leader_advance(
                         leader, old_road, moved_ids)
                     body_room = (lead_p - old_progress - (vehicle.length + leader.length) / 2.0
-                                 - max(1.0, vehicle.gap, leader.gap))
+                                 - clearance)
                     distance = min(distance, max(0.0, body_room))
             if junction_stop is not None:
                 # Hard guard: the front never passes the junction stop point.
@@ -3015,10 +3026,14 @@ class LeVanLuongSimulator:
                          if is_in_road else True)
             if (self.mode == "safe" and is_in_road and vehicle.maneuver == "right"
                     and vehicle.position + vehicle.length / 2 < vehicle.approach_end):
-                cannot_stop_before_line = (
-                    vehicle.junction_entry_token and vehicle.speed >= 4.0 and
-                    vehicle.speed ** 2 / (2.0 * max(1.0, vehicle.decel)) >=
-                    max(0.0, self._stop_position(vehicle) - vehicle.position))
+                to_line = max(0.0, self._stop_position(vehicle) - vehicle.position)
+                # Nor with hard braking (the negotiator's brake-through rule):
+                # a right turner at 2-4 m/s half a metre before the line was
+                # otherwise stopped on it in one tick (30/11/2026 audit).
+                cannot_stop_before_line = vehicle.junction_entry_token and (
+                    (vehicle.speed >= 4.0 and vehicle.speed ** 2 /
+                     (2.0 * max(1.0, vehicle.decel)) >= to_line) or
+                    vehicle.speed ** 2 > 2.0 * max(4.2, 1.4 * vehicle.decel) * to_line)
                 can_cross = can_cross and (
                     cannot_stop_before_line or self._destination_has_room(vehicle))
             # Hold the stop-line buffer clear before a fixed phase ends or a
@@ -4303,6 +4318,14 @@ class LeVanLuongSimulator:
                         # restore the moving clearance (also not when its
                         # leader pulls away), it simply waits for the gap.
                         clearance = 0.0
+                    elif ahead.speed >= vehicle.speed and ahead_progress - progress >= (
+                            vehicle.length + ahead.length) / 2:
+                        # Opening gap: ``_move`` never lets the follower close
+                        # in on it; restoring the clearance by pushing the
+                        # follower back would only move it backwards. Bodies
+                        # that overlap still get the full clearance.
+                        clearance = min(clearance, ahead_progress - progress -
+                                        (vehicle.length + ahead.length) / 2)
                     allowed = min(allowed, ahead_progress -
                                   (vehicle.length + ahead.length) / 2 - clearance)
                     if allowed < progress:

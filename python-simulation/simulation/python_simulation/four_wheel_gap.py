@@ -124,9 +124,10 @@ class GapSeeking:
         if path.distance + (2.0 if v.road == v.in_road else 0.5) >= stop_gap:
             self.reject(v, "stop_room")
             return None
-        follower = sim._neighbors(v, lane, lane_maps)[2] if lane_maps is not None else None
+        follower = None
+        if lane_maps is not None:
+            _, _, follower, gap = sim._neighbors(v, lane, lane_maps)
         if follower is not None:
-            gap = sim._neighbors(v, lane, lane_maps)[3]
             if sim._idm(follower, gap, v.speed) < -min(p.follower_brake, follower.decel):
                 self.reject(v, "follower_braking")
                 return None
