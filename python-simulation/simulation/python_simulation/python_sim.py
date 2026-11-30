@@ -840,6 +840,32 @@ class LeVanLuongSimulator:
                 self._geometry_roads[road].pose(progress, vehicle.current_lateral_shift))
         return [body_polygon(pose, length=vehicle.length, width=width)]
 
+    def _body_entry(self, vehicle, memo):
+        """``_body_polygons(vehicle)`` and its bounding box, memoised.
+
+        Within a tick the body guards evaluate every body again and again
+        while only a few of them move. A car or motorbike body is a function
+        of its road, position, sideways offset and gap path, so the entry is
+        reused (the same list object) while those are unchanged. Two-axle
+        bodies are always evaluated afresh (their axle cache). The result is
+        the same as without the memo, bit for bit.
+        """
+        if vehicle.wheelbase > 0.0:
+            polys = self._body_polygons(vehicle)
+        else:
+            road = self._road_state(vehicle)[0]
+            key = (road, vehicle.position, vehicle.current_lateral_shift, vehicle.gap_path)
+            hit = memo.get(vehicle.creation_id)
+            if hit is not None and hit[0] == key:
+                return hit[1], hit[2]
+            polys = self._body_polygons(vehicle)
+        xs = [p[0] for poly in polys for p in poly]
+        ys = [p[1] for poly in polys for p in poly]
+        box = (min(xs), min(ys), max(xs), max(ys))
+        if vehicle.wheelbase <= 0.0:
+            memo[vehicle.creation_id] = (key, polys, box)
+        return polys, box
+
     def _update_body_sweep(self):
         """Sideways reach of a rigid two-axle body beyond its path band.
 
@@ -851,8 +877,23 @@ class LeVanLuongSimulator:
         keep clear of the whole swept body. Cars and motorbikes keep the
         model's original band.
         """
+        memo = getattr(self, "_sweep_memo", None)
+        if memo is None:
+            memo = self._sweep_memo = {}
+        live = set()
         for vehicle in self.vehicles:
             if vehicle.wheelbase <= 0.0:
+                continue
+            # The reach is a function of the body's state alone (road,
+            # position, sideways offset, gap path and committed rear axle):
+            # a standing truck or bus keeps it tick after tick.
+            key = (self._road_state(vehicle)[0], vehicle.position,
+                   vehicle.current_lateral_shift, vehicle.gap_path,
+                   vehicle.rear_axle, vehicle.front_axle_s)
+            live.add(vehicle.creation_id)
+            hit = memo.get(vehicle.creation_id)
+            if hit is not None and hit[0] == key:
+                vehicle.body_sweep = hit[1]
                 continue
             # Everywhere: a lane change yaws the body as well (the front axle
             # moves sideways first, the rear axle follows).
@@ -875,6 +916,9 @@ class LeVanLuongSimulator:
                 side = abs((ax - path.x) * path.ty - (ay - path.y) * path.tx)
                 reach = max(reach, side)
             vehicle.body_sweep = min(2.5, reach + 0.1) if reach > 0.05 else 0.0
+            memo[vehicle.creation_id] = (key, vehicle.body_sweep)
+        for vid in [vid for vid in memo if vid not in live]:
+            del memo[vid]
 
     def _path_min_radius(self, road, shift, window=8):
         """Tightest radius (m) of a path, measured over ``window`` x 0.5 m."""
@@ -1480,6 +1524,10 @@ class LeVanLuongSimulator:
         self._body_guard_timers = {}
         # Pairs found frozen against each other: checked at 0,1 mm (s left).
         self._tight_pairs = {}
+        # Body polygons memoised for the body guards of one tick (_body_entry).
+        self._body_memo = None
+        # Corner reach of two-axle bodies by body state (_update_body_sweep).
+        self._sweep_memo = {}
         self.body_guard_tight = 0
         self.masked_actions = 0
         self.train_mode = bool(train_mode)
@@ -3618,13 +3666,15 @@ class LeVanLuongSimulator:
         the guard above already left every body clear).
         """
         restored = set()
+        memo = getattr(self, "_body_memo", None)
+        if memo is None:
+            memo = {}
+        self._body_memo = None
         while True:
             entries = []
             for v in self.vehicles:
-                polys = self._body_polygons(v)
-                xs = [p[0] for poly in polys for p in poly]
-                ys = [p[1] for poly in polys for p in poly]
-                entries.append((v, polys, min(xs), min(ys), max(xs), max(ys)))
+                polys, box = self._body_entry(v, memo)
+                entries.append((v, polys, box[0], box[1], box[2], box[3]))
             entries.sort(key=lambda e: e[2])
             hit = []
             for i, a in enumerate(entries):
@@ -3735,14 +3785,12 @@ class LeVanLuongSimulator:
                 v.current_lateral_shift = st[4] + lat * (end[1] - st[4])
 
         cell = 8.0
+        body_memo = self._body_memo = {}
         def boxes():
             out = {}
             grid = {}
             for v in self.vehicles:
-                polys = self._body_polygons(v)
-                xs = [p[0] for poly in polys for p in poly]
-                ys = [p[1] for poly in polys for p in poly]
-                box = (min(xs), min(ys), max(xs), max(ys))
+                polys, box = self._body_entry(v, body_memo)
                 out[v.creation_id] = (v, polys, box)
                 for gx in range(int(math.floor(box[0] / cell)), int(math.floor(box[2] / cell)) + 1):
                     for gy in range(int(math.floor(box[1] / cell)), int(math.floor(box[3] / cell)) + 1):
@@ -3761,13 +3809,24 @@ class LeVanLuongSimulator:
         # still keeps any contact out (``body_guard_tight``).
         tight = {k: t - DT for k, t in self._tight_pairs.items() if t - DT > 0.0}
         self._tight_pairs = tight
+        # Verdicts of pairs whose bodies (the memoised polygon lists, see
+        # ``_body_entry``) did not change since they were last compared.
+        pair_memo = {}
         def touching(entry, other):
             m = margin
+            ia, ib = entry[0].creation_id, other[0].creation_id
             if tight:
-                ia, ib = entry[0].creation_id, other[0].creation_id
                 if (ia, ib) in tight or (ib, ia) in tight:
                     m = 0.0001
-            return any(polygons_overlap(a, b, m) for a in entry[1] for b in other[1])
+            if entry[2] is None:
+                return any(polygons_overlap(a, b, m) for a in entry[1] for b in other[1])
+            key = (ia, ib, m)
+            hit = pair_memo.get(key)
+            if hit is not None and hit[0] is entry[1] and hit[1] is other[1]:
+                return hit[2]
+            result = any(polygons_overlap(a, b, m) for a in entry[1] for b in other[1])
+            pair_memo[key] = (entry[1], other[1], result)
+            return result
 
         def neighbours(vid, data, grid):
             box = data[vid][2]
@@ -3840,8 +3899,15 @@ class LeVanLuongSimulator:
             data, grid = boxes()
             pair = None
             for vid, entry in data.items():
+                box = entry[2]
                 for other in neighbours(vid, data, grid):
                     if other[0].creation_id < vid or (vid, other[0].creation_id) in stuck:
+                        continue
+                    # Bounding boxes 5 cm apart cannot touch at the 1 cm
+                    # margin: the same verdict as ``touching``, without it.
+                    ob = other[2]
+                    if (box[2] + 0.05 < ob[0] or ob[2] + 0.05 < box[0] or
+                            box[3] + 0.05 < ob[1] or ob[3] + 0.05 < box[1]):
                         continue
                     if touching(entry, other):
                         pair = (entry[0], other[0])

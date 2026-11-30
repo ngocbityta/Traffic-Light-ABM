@@ -173,24 +173,37 @@ def footprint(pose: Pose, kind="car", length=None, width=None):
     """Four rectangle corners in counter-clockwise order."""
     L,W=vehicle_size(kind); L=L if length is None else float(length); W=W if width is None else float(width)
     fx,fy=pose.tx,pose.ty; rx,ry=fy,-fx
-    return tuple((pose.x+sx*L/2*fx+sy*W/2*rx, pose.y+sx*L/2*fy+sy*W/2*ry)
-                 for sx,sy in ((1,1),(-1,1),(-1,-1),(1,-1)))
+    # Corner (sx, sy) is (x + sx*L/2*f + sy*W/2*r): sx*L/2*f with sx = -1 is
+    # exactly the negation, so the corners are the same bits as the former
+    # generator over (sx, sy), without a generator (slow once compiled).
+    x, y = pose.x, pose.y
+    lx, ly = L/2*fx, L/2*fy
+    wx, wy = W/2*rx, W/2*ry
+    return ((x+lx+wx, y+ly+wy), (x+(-lx)+wx, y+(-ly)+wy),
+            (x+(-lx)+(-wx), y+(-ly)+(-wy)), (x+lx+(-wx), y+ly+(-wy)))
 
 
 def polygons_overlap(a, b, clearance=0.0):
     """SAT overlap; touching counts as overlap. clearance expands both polygons."""
     if clearance < 0: raise ValueError("clearance must be nonnegative")
+    # The plain SAT with the coordinates unpacked once and no generators
+    # (they are slow once compiled); the same arithmetic, the same verdict.
+    axs = [p[0] for p in a]; ays = [p[1] for p in a]
+    bxs = [p[0] for p in b]; bys = [p[1] for p in b]
     # Cheap broad phase before the separating-axis projections.
-    if (max(p[0] for p in a)+clearance < min(p[0] for p in b)-clearance or
-        max(p[0] for p in b)+clearance < min(p[0] for p in a)-clearance or
-        max(p[1] for p in a)+clearance < min(p[1] for p in b)-clearance or
-        max(p[1] for p in b)+clearance < min(p[1] for p in a)-clearance): return False
-    for poly in (a,b):
-        for p,q in zip(poly,poly[1:]+poly[:1]):
-            ex,ey=q[0]-p[0],q[1]-p[1]; n=math.hypot(ex,ey)
+    if (max(axs)+clearance < min(bxs)-clearance or
+        max(bxs)+clearance < min(axs)-clearance or
+        max(ays)+clearance < min(bys)-clearance or
+        max(bys)+clearance < min(ays)-clearance): return False
+    for xs, ys in ((axs, ays), (bxs, bys)):
+        count = len(xs)
+        for i in range(count):
+            j = i + 1 if i + 1 < count else 0
+            ex, ey = xs[j]-xs[i], ys[j]-ys[i]; n = math.hypot(ex, ey)
             if n == 0: continue
-            ax,ay=-ey/n,ex/n
-            pa=[x*ax+y*ay for x,y in a]; pb=[x*ax+y*ay for x,y in b]
+            ax, ay = -ey/n, ex/n
+            pa = [x*ax+y*ay for x, y in zip(axs, ays)]
+            pb = [x*ax+y*ay for x, y in zip(bxs, bys)]
             if max(pa)+clearance < min(pb)-clearance or max(pb)+clearance < min(pa)-clearance: return False
     return True
 
