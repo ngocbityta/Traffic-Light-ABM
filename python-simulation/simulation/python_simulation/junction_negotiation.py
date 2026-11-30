@@ -48,6 +48,9 @@ except ImportError:
         from _native import cython
 
 TURN_RANK = {"through": 0, "right": 1, "left": 2}
+# A left-turn group holds the gap only against a through vehicle moving at
+# least this fast (m/s): see NegotiationParams.group_claim_window.
+CLAIM_FOE_SPEED = 2.0
 # movement id -> corridor (pure function of the string; read ~10^4 times a tick)
 _CORRIDORS: dict[str, str] = {}
 INF = math.inf
@@ -246,6 +249,44 @@ class NegotiationParams:
     # of their connector in the same way (28/11/2026); False keeps them in
     # their sublane behind the vehicle that holds them.
     through_rows: bool = True
+    # ... out to the kerb edge of the connector (30/11/2026), not only the
+    # sublanes the through corridor of the approach leads to. The free road
+    # still ends before the path of any vehicle of another movement (own-arm
+    # right turns included) that has yet to pass. Never towards the median,
+    # where the opposing left turners wait. False keeps the corridor band.
+    through_rows_wide: bool = True
+    # Group claim (28/11/2026): once a left-turn group holds the gap (one of
+    # its members stands in the stream's conflict zone or has just claimed a
+    # zone ahead of a through vehicle), every member chained to it (fronts
+    # and lateral positions within ``group_gap``) goes on against a through
+    # vehicle that can still stop at ``logit_force_decel_share`` of its
+    # emergency braking: the far vehicle brakes for the group instead of the
+    # whole group stopping for it. Each claim lasts at most this many seconds
+    # (observed: a group that has taken the gap clears in 3-4 s); then the
+    # members fall back to their own gap acceptance. 0 disables it.
+    # (In the model a group needs longer than in the field: its riders start
+    # from rest one after another and the crossing is 15-25 m long.)
+    group_claim_window: float = 5.0
+    # Keep a crossing left group's paths clear (30/11/2026): a through or
+    # right-turn vehicle that has to stop while a left-turn group is crossing
+    # its stream stops before the path of every member of that group still
+    # waiting inside the junction, not in it. Otherwise the stream moves up
+    # into the gaps between the members' paths and pins the members on the
+    # outside of the turn (those nearest their own through stream), while the
+    # inner ones go. False keeps the stop at the first zone of the member that
+    # holds the vehicle.
+    left_keep_clear: bool = True
+    # A left turner that stands and cannot use the zones it claimed (it waits
+    # for another vehicle right ahead of them, or stands behind a standing
+    # body) gives those claims up after this many seconds, so the through
+    # vehicles it pinned go on instead of both standing (30/11/2026: the
+    # front riders of both streams stood 2-3 s facing each other). Negative:
+    # the rule before, ``squeeze_after`` and only at a wait point.
+    claim_withdraw_after: float = 0.5
+    # ... and a minor does not force a through vehicle to brake for a zone
+    # it could not leave before its wait point further on (it would stand in
+    # that lane, facing the vehicle).
+    claim_clear_check: bool = True
     # Storage for minors waiting inside the junction, per approach, in
     # motorbike equivalents (car = 2). Further minors wait at the stop line.
     wait_storage: int = 10**6
@@ -330,6 +371,11 @@ class NegotiationParams:
         self.__dict__.update(state)
         self.__dict__.setdefault("left_row_width", 0)
         self.__dict__.setdefault("through_rows", False)
+        self.__dict__.setdefault("group_claim_window", 0.0)
+        self.__dict__.setdefault("left_keep_clear", False)
+        self.__dict__.setdefault("claim_withdraw_after", -1.0)
+        self.__dict__.setdefault("claim_clear_check", False)
+        self.__dict__.setdefault("through_rows_wide", False)
 
 
 def travel_time(distance, v0, accel, vmax):
@@ -564,13 +610,18 @@ class JunctionNegotiator:
         if f.stalled or (f.speed < 0.5 and
                          any(first is not m for first in self._hard_held.get(f.vid, ()))):
             return "ok", "forced"  # f is not coming now
+        clear_ahead = tf_in >= tm_out + self.timegap(m)
+        can_brake = self.can_stop(f, z.b_in, self.p.logit_force_decel_share * f.max_decel)
+        if m.vid in getattr(self, "_group_go", ()) and (clear_ahead or can_brake):
+            # The group already holds the gap: f brakes for all of it, and
+            # waits for it (no reclaim) while the claim lasts.
+            self.stats["group_claim"] = self.stats.get("group_claim", 0) + 1
+            return "ok", "group"
         if f.speed < 0.5 and f.hold_time > 0.0:
             reclaim = self.p.reclaim_after_moto if f.motorbike else self.p.reclaim_after_car
             if f.hold_time >= reclaim:
                 self.stats["major_patience"] += 1
                 return "block", "reclaim"
-        clear_ahead = tf_in >= tm_out + self.timegap(m)
-        can_brake = self.can_stop(f, z.b_in, self.p.logit_force_decel_share * f.max_decel)
         if (leader is not None and any(g is leader for g in first_over.get(f.vid, ()))
                 and (clear_ahead or can_brake)):
             # Assumption 1 of Vu & Shimizu: the group follows its leader.
@@ -1107,6 +1158,8 @@ class JunctionNegotiator:
                                                       m.front, now + 0.8)
                         front_row.append(remaining.pop(vid))
 
+        self._update_group_claims(pending, edges, now)
+        claimers = set()  # minors that claim a zone ahead of a through vehicle
         for m in sorted(pending, key=lambda g: (
                 previous[g.vid].exposure if g.vid in staged else (INF, INF),
                 -g.front, g.vid if g.vid in staged else "")):
@@ -1187,22 +1240,64 @@ class JunctionNegotiator:
                     self._waiting_left[m.vid] = _LeftTurnWait((q.b_in, q.a_in - m.front))
                 blocker = blocker or f
                 minor_waits.append((f, m))
-            if (math.isfinite(target) and rev_claims and
-                    m.speed < 0.5 and m.hold_time >= self.p.squeeze_after and
-                    target - m.front <= 1.5 + m.min_gap):
-                # A minor already stopped against a downstream wait point for
-                # squeeze_after s cannot clear earlier zones: withdraw
-                # ahead/forced/group claims that pin foes behind that stop.
+            withdraw_after = self.p.claim_withdraw_after
+            if withdraw_after < 0.0:
+                stuck = (math.isfinite(target) and m.speed < 0.5 and
+                         m.hold_time >= self.p.squeeze_after and
+                         target - m.front <= 1.5 + m.min_gap)
+            else:
+                # Standing at its wait point, or behind a standing body: it
+                # cannot reach the claimed zones now (30/11/2026).
+                stuck = m.speed < 0.5 and (
+                    (math.isfinite(target) and target - m.front <= 1.5 + m.min_gap and
+                     m.hold_time >= withdraw_after) or m.stalled)
+            if rev_claims and stuck:
+                # A minor already stopped against a downstream wait point
+                # cannot clear earlier zones: withdraw ahead/forced/group
+                # claims that pin foes behind that stop.
                 for q, f, _ in rev_claims:
                     target = min(target, q.a_in - m.min_gap)
                     blocker = blocker or f
                     minor_waits.append((f, m))
                 rev_claims = []
+            if (math.isfinite(target) and rev_claims and withdraw_after >= 0.0 and
+                    self.p.claim_clear_check):
+                # Nor does a minor force its way into a zone it cannot leave
+                # before its wait point (30/11/2026): it would stand in the
+                # lane of the vehicle it made brake, and both would stand.
+                # Unless it can no longer stop before that zone. Only forced
+                # claims: going ahead of a far vehicle (ahead) or with its
+                # group (group) still nibbles into the stream; dropping those
+                # too made left turners stand 0.9 s longer on average.
+                changed = True
+                while changed:
+                    changed = False
+                    for q, f, mode in rev_claims:
+                        if (mode == "forced" and q.a_out + m.length + m.min_gap > target and
+                                not self.in_zone(m, q.a_in, q.a_out) and
+                                self.can_stop(m, q.a_in)):
+                            target = min(target, q.a_in - m.min_gap)
+                            blocker = blocker or f
+                            kept = []
+                            for c in rev_claims:
+                                if c[0].a_in < target:
+                                    kept.append(c)
+                                else:
+                                    minor_waits.append((c[1], m))
+                            rev_claims = kept
+                            self.stats["claim_unclear"] = self.stats.get("claim_unclear", 0) + 1
+                            changed = True
+                            break
             if target - m.front > 1.0:
                 start_neighbours(m)
             for q, f, mode in rev_claims:
                 edges.append([m, f, [q.swapped()], mode])
                 first_over.setdefault(f.vid, []).append(m)
+                if f.turn == "through" and m.turn == "left" and f.speed >= CLAIM_FOE_SPEED:
+                    # Only a claim that makes a moving through vehicle
+                    # brake takes the gap; going ahead of one standing
+                    # still (held by something else) does not.
+                    claimers.add(m.vid)
                 if mode in ("forced", "group"):
                     self.stats[mode] += 1
                     self.forced_events.append((now, m.vid))
@@ -1216,6 +1311,7 @@ class JunctionNegotiator:
             else:
                 self.stats["minor_gap"] += 1
 
+        self._prev_claimers = claimers
         self._release_blocked_minor_claims(edges, minor_waits, stop, agents, body_blocks)
         self._break_cycles(edges, body_blocks)
 
@@ -1297,6 +1393,9 @@ class JunctionNegotiator:
                 first, second, seen, reason = item
                 self.stats[reason] = self.stats.get(reason, 0) + 1
                 decisions.append(PairDecision(first.vid, second.vid, seen[0], reason))
+        if self.p.left_keep_clear:
+            self._keep_left_clear(agents, pending, edges, edge_targets, stop,
+                                  uncleared, decisions, minor_waits)
         if pending_box_checks:
             for g, c, seen_g in pending_box_checks:
                 clear_need = max(q.a_out for q in seen_g) + g.length + g.min_gap
@@ -1331,6 +1430,142 @@ class JunctionNegotiator:
         }
         self.last_decisions = decisions
         return stop, commits
+
+    def _keep_left_clear(self, agents, pending, edges, edge_targets, stop,
+                         uncleared, decisions, minor_waits):
+        """Stopping traffic leaves the paths of a crossing left group open.
+
+        A left-turn group *crosses* a stream when one of its members holds a
+        through or right-turn vehicle this tick (it stands in that vehicle's
+        zone, or claimed a zone ahead of it). Every other member of the
+        group (same connector, inside the junction, not yet committed) still
+        has to cross. A through or right-turn vehicle that stops anyway
+        must not stand with its body in the path of such a member: like the
+        box rule for leftovers, its stop moves back before that zone when it
+        can still brake for it. The member then finds the vehicle standing
+        before its path (held by the group) and goes on, so the whole group
+        clears, the riders on the outside of the turn too, instead of the
+        stream moving up into the gaps between the paths and pinning them.
+        Only members that could go once that stream stops count: a member
+        behind a standing body, or waiting for a vehicle of another stream,
+        is not protected (the stream would stand for nothing).
+        """
+        crossing = set()
+        for (first, second, _, _), target in zip(edges, edge_targets):
+            if (math.isfinite(target) and first.turn == "left" and
+                    second.turn != "left" and first.arm != second.arm):
+                crossing.add(first.corridor)
+        if not crossing:
+            return
+        waiting = [c for c in pending if c.turn == "left" and c.corridor in crossing
+                   and c.on_junction and not c.passive and not c.stalled]
+        if not waiting:
+            return
+        holders = {}
+        for f, m in minor_waits:
+            holders.setdefault(m.vid, set()).add((f.arm, f.turn))
+        for first, second, _, _ in edges:
+            holders.setdefault(second.vid, set()).add((first.arm, first.turn))
+        for g in agents:
+            if g.turn == "left" or g.passive or self.clearing(g):
+                continue
+            target, spd = stop[g.vid]
+            if not math.isfinite(target) or spd >= 0.5:
+                # Free, or only following a leader that moves on: not held.
+                continue
+            stream = (g.arm, g.turn)
+            zs = [(q, c) for c in waiting if c.arm != g.arm and
+                  holders.get(c.vid, set()) <= {stream}
+                  for q in uncleared(g, c) if g.front <= q.a_in]
+            if not zs:
+                continue
+            orig = target
+            held_for = None
+            for q, c in sorted(zs, key=lambda it: -it[0].a_in):
+                if (q.a_in - g.min_gap < target < q.a_out + g.length + g.min_gap and
+                        self.can_stop(g, q.a_in)):
+                    target, spd, held_for = q.a_in - g.min_gap, 0.0, (q, c)
+            if target < orig:
+                stop[g.vid] = (target, spd)
+                q, c = held_for
+                self.stats["keep_clear"] = self.stats.get("keep_clear", 0) + 1
+                decisions.append(PairDecision(c.vid, g.vid, q, "keep_clear"))
+
+    def _update_group_claims(self, pending, edges, now):
+        """Left-turn groups that hold a gap in the opposing stream.
+
+        A group is a chain of pending left turners of one connector whose
+        fronts and lateral positions are within ``group_gap`` of the next
+        member (as the front row in ``start_neighbours``), heavy vehicles
+        excluded. A claim starts when a group of two or more holds the gap:
+        one member stands in the conflict zone of a green through vehicle
+        moving at ``CLAIM_FOE_SPEED`` or more, or claimed a zone ahead of
+        such a vehicle on the previous tick. The claim then
+        sticks to its members, and to riders that join the chain, until
+        ``group_claim_window`` seconds after it started; it does not lapse
+        when the front riders have passed. A rider whose claim ran out may
+        not start or join another for the same time: the stream gets its
+        turn. (Letting members still rolling through the stream keep the
+        claim past the window halved the remaining cases of a group waiting
+        for a fast vehicle, but raised the standing time of green through
+        vehicles by 30-60 % in a 6-seed sweep, 29/11/2026.) Sets
+        ``_group_go``.
+        """
+        window = self.p.group_claim_window
+        previous = getattr(self, "_group_since", {})
+        expired = getattr(self, "_group_expired", {})
+        self._group_since = {}
+        self._group_go = set()
+        if window <= 0.0:
+            return
+        expired = {vid: t for vid, t in expired.items() if now - t < window}
+        self._group_expired = expired
+        lefts = [m for m in pending if m.turn == "left" and m.units is None]
+        if not lefts:
+            return
+        holding = set(getattr(self, "_prev_claimers", ()))
+        for first, second, _, reason in edges:
+            if (reason == "in_zone" and first.turn == "left" and
+                    second.turn == "through" and second.arm_green and
+                    second.speed >= CLAIM_FOE_SPEED):
+                holding.add(first.vid)
+        if not previous and not holding.intersection(m.vid for m in lefts):
+            return
+        gap = self.p.group_gap
+        by_corridor = {}
+        for m in lefts:
+            by_corridor.setdefault(m.corridor, []).append(m)
+        for members in by_corridor.values():
+            unseen = set(range(len(members)))
+            while unseen:
+                todo = [unseen.pop()]
+                group = []
+                while todo:
+                    i = todo.pop()
+                    group.append(members[i])
+                    a = members[i]
+                    for j in tuple(unseen):
+                        b = members[j]
+                        if (abs(a.front - b.front) <= gap and
+                                abs(a.connector_shift - b.connector_shift) <= gap):
+                            unseen.discard(j)
+                            todo.append(j)
+                starts = [previous[g.vid] for g in group if g.vid in previous]
+                if starts:
+                    since = min(starts)
+                elif (len(group) >= 2 and
+                      any(g.vid in holding and g.vid not in expired for g in group)):
+                    since = now
+                else:
+                    continue
+                for g in group:
+                    if g.vid in expired:
+                        continue
+                    if now - since <= window:
+                        self._group_since[g.vid] = since
+                        self._group_go.add(g.vid)
+                    else:
+                        expired[g.vid] = now
 
     @staticmethod
     def _follow_edges(agents):
@@ -1824,6 +2059,25 @@ class SimulatorAdapter:
                    for g in agents if g.corridor != road and (g.on_junction or not g.passive)
                    for z in self.zone_map.zones(swept, g.movement))
 
+    def _through_row_band(self, road, arm):
+        """Sublanes of ``road`` that held through riders may spread over.
+
+        The sublanes the through corridor of the approach leads to
+        (median-aligned, as ``_mapped_lane``): riders do not spread into the
+        paths of the turns of their own arm. With ``through_rows_wide``
+        (30/11/2026) out to the kerb edge of the connector: the free road
+        still ends before the path of any vehicle that has yet to pass, own-
+        arm right turns included (_spread_rows). Never towards the median:
+        the opposing left turners wait and cross there, and riders spread
+        into it locked the box for 25 s.
+        """
+        sim = self.sim
+        in_lanes = sim.roads[f"{arm}_in"]["num_lanes"]
+        shift = sim.roads[road]["num_lanes"] - in_lanes
+        first, final = sim._through_corridor(in_lanes)
+        low = 0 if self.negotiator.p.through_rows_wide else max(0, first + shift)
+        return low, final + shift
+
     def _spread_rows(self, road, queue, agents, by_vid, low, cars, high=None):
         """Riders waiting in the junction fill rows (lach dan hang).
 
@@ -2032,14 +2286,8 @@ class SimulatorAdapter:
             for road, members in through.items():
                 if len(members) > 1:
                     members.sort(key=lambda g: -g.front)
-                    # The sublanes the through corridor of the approach leads
-                    # to (median-aligned, as ``_mapped_lane``): riders do not
-                    # spread into the paths of the turns of their own arm.
-                    in_lanes = sim.roads[f"{members[0].arm}_in"]["num_lanes"]
-                    shift = sim.roads[road]["num_lanes"] - in_lanes
-                    first, final = sim._through_corridor(in_lanes)
-                    self._spread_rows(road, members, agents, by_vid,
-                                      max(0, first + shift), False, final + shift)
+                    low, high = self._through_row_band(road, members[0].arm)
+                    self._spread_rows(road, members, agents, by_vid, low, False, high)
         for (_, road), members in groups.items():
             members.sort(key=lambda g: -g.front)
             if self.filter_enabled and len(members) > 1 and members[0].turn == "left":
@@ -2279,12 +2527,20 @@ class SimulatorAdapter:
                     not ag.on_junction or ag.vid not in blockers):
                 continue
             v = by_vid[ag.vid]
-            if ag.turn == "through" and (v.speed >= 0.5 or ag.hold_time < 0.6):
-                continue
+            quick = getattr(sim, "quick_lateral", False)
+            if ag.turn == "through":
+                if quick:
+                    # Decide while still rolling slowly towards the stop,
+                    # as soon as the hold is known (29/11/2026); standing
+                    # riders no longer wait 0.6 s first.
+                    if v.speed >= 1.5 or (v.speed < 0.5 and ag.hold_time < 0.2):
+                        continue
+                elif v.speed >= 0.5 or ag.hold_time < 0.6:
+                    continue
             road = f"{v.arm}_{v.to_arm}"
             if v.road != road or v.lane_change_progress < 1.0:
                 continue
-            if v.time_since_lane_change < self.filter_cooldown:
+            if v.time_since_lane_change < (0.6 if quick else self.filter_cooldown):
                 continue
             s_stop, _ = stop[ag.vid]
             if not math.isfinite(s_stop) or s_stop - ag.front > 6.0:

@@ -75,6 +75,26 @@ TOKEN_STALL_COOLDOWN = 1.0
 # accepts the minimum physical gap (forced/courtesy merge, cf. SUMO
 # lcAssertive/impatience). Behavioural assumption, not calibrated.
 MERGE_PATIENCE = 8.0
+# Fixed signal plan (s of green per phase, yellow carved from its end; 90 s
+# cycle). LVL serves NE/SW (Le Van Luong), HDT serves NW/SE (Hoang Dao Thuy).
+# The HDT approaches are narrower (11-12 sublanes, 8-9 sublane connectors)
+# and discharge fewer vehicles per green second: with the old 50/40 plan at
+# 3,000 veh/h per approach the NW and SE queues kept growing while NE and SW
+# cleared. An even split balanced the four approaches best; more HDT green
+# than that moved the jam to NE and SW (30/11/2026, splits 50/40 to 40/50,
+# see reports/fixed_split_20261130). Before 30/11/2026: 50/40.
+FIXED_GREEN_LVL = 45.0
+FIXED_GREEN_HDT = 45.0
+
+# Quick lateral moves of motorbikes (``quick_lateral``, 29/11/2026). Below
+# MOTO_LATERAL_SPEED a motorbike's sideways move runs at
+# max(MOTO_LATERAL_FLOOR, speed / MOTO_LATERAL_SPEED) of its full rate,
+# instead of max(0.25, speed / 3 m/s) for filtering moves: a standing rider
+# shifted one sublane in 4.2 s, so queues stayed in single file for seconds
+# after a gap opened beside them. With these values one sublane takes 1.8 s
+# standing and 1.1 s from 2 m/s. Behavioural assumption, not calibrated.
+MOTO_LATERAL_SPEED = 2.0
+MOTO_LATERAL_FLOOR = 0.6
 # Gap seeking in an approach queue (``gap_seek``, 28/11/2026). A slow or
 # standing motorbike held right behind a slow leader moves one or two
 # sublanes sideways when there is clearly more free road ahead there, on red
@@ -535,6 +555,7 @@ class LeVanLuongSimulator:
     reactive_startup = False
     gap_seek = False
     gap_seek_moves = 0
+    quick_lateral = False
 
     def _dynamic_lateral_target(self, vehicle, road, progress):
         """Return a collision-free partial offset in the existing turn corridor.
@@ -1158,7 +1179,7 @@ class LeVanLuongSimulator:
 
     def __init__(self, seed=1, flow_per_approach=2400.0,
                  motorbike_ratio=.85, p_left=.2, p_right=.2,
-                 green_lvl=50.0, green_hdt=40.0, all_red=0.0,
+                 green_lvl=FIXED_GREEN_LVL, green_hdt=FIXED_GREEN_HDT, all_red=0.0,
                  roads_path=ROOT / "includes" / "roads.geojson",
                  demand_file=None, train_mode=False, mode="safe", yellow=4.0,
                  vehicle_params=None, startup_params=None,
@@ -1170,7 +1191,9 @@ class LeVanLuongSimulator:
                  countdown_lock=8.0, decision_lead=1.0, observation_zone=0.0,
                  guard_teleport=20.0, knot_after=5.0, queue_anticipation=True,
                  dynamic_filtering=True, reactive_startup=True, gap_seek=True,
-                 left_rows=True, through_rows=True):
+                 left_rows=True, through_rows=True, group_claim=True,
+                 quick_lateral=True, left_keep_clear=True, through_rows_wide=True,
+                 claim_withdraw=True):
         if yellow_rule not in ("law", "logit"):
             raise ValueError("yellow_rule must be 'law' or 'logit'")
         self.yellow_rule = yellow_rule
@@ -1181,9 +1204,12 @@ class LeVanLuongSimulator:
             raise ValueError("mode must be 'safe' or 'gama_2025_6_4'")
         self.mode = mode
         for flag in (queue_anticipation, dynamic_filtering, reactive_startup,
-                     gap_seek, left_rows, through_rows):
+                     gap_seek, left_rows, through_rows, group_claim, quick_lateral,
+                     left_keep_clear, through_rows_wide, claim_withdraw):
             if not isinstance(flag, bool):
                 raise ValueError("Driving behavior switches must be booleans")
+        # Quick lateral moves (29/11/2026, see MOTO_LATERAL_FLOOR).
+        self.quick_lateral = mode == "safe" and quick_lateral
         self.queue_anticipation = mode == "safe" and queue_anticipation
         self.dynamic_filtering = mode == "safe" and dynamic_filtering
         self.reactive_startup = mode == "safe" and reactive_startup
@@ -1292,6 +1318,18 @@ class LeVanLuongSimulator:
                 self._negotiation.negotiator.p.left_row_width = 0
             if not through_rows:
                 self._negotiation.negotiator.p.through_rows = False
+            if not group_claim:
+                self._negotiation.negotiator.p.group_claim_window = 0.0
+            # 30/11/2026: a stopping stream keeps a crossing left group's
+            # paths clear; through riders held inside the junction spread out
+            # to the kerb; a standing left turner gives up claims it cannot
+            # use (no stand-off with the through vehicle it pinned).
+            if not left_keep_clear:
+                self._negotiation.negotiator.p.left_keep_clear = False
+            if not through_rows_wide:
+                self._negotiation.negotiator.p.through_rows_wide = False
+            if not claim_withdraw:
+                self._negotiation.negotiator.p.claim_withdraw_after = -1.0
         self.flow_per_approach = flow_per_approach
         self.motorbike_ratio = motorbike_ratio
         self.heavy_ratio = heavy_ratio
@@ -2618,6 +2656,18 @@ class LeVanLuongSimulator:
                 stop_position -= 12.0 * (remaining_lanes + 1)
                 if vehicle.merge_wait >= MERGE_PATIENCE:
                     stop_position = self._release_mutual_merge(vehicle, stop_position)
+                    if (self.quick_lateral and vehicle.wheelbase <= 0.0 and
+                            vehicle.lane_change_progress < 1.0 and
+                            vehicle.merge_wait >= 2.0 * MERGE_PATIENCE):
+                        # A car frozen half-way through its merge, with a
+                        # body touching its rear corner in the target lane,
+                        # can neither finish the sideways move nor roll on
+                        # past its hold point: the approach locked for good
+                        # (seed 5, 2,600 veh/h, t = 150 s, 29/11/2026). It
+                        # rolls one body length on and finishes the move on
+                        # the way; the stop line still holds it.
+                        stop_position = max(stop_position, min(
+                            self._stop_position(vehicle), vehicle.position + vehicle.length))
                     if vehicle.wheelbase > 0.0:
                         # A long body steers about its rear axle: standing, a
                         # sideways step swings its rear overhang out, and a
@@ -3175,6 +3225,10 @@ class LeVanLuongSimulator:
                         entries.pop(index)
             else:
                 min_lc_speed = 1.5 if vehicle.lane_change_from < 0 else 3.0
+                floor = 0.25
+                if self.quick_lateral and vehicle.occupied == 1:
+                    min_lc_speed = min(min_lc_speed, MOTO_LATERAL_SPEED)
+                    floor = MOTO_LATERAL_FLOOR
                 road_progress = self._road_state(vehicle)[1]
                 seam_clearing = (vehicle.lane_change_from < 0 and
                                  not new_road.endswith(("_in", "_out")) and
@@ -3184,7 +3238,7 @@ class LeVanLuongSimulator:
                     # reduced rate (>= 25 %) instead of freezing: a change
                     # frozen half-way at standstill straddles two corridors
                     # and deadlocks queues (13/11 liveness audit).
-                    rate = max(0.25, min(1.0, vehicle.speed / min_lc_speed))
+                    rate = max(floor, min(1.0, vehicle.speed / min_lc_speed))
                     if (new_road == vehicle.in_road and
                             (vehicle.merge_wait > 0.0 or
                              vehicle.lane != self._route_target_lane(vehicle))):
@@ -3278,6 +3332,21 @@ class LeVanLuongSimulator:
                             # rule (1.2 m) exceeds a car's jam gap (1.0 m), so
                             # a queued follower froze the change half-way.
                             needed = 0.0
+                        elif (self.quick_lateral and vehicle.occupied == 1 and
+                              other.occupied == 1 and vehicle.speed < 3.0 and
+                              other.speed < 3.0):
+                            # Two slow motorbikes pass each other sideways
+                            # at their jam gap (plus the closing term below)
+                            # inside the junction, as riders do; 1.2 m froze
+                            # most moves there half-way (29/11/2026). On the
+                            # approach and exit roads the road guard keeps
+                            # 1.0 m behind a moving body, so the move does
+                            # too unless the rider stands with the body ahead.
+                            on_road = new_road.endswith(("_in", "_out"))
+                            needed = (max(1.0, vehicle.gap, other.gap)
+                                      if on_road and not (vehicle.speed < 0.5 and
+                                                          other_progress > road_progress)
+                                      else max(vehicle.gap, other.gap))
                         if separation - closing * remaining_change >= needed:
                             continue
                         if self._moving_away(ego_cur, ego_next,
@@ -4169,7 +4238,20 @@ class LeVanLuongSimulator:
                     # it must not act on the corner reach (``body_sweep``)
                     # that only keeps traffic clear of long bodies.
                     if abs(vehicle.current_lateral_shift - ahead.current_lateral_shift) >= (
-                            vehicle.half_width + ahead.half_width + LATERAL_CLEARANCE):
+                            vehicle.half_width + ahead.half_width +
+                            (0.0 if (self.quick_lateral and vehicle.speed < 0.5 and
+                                     vehicle.lane_change_progress >= 1.0 and
+                                     ahead.lane_change_progress >= 1.0)
+                             else LATERAL_CLEARANCE)):
+                        # A standing body beside another one (no lateral
+                        # overlap, neither changing lanes) is left alone:
+                        # pushing it back for the 10 cm clearance alone
+                        # fought the body resolver tick after tick (seed 8,
+                        # 2,600 veh/h, t = 475 s). Behind a body that is
+                        # still moving sideways the clearance stays: without
+                        # it a truck stood 5 cm into the rear of a merging
+                        # car, which then could never finish its merge
+                        # (seed 5, t = 150 s, permanent).
                         continue
                     clearance = max(1.0, vehicle.gap, ahead.gap)
                     if vehicle.speed < 0.5:
@@ -5101,8 +5183,8 @@ def main():
                         help="share of heavy vehicles (trucks, buses) in random arrivals")
     parser.add_argument("--p-left", type=float, default=.2)
     parser.add_argument("--p-right", type=float, default=.2)
-    parser.add_argument("--green-lvl", type=float, default=50)
-    parser.add_argument("--green-hdt", type=float, default=40)
+    parser.add_argument("--green-lvl", type=float, default=FIXED_GREEN_LVL)
+    parser.add_argument("--green-hdt", type=float, default=FIXED_GREEN_HDT)
     parser.add_argument("--all-red", type=float, default=0)
     parser.add_argument("--yellow", type=float, default=4.0,
                         help="yellow interval carved from the end of each green")

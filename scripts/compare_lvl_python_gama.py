@@ -153,8 +153,8 @@ async def main(args):
         await env.setup()
         await env.load_experiment(parameters=[
             {"name": "traffic_seed", "type": "float", "value": str(float(args.seed))},
-            {"name": "green_lvl", "type": "float", "value": "50.0"},
-            {"name": "green_hdt", "type": "float", "value": "40.0"},
+            {"name": "green_lvl", "type": "float", "value": str(float(python_sim.green_lvl))},
+            {"name": "green_hdt", "type": "float", "value": str(float(python_sim.green_hdt))},
             {"name": "all_red", "type": "float", "value": str(python_sim.all_red)},
             {"name": "flow_per_approach", "type": "float", "value": "2400.0"},
             {"name": "motorbike_ratio", "type": "float", "value": "0.85"},
@@ -227,8 +227,10 @@ async def main(args):
                "demand_parameters": {"flow_per_approach": 2400.0,
                                      "motorbike_ratio": 0.85,
                                      "p_left": 0.2, "p_right": 0.2},
-               "fixed_signal_action": {"mode": "fixed_time", "green_lvl_seconds": 50,
-                                       "green_hdt_seconds": 40, "all_red_seconds": python_sim.all_red},
+               "fixed_signal_action": {"mode": "fixed_time",
+                                       "green_lvl_seconds": python_sim.green_lvl,
+                                       "green_hdt_seconds": python_sim.green_hdt,
+                                       "all_red_seconds": python_sim.all_red},
                "demand_sha256": demand_sha,
                "demand_csv": str(demand),
                "first_divergence": first_divergence,
