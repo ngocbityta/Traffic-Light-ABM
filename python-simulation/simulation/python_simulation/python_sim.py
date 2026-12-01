@@ -77,21 +77,21 @@ TOKEN_STALL_COOLDOWN = 1.0
 # accepts the minimum physical gap (forced/courtesy merge, cf. SUMO
 # lcAssertive/impatience). Behavioural assumption, not calibrated.
 MERGE_PATIENCE = 8.0
-# Fixed signal plan (s of green per phase, yellow carved from its end, then
-# an all-red interval; 96 s cycle). LVL serves NE/SW (Le Van Luong), HDT
-# serves NW/SE (Hoang Dao Thuy). The HDT approaches are narrower (11-12
-# sublanes, 8-9 sublane connectors) and discharge fewer vehicles per green
-# second: with the old 50/40 plan at 3,000 veh/h per approach the NW and SE
-# queues kept growing while NE and SW cleared (30/11/2026, splits 50/40 to
-# 40/50, see reports/fixed_split_20261130; then 45/45 without all-red).
-# 01/12/2026: 43/47 with 3 s all-red. Without an all-red, 12-17 vehicles of
-# the ending phase were still in the junction at each green onset and the
-# first vehicles of the new green stood at the line through 20-23 % of its
-# first 10 s (LVL); with 43/47/3: 6-8 vehicles, 3-10 %, mean delays of the
-# four approaches 30-32 s (3,000 veh/h, 1.5 % heavy, seeds 1-3, 900 s).
+# Fixed signal plan (s of green per phase, yellow carved from its end; 90 s
+# cycle, no all-red). LVL serves NE/SW (Le Van Luong), HDT serves NW/SE
+# (Hoang Dao Thuy). The HDT approaches are narrower (11-12 sublanes, 8-9
+# sublane connectors) and discharge fewer vehicles per green second: with
+# the old 50/40 plan at 3,000 veh/h per approach the NW and SE queues kept
+# growing while NE and SW cleared (30/11/2026, splits 50/40 to 40/50, see
+# reports/fixed_split_20261130; then 45/45). 01/12/2026: 43/47. At 3,000
+# veh/h, 1.5 % heavy, seeds 1-3, 900 s, mean delay to the stop line NE / SW
+# / NW / SE 31.4 / 29.8 / 28.8 / 28.3 s (45/45: 33.7 / 29.5 / 29.2 / 30.4;
+# 44/46: 32.5 / 29.8 / 28.2 / 28.6). A 3 s all-red (FIXED_ALL_RED) halved
+# the time the first vehicles of a new green stand at the line behind
+# vehicles still clearing the junction, but is off at the user's request.
 FIXED_GREEN_LVL = 43.0
 FIXED_GREEN_HDT = 47.0
-FIXED_ALL_RED = 3.0
+FIXED_ALL_RED = 0.0
 
 # Quick lateral moves of motorbikes (``quick_lateral``, 29/11/2026). Below
 # MOTO_LATERAL_SPEED a motorbike's sideways move runs at

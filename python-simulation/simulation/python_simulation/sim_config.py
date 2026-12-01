@@ -3,8 +3,7 @@ import json
 from pathlib import Path
 
 DEFAULT_CONFIG = {"junction_model": "negotiation", "yellow": 4.0,
-                  # 3 s all-red after each yellow (01/12/2026).
-                  "all_red": 3.0, "vehicle_params": {}, "startup_params": {},
+                  "all_red": 0.0, "vehicle_params": {}, "startup_params": {},
                   "min_green": 10.0, "jam_timeout": 120.0,
                   "curve_lat_accel": 3.0, "curve_decel": 2.0, "max_decel": 7.5,
                   # Share of heavy vehicles (trucks, buses) in generated demand.
