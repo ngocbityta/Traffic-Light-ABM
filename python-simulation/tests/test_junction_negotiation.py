@@ -199,6 +199,17 @@ class DecideTests(unittest.TestCase):
         z = neg.zones.zones("S_W@0:1", "N_S@0:1")[0]
         self.assertEqual(neg.zone_verdict(m, f, z, None, {}), ("block", "foe_first"))
 
+    def test_pending_left_turn_has_one_revocable_claim_against_leftover(self):
+        neg = JunctionNegotiator(zmap())
+        minor = agent("m", "S_W@0:1", 2.0, 1.0, "left", "S")
+        leftover = agent("f", "N_S@0:1", 14.0, 0.0, "through", "N",
+                         arm_green=False, hold_time=10.0)
+        stop, _ = neg.decide([minor, leftover])
+        reasons = [d.reason for d in neg.last_decisions
+                   if d.first == "m" and d.second == "f"]
+        self.assertEqual(reasons, ["ahead"])
+        self.assertTrue(math.isfinite(stop["f"][0]))
+
     def test_new_phase_waits_before_zone_of_clearing_vehicle(self):
         neg = JunctionNegotiator(zmap())
         c = agent("c", "S_W@0:1", 6.0, 0.0, "left", "S", arm_green=False)

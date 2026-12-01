@@ -29,6 +29,7 @@ import time
 import torch
 
 from .three_dqn_agent import ThreeDQNAgent, FlatDQNAgent, ARCHITECTURE as THREE_ARCHITECTURE
+from .rainbow_agent import ARCHITECTURE_V5 as RAINBOW_V5_ARCHITECTURE
 from .rainbow_agent import (RainbowAgent, ARCHITECTURE as RAINBOW_ARCHITECTURE,
                            LEGACY_ARCHITECTURE, PREVIOUS_ARCHITECTURE)
 from .hybrid_agent import SpatialHybridAgent, ARCHITECTURE as HYBRID_ARCHITECTURE
@@ -39,7 +40,7 @@ from .lvl_env import LVLGamaEnv, LVLPythonEnv
 from .server_manager import GamaServerManager
 from .demand import generate_demand, demand_parameters
 from python_simulation.demand import axis_flows, generate_demand as generate_lvl_demand
-from python_simulation.sim_config import load_sim_config
+from python_simulation.sim_config import load_sim_config, saved_driving_behavior
 from python_simulation.demand import demand_parameters as lvl_demand_parameters
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -54,8 +55,8 @@ def _training_sim_config(training_summary):
     """
     config = training_summary.get("training_config", {}).get("simulation_config")
     if config is None:
-        return None
-    config = dict(config)
+        return saved_driving_behavior({})
+    config = saved_driving_behavior(config)
     config.setdefault("heavy_ratio", 0.0)
     return config
 
@@ -163,8 +164,10 @@ async def amain(args):
         if manager is not None:
             manager.start()
         checkpoint = torch.load(args.weights, map_location="cpu", weights_only=False)
-        run_summary = os.path.join(os.path.dirname(os.path.abspath(args.weights)),
-                                   "training_summary.json")
+        weights_dir = os.path.dirname(os.path.abspath(args.weights))
+        run_summary = os.path.join(weights_dir, "training_summary.json")
+        run_config = os.path.join(weights_dir, "training_config.json")
+        training_summary = None
         if os.path.exists(run_summary):
             with open(run_summary) as summary_file:
                 training_summary = json.load(summary_file)
@@ -172,9 +175,18 @@ async def amain(args):
             if trained_scenario != args.scenario:
                 raise ValueError(f"Checkpoint belongs to scenario {trained_scenario}, "
                                  f"but evaluation requested {args.scenario}")
+        elif os.path.exists(run_config):
+            with open(run_config) as config_file:
+                saved_config = json.load(config_file)
+            trained_scenario = saved_config.get("scenario", "legacy")
+            if trained_scenario != args.scenario:
+                raise ValueError(f"Checkpoint belongs to scenario {trained_scenario}, "
+                                 f"but evaluation requested {args.scenario}")
+            training_summary = {"python_sim_mode": saved_config.get("python_sim_mode", "safe"),
+                                "training_config": saved_config}
         architecture = checkpoint.get("architecture")
         is_spatial = architecture in (RAINBOW_ARCHITECTURE, LEGACY_ARCHITECTURE,
-                                      PREVIOUS_ARCHITECTURE,
+                                      PREVIOUS_ARCHITECTURE, RAINBOW_V5_ARCHITECTURE,
                                       HYBRID_ARCHITECTURE)
         reward_options = dict(checkpoint.get("reward_settings", {}))
         if is_spatial and "r1_ref" not in reward_options:
@@ -188,10 +200,9 @@ async def amain(args):
                              reward_mode=checkpoint.get("reward_mode", "reference"),
                              state_mode="spatial" if is_spatial else "dtse",
                              **({"python_sim_mode": training_summary.get("python_sim_mode", "safe")
-                                if os.path.exists(run_summary) else "safe",
+                                if training_summary is not None else "safe",
                                 "sim_config": load_sim_config(args.sim_config) if args.sim_config else
-                                _training_sim_config(training_summary)
-                                if os.path.exists(run_summary) else None}
+                                _training_sim_config(training_summary or {})}
                                if args.scenario == "lvl" and args.backend == "python" else {}),
                              **reward_options)
         if args.scenario == "lvl" and args.backend == "python":
@@ -206,19 +217,22 @@ async def amain(args):
                         "gama-four-phase-flat-dqn-v1": FlatDQNAgent,
                         TABULAR_ARCHITECTURE: TabularQAgent,
                         RAINBOW_ARCHITECTURE: RainbowAgent,
+                        RAINBOW_V5_ARCHITECTURE: RainbowAgent,
                         LEGACY_ARCHITECTURE: RainbowAgent,
                         PREVIOUS_ARCHITECTURE: RainbowAgent,
                         HYBRID_ARCHITECTURE: SpatialHybridAgent}).get(architecture)
         if agent_class is None:
             raise ValueError(f"Unsupported checkpoint architecture: {architecture}")
         if architecture in (RAINBOW_ARCHITECTURE, LEGACY_ARCHITECTURE,
-                            PREVIOUS_ARCHITECTURE):
+                            PREVIOUS_ARCHITECTURE, RAINBOW_V5_ARCHITECTURE):
             agent = agent_class(buffer_size=1, warmup=1, batch_size=1,
                                 atoms=checkpoint["atoms"], v_min=checkpoint["v_min"],
                                 v_max=checkpoint["v_max"], r1_ref=reward_options["r1_ref"],
                                 reward_mode=checkpoint["reward_mode"],
                                 reward_settings=reward_options,
-                                aux_size=17 if architecture == RAINBOW_ARCHITECTURE else 13)
+                                aux_size=(None if architecture == RAINBOW_V5_ARCHITECTURE
+                                          else 17 if architecture == RAINBOW_ARCHITECTURE
+                                          else 13))
         elif architecture == HYBRID_ARCHITECTURE:
             agent = agent_class(buffer_size=1, warmup=1, batch_size=1,
                                 pressure_lambda=checkpoint["pressure_lambda"],

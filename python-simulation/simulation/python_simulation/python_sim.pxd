@@ -41,6 +41,7 @@ cdef class Vehicle:
     cdef public double merge_wait
     cdef public bint yellow_go
     cdef public object yellow_epoch
+    cdef public object countdown_stop_epoch
     cdef public double merge_claim_shift
     cdef public double queue_stop_offset
     cdef public double junction_standstill
@@ -55,6 +56,8 @@ cdef class Vehicle:
     cdef public object rear_axle
     cdef public double front_axle_s
     cdef public double lat_accel
+    cdef public object gap_path
+    cdef public bint dynamic_lateral
     cdef public object in_road
     cdef public object conn_road
     cdef public object out_road

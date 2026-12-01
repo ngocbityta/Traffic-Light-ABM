@@ -75,7 +75,7 @@ một file JSON cho giao diện và huấn luyện:
 {
   "junction_model": "negotiation",
   "yellow": 4.0,
-  "all_red": 2.0,
+  "all_red": 0.0,
   "vehicle_params": {"motorbike": {"headway": 0.75}},
   "heavy_ratio": 0.03,
   "startup_params": {"reaction_delay": 0.7}
@@ -93,6 +93,33 @@ Trong chế độ `safe`, xe rẽ phải được đi khi đèn đỏ nhưng ph�
 vào nút và nhường xe đi thẳng tại vùng nhập làn. Bộ đếm
 `permitted_right_on_red_entries` tách các lượt rẽ phải hợp lệ khỏi
 `entries_during_red`.
+
+### Hành vi khi đến hàng chờ và lúc bật xanh
+
+Mô phỏng Python `safe` có các tùy chọn độc lập trong `--sim-config`.
+Chạy mới bật tất cả theo mặc định. Đặt một tùy chọn thành `false` để đối
+chiếu trên cùng seed, tệp lịch xe và lịch đèn.
+
+| Tùy chọn | Tình huống cần quan sát |
+| --- | --- |
+| `queue_anticipation` | Xe máy trên nhánh vào giảm ga khi xe dẫn đang tiến gần đuôi hàng chậm trên cùng đường. So thời điểm bắt đầu giảm tốc. |
+| `dynamic_filtering` | Xe máy đi thẳng đang chạy điều chỉnh vị trí ngang để đi qua khe giữa hai thân xe. So quỹ đạo khi khe mở, khép hoặc bị chắn ở đầu ra. |
+| `reactive_startup` | Xe đã đứng chờ ở thời điểm bật xanh bắt đầu phản ứng khi phía trước có đủ chỗ cho bề ngang của nó. Đo riêng lúc bắt đầu lăn bánh và lúc qua vạch. |
+| `group_claim` | Nhóm xe rẽ trái đã chiếm khe trong dòng đi thẳng ngược chiều thì cả nhóm đi tiếp; xe đi thẳng ở xa phanh lại chờ nhóm (tối đa 5 s). Xem mục "Nhóm rẽ trái giữ khe". |
+| `quick_lateral` | Xe máy chậm hoặc đang đứng lách ngang nhanh hơn và quyết định sớm hơn. Xem mục "Nhóm rẽ trái giữ khe". |
+| `left_keep_clear` | Dòng đi thẳng phải dừng khi một nhóm rẽ trái đang cắt qua thì dừng trước đường đi của các xe trong nhóm còn chờ, không đứng chen vào giữa. Xem mục "Giữ đường cho nhóm rẽ trái, bỏ thế giằng co". |
+| `through_rows_wide` | Xe máy đi thẳng bị giữ trong nút dàn hàng ra tới mép phải connector, không chỉ trong hành lang đi thẳng. Xem cùng mục. |
+| `claim_withdraw` | Xe rẽ trái không đi được thì bỏ quyền đi trước đã giành, để xe đi thẳng không đứng đối mặt với nó. Xem cùng mục. |
+
+Ở pha xanh, xe đang chờ cần đủ chỗ để khởi hành trong một khoảng
+`discharge_headway` rồi hãm nếu khe khép lại. Thời gian phản ứng bắt đầu khi
+khe mở và được tính lại nếu có xe chen vào. Xe rẽ phải được phép đi khi
+đỏ vẫn tham gia tính chiếm chỗ cho xe phía sau.
+
+Chế độ đối chiếu `gama_2025_6_4` tắt cả ba cơ chế. Khi evaluate hoặc mở
+observer bằng weights, cấu hình huấn luyện đã lưu quyết định từng tùy chọn.
+Với lượt huấn luyện cũ, tùy chọn còn thiếu được xem là `false`. Các ngưỡng
+hành vi là giả định mô phỏng đang chờ hiệu chỉnh bằng video tại nút.
 
 ## Hàng chờ và chọn làn
 
@@ -120,7 +147,7 @@ bằng quỹ đạo xe đo tại ngã tư này.
 `LeVanLuongSimulator(yellow=4.0)` (mặc định 4 s) lấy 4 s cuối mỗi pha xanh làm
 đèn vàng; độ dài chu kỳ và thời điểm bắt đầu xanh không đổi. Có thể truyền
 `yellow=0` cho các benchmark cần kế hoạch cũ. Ở chế độ train, mỗi lần đổi pha
-có 4 s vàng rồi tới 2 s đỏ toàn phần.
+mặc định có 4 s vàng rồi mở xanh trục tiếp theo (all_red = 0 s).
 
 Khi vàng bật, mỗi xe chưa qua vạch quyết định dừng/đi một lần theo logit Point
 Data Model của Chauhan, Dhamaniya & Arkatkar (2022, TRF 89:222–235):
@@ -289,6 +316,227 @@ cũ (cấu hình chưa có `heavy_ratio`) dùng 0 % xe nặng như lúc train.
 
 Kiểm thử: `tests/test_heavy_vehicles_20261116.py`.
 
+## Xe đứng yên lâu khi không xóa xe (28/11/2026)
+
+Đo bằng `reports/standstill_probe/probe.py --no-delete` (tắt `jam_timeout` và
+`guard_teleport`, có pha xả sau giờ cuối), lần theo chuỗi "xe này chờ xe kia"
+tới xe đầu chuỗi. Các nguyên nhân đã sửa:
+
+- **Đồng hồ kẹt theo dịch chuyển.** Đồng hồ cũ dựa trên tốc độ nên xe bị các bộ
+  giải chồng thân đẩy lại mỗi bước (vẫn báo tốc độ > 0) không bao giờ bị tính
+  là đứng. Nay `_update_standstill` đo dịch chuyển thật của thân sau mọi bộ
+  giải (`Vehicle.junction_standstill`); `jam_timeout` đọc đồng hồ này.
+- **Thoát nút thắt trong nút (knot escape).** Xe máy/ô tô đứng `knot_after` s
+  (mặc định 5 s; 0 = tắt) trên connector mà thân xe khác hướng chắn ngay trước
+  thì tìm độ lệch ngang nhỏ nhất (xe máy ≤ 1 sublane, ô tô ≤ ½) để vừa dịch
+  sang không chạm ai vừa đi qua được; xe nặng giữ quỹ đạo. `sim.knot_escapes`
+  đếm số lần. Tham số có trong `sim_config` (`knot_after`).
+- **Xe sót bị pha mới chen mãi (starvation).** `NegotiationParams.starve_window`
+  (mặc định 20 s): xe sót đã bị giữ cứng từ 2·`squeeze_after` (16 s) có một cửa
+  sổ 20 s trong đó xe pha mới không được len lên trước nó; sau cửa sổ, luật cũ
+  áp dụng lại. 0 = tắt.
+- **Nhập làn bắt buộc bị khóa cạnh hàng đứng.** `_release_mutual_merge`: xe
+  đứng cạnh mà không nhập làn cũng cho xe nhập làn đi tiếp (trước đây chỉ khi
+  cả hai cùng nhập làn).
+- **Đổi làn dở dang đứng giữa hai làn.** Khi đang đổi làn, xe theo cả xe phía
+  trước ở làn đích (chọn xe ràng buộc chặt hơn theo IDM). Trước đây xe chạy
+  tiếp trên làn cũ tới cạnh xe đứng ở làn đích rồi kẹt nửa chừng, chắn hành lang
+  rẽ phải suốt một pha đỏ.
+- **Xe rẽ phải vòng qua xe khác hướng đang chờ đỏ.** Xe rẽ phải (được đi khi đỏ)
+  đứng ngay sau xe khác hướng đang dừng đèn đỏ được đổi sang sublane khác trong
+  chính hành lang rẽ phải của nó (kể cả khi đang đứng, xe sau cũng đứng).
+- **Xe nặng nhập làn đứng yên.** Xe nặng quay quanh trục sau: đứng yên mà đánh
+  lái thì đuôi văng vào xe đứng cạnh đuôi, bộ giải chồng thân đẩy lại mỗi bước,
+  còn điểm giữ nhập làn không cho lăn bánh → khóa cả nhánh (1,3 · 42000401 · cố
+  định). Xe nặng đã chờ ≥ `MERGE_PATIENCE` được lăn tiếp về phía vạch dừng để
+  đánh lái khi đang chạy. Nếu tới vạch mà sau 3·`MERGE_PATIENCE` (24 s) vẫn chưa
+  vào được hành lang, xe đi tiếp từ sublane đang đứng như xe tải ở làn sát lề
+  dùng chung (`sim._merge_given_up`, đếm ở `sim.merges_given_up`; 1–2 lần mỗi
+  lượt ở tải 1,1). Trước đó một xe tải đứng ở vạch 664 s và khóa cả nhánh SE
+  (1,3 · 42000403 · MP).
+
+Còn lại (chưa sửa): xe nặng rẽ phải rộng hơn hành lang rẽ phải (2 sublane khi
+nhánh 11 sublane) phải xếp sau hàng đi thẳng chờ đỏ, kéo theo các xe rẽ phải
+phía sau; nút thắt nhường trong nút giữa xe rẽ trái và xe đi thẳng ngược chiều
+vẫn có lúc kéo 20–40 s ở tải 1,1–1,3 (không còn kẹt vĩnh viễn) và khi đó luật
+giữ ô trống giữ pha mới ở vạch tới 60–70 s. Số liệu trước/sau:
+`reports/fix_20261128/bao_cao.md`.
+
+Kiểm thử: `tests/test_knot_escape_20261128.py`,
+`tests/test_lane_change_followups_20261128.py`,
+`tests/test_deadlock_regressions_20261127.py`.
+
+Sau khi kéo mã này về phải build lại bản native
+(`python3 python-simulation/scripts/build_native.py`), nếu không mô phỏng tự
+chạy bằng Python thuần và chậm hơn nhiều.
+
+## Dàn hàng thay vì nối đuôi (28/11/2026)
+
+Xe máy không đứng thành một hàng dọc dài khi bên cạnh còn chỗ lách. Ba luật,
+mỗi luật một công tắc trong `sim_config` và tham số dựng sim: `gap_seek`,
+`left_rows`, `through_rows`. Mặc định cả ba bật. Cấu hình lưu kèm policy cũ mà
+không có các khóa này được đọc là tắt (`saved_driving_behavior`), như ba công
+tắc hành vi lái xe khác.
+
+- **Rẽ trái chờ trong nút dàn hàng** (`left_rows`; độ rộng
+  `NegotiationParams.left_row_width`, mặc định 5; 0 hoặc `left_rows=False` =
+  luật cũ ±2 sublane, không giới hạn dải). Xe máy hoặc ô tô rẽ trái
+  đứng sát sau một thân xe đang đứng trong hàng của mình nhìn tối đa 3 sublane
+  mỗi bên, trong 5 sublane sát mép trong của connector. Xe chọn chỗ có thêm
+  ≥ 1,5 m đường trống phía trước (tính tới đầu hàng) rồi lách sang. Các điều kiện:
+  - không lách xuyên qua thân xe đang đứng cạnh;
+  - không bắt đầu lách nếu có xe cắt ngang tới trong lúc lách;
+  - đường trống chỉ tính tới vùng xung đột đầu tiên mà một xe hướng khác,
+    đang thấy được, còn phải đi qua, nên xe không đứng chắn đường xe đó.
+
+  Xe không tìm được chỗ đứng thành hàng 2 và lên khi hàng trước có chỗ. Nhích
+  dần và vượt theo nhóm dùng cơ chế sẵn có: giành từng vùng xung đột, sốt ruột
+  tăng theo cỡ nhóm, hàng xuất phát từ phía hở. Với 5 sublane, hàng rẽ trái
+  của hai hướng đối diện không chạm nhau trên hình học LVL–HĐT. Với 6 thì
+  NE_SE và SW_NW chạm nhau ở 16–24 m (có test kiểm tra).
+- **Xe máy đi thẳng bị giữ trong nút** (`through_rows`). Cùng luật, trong các
+  sublane connector mà hành lang đi thẳng của nhánh vào dẫn tới, nên không lấn
+  sang đường xe rẽ cùng nhánh. `adapter.row_moves` đếm số lần lách của cả hai
+  luật trong nút.
+- **Lách lên chỗ trống trong hàng chờ ở nhánh vào** (`gap_seek`). Khác với
+  `dynamic_filtering` (xe đang chạy ≥ 3 m/s, xa vạch, lệch một phần sublane):
+  luật này cho xe chậm hoặc đang đứng trong hàng chờ đổi hẳn sublane. Áp dụng
+  cho xe máy đi thẳng hoặc rẽ trái thỏa:
+  - chậm ≤ 5 m/s hoặc đang đứng;
+  - cách xe trước chậm (< 2 m/s) ≤ 8 m;
+  - cách vạch ≤ 60 m.
+
+  Xe dịch 1–2 sublane trong hành lang tuyến khi bên đó có thêm ≥ 1,5 m đường
+  trống, cả khi đỏ lẫn khi xanh (khi xanh chỉ lúc còn > 8 m tới vạch). Với xe
+  máy xung quanh chỉ cần khoảng hở tối thiểu, như xe nhập làn sốt ruột; với ô
+  tô và xe nặng giữ biên 1,5 m. `sim.gap_seek_moves` đếm số lần.
+
+Ngưỡng là giả định hành vi, chưa hiệu chỉnh. Luật lách theo khe ngang:
+Lee, Polak & Bell (2009). Số đo thông lượng, kẹt và test nằm trong báo cáo
+bên dưới.
+
+Chi tiết: `reports/queue_spread_20261128/bao_cao.md`. Test:
+`tests/test_queue_spread_20261128.py`.
+
+## Nhóm rẽ trái giữ khe, lách ngang nhanh hơn (29/11/2026)
+
+Hai lỗi:
+- Nhóm xe rẽ trái đã dàn ra chiếm khe nhưng rồi cả nhóm dừng 6–7 s để nhường
+  một xe đi thẳng chạy nhanh từ xa.
+- Xe máy quyết định lách ngang quá chậm.
+
+**`group_claim`** (`NegotiationParams.group_claim_window`, mặc định 5 s; 0 = tắt):
+- Nhóm là chuỗi xe rẽ trái cùng connector, mỗi xe cách xe kế tiếp
+  ≤ `group_gap` (4 m) cả dọc lẫn ngang. Không tính xe nặng.
+- Nhóm giữ khe khi một thành viên đang đứng trong vùng xung đột của một xe đi
+  thẳng đang xanh chạy ≥ 2 m/s, hoặc vừa giành một vùng trước xe như vậy.
+- Từ đó mọi thành viên, kể cả xe nối vào chuỗi sau, đi tiếp trước mọi xe đi
+  thẳng còn phanh kịp ở 0,6 × mức phanh khẩn cấp. Xe đi thẳng nhận điểm dừng
+  trước vùng và phanh lại. Luật "giành lại lượt" của xe đi thẳng đang đứng
+  không áp dụng trong lúc này.
+- Hết 5 s kể từ lúc bắt đầu, nhóm quay về chấp nhận khe riêng từng xe (logit).
+  Một xe vừa hết lượt giữ khe không mở lượt mới trong 5 s tiếp theo, để dòng
+  đi thẳng có lượt.
+- Ngoài đường, nhóm thoát trong 3–4 s. Trong mô hình cần lâu hơn vì xe khởi
+  hành lần lượt và đoạn băng qua dài 15–25 m.
+- Đã thử cho xe đang lăn qua dòng giữ khe quá 5 s. Số lần cả nhóm phải chờ xe
+  nhanh giảm thêm một nửa, nhưng thời gian xe đi thẳng đứng khi xanh tăng
+  30–60 %. Đã bỏ.
+
+**`quick_lateral`** (xe máy):
+- Dưới 2 m/s, chuyển động ngang chạy ở max(0,6; v/2) tốc độ đầy đủ (hằng số
+  `MOTO_LATERAL_SPEED`, `MOTO_LATERAL_FLOOR`). Trước đây là max(0,25; v/3) với
+  lách: một sublane mất 4,2 s khi đứng, nay 1,8 s.
+- Trong nút, xe máy đi thẳng bị giữ lách được khi còn lăn 0,5–1,5 m/s, hoặc khi
+  đã đứng ≥ 0,2 s (trước: phải đứng hẳn và chờ 0,6 s). Thời gian chờ giữa hai
+  lần lách là 0,6 s (trước 1 s).
+- Trong nút, hai xe máy chậm (< 3 m/s) lách ngang qua nhau chỉ cần khoảng hở
+  dọc tối thiểu (0,3 m). Trước đây là 1,2 m, làm phần lớn lần lách bị đứng
+  giữa chừng. Trên nhánh vào và nhánh ra vẫn giữ 1,0 m khi xe đang lăn, cho
+  khớp với bộ chặn trên đường.
+- Bộ chặn trên đường không đẩy lùi một xe đang đứng cạnh xe khác chỉ vì khoảng
+  hở ngang 10 cm, nếu hai thân không chồng nhau và không xe nào đang đổi làn.
+  Trước đây hai bộ giải giành nhau mỗi tick (seed 8, 2.600 xe/h).
+- Ô tô đứng nửa chừng khi nhập làn ≥ 16 s được lăn tới một thân xe để làm nốt.
+  Trước đây một xe tải chạm góc đuôi làm khóa nhánh vĩnh viễn (seed 5).
+
+Các ngưỡng là giả định hành vi, chưa hiệu chỉnh. Chi tiết và số đo:
+`reports/group_claim_20261129/bao_cao.md`. Test:
+`tests/test_group_claim_20261129.py`.
+
+## Giữ đường cho nhóm rẽ trái, bỏ thế giằng co (30/11/2026)
+
+Ba lỗi quan sát trên observer:
+- Cụm rẽ trái dàn 5 làn nhưng chỉ 3 làn trong đi được. Hai làn ngoài (gần
+  dòng đi thẳng cùng nhánh nhất, đi vòng rộng nhất) bị chặn vì dòng đi thẳng
+  ngược chiều dồn lên đứng vào khe giữa các đường đi của nhóm.
+- Xe đi thẳng bị giữ trong nút đứng thành cột dọc dài dù bên cạnh còn chỗ.
+- Xe đầu của cả hai phía (rẽ trái và đi thẳng) cùng đứng 2–3 s rồi mới đi.
+
+Ba công tắc trong `sim_config`, mặc định bật. Cấu hình lưu kèm policy cũ đọc
+là tắt (`saved_driving_behavior`). Tham số nhặt cũ (`NegotiationParams`
+không có các trường mới) giữ luật cũ.
+
+**`left_keep_clear`** (`NegotiationParams.left_keep_clear`):
+- Một nhóm rẽ trái *đang cắt qua* một dòng khi có thành viên đang giữ một
+  xe đi thẳng hoặc rẽ phải của hướng khác: đứng trong vùng xung đột của xe
+  đó, hoặc vừa giành vùng trước nó.
+- Xe của dòng đó đang phải dừng (điểm dừng do xung đột, không phải chỉ bám
+  theo xe trước đang chạy) không dừng với thân nằm trong đường đi của một
+  thành viên khác của nhóm còn chờ trong nút. Điểm dừng lùi về trước vùng đó
+  nếu còn phanh kịp, như luật giữ hộp với xe sót pha.
+- Thành viên được giữ đường phải đi được ngay khi dòng dừng: không đứng sau
+  một thân xe đang đứng, và không chờ xe của dòng khác. Nếu không, dòng
+  không phải đứng chờ vô ích.
+- Thành viên thấy xe đi thẳng đứng trước đường mình (đang bị nhóm giữ) thì
+  đi tiếp. Cả nhóm thoát, kể cả xe vòng ngoài.
+
+**`through_rows_wide`** (`NegotiationParams.through_rows_wide`): dải mà xe máy
+đi thẳng bị giữ trong nút được dàn hàng mở ra tới mép phải connector. Không
+mở về phía dải phân cách: xe rẽ trái ngược chiều chờ và cắt qua ở đó. Bản
+thử mở hết bề rộng làm một khối xe đi thẳng đứng vào chỗ chờ của xe rẽ trái
+ngược chiều, khóa nút 25 s (seed 1, 2.600 xe/h), nên đã bỏ. Đường trống vẫn
+chỉ tính tới vùng xung đột đầu tiên mà một xe hướng khác còn phải đi qua,
+kể cả xe rẽ phải cùng nhánh.
+
+**`claim_withdraw`** (`NegotiationParams.claim_withdraw_after`, mặc định
+0,5 s; `claim_clear_check`):
+- Xe rẽ trái đứng sát điểm chờ của nó (chờ một xe khác ngay phía sau vùng
+  đã giành) hoặc đứng sau một thân xe đang đứng thì bỏ các vùng đã giành
+  trước xe đi thẳng sau 0,5 s. Trước đây phải chờ `squeeze_after` (8 s), và
+  xe đứng sau thân xe khác thì không bỏ.
+- Xe rẽ trái không buộc một xe đi thẳng phải phanh (`forced`) để giành một
+  vùng mà nó không ra khỏi được trước điểm chờ tiếp theo, trừ khi đã không
+  còn phanh kịp. Nếu giành, nó sẽ đứng ngay trong làn của xe đã bị buộc
+  phanh, và cả hai cùng đứng.
+- Vẫn giữ kiểu nhích dần vào dòng: xe vẫn lấn vào làn còn trống phía trước một
+  xe ở xa (`ahead`) hoặc đi cùng nhóm đang giữ khe (`group`). Bản thử chặn cả
+  các trường hợp đó làm xe rẽ trái đứng thêm 0,9 s trung bình, và số lần cả
+  nhóm chờ một xe nhanh tăng gấp đôi.
+- Xe đã đứng trong làn của dòng đi thẳng thì vẫn ở đó.
+
+Kết quả 8 seed × 900 s, 2.600 xe/h, so với bản 29/11 (`group_claim`,
+`quick_lateral`): xem `reports/keep_clear_20261130/bao_cao.md`. Các ngưỡng là
+giả định hành vi, chưa hiệu chỉnh. Test: `tests/test_keep_clear_20261130.py`.
+
+## Kế hoạch đèn cố định 45/45 (30/11/2026)
+
+Mặc định mới: `green_lvl` = `green_hdt` = 45 s (vàng 4 s trừ vào cuối mỗi
+pha, chu kỳ 90 s). Trước đây là 50/40.
+
+Với 50/40 ở 3.000 xe/h mỗi nhánh (mặc định của observer), trục Hoàng Đạo Thúy
+(NW, SE) kẹt cứng, còn Lê Văn Lương thông thoáng. Bốn nhánh có cùng lưu
+lượng, nhưng HĐT hẹp hơn nên mỗi giây xanh xả được ít xe hơn.
+
+Thời gian chờ trên nhánh vào, trung bình cả nút:
+- 50/40: 53 s. NW và SE mất khoảng 70 s, NE và SW khoảng 37 s.
+- 45/45: 36 s. Bốn nhánh 34–39 s.
+- Cho HĐT thêm xanh (ví dụ 40/50) thì kẹt chuyển sang LVL.
+
+Đặt lại kế hoạch khác trong `--sim-config`: `{"green_lvl": 50, "green_hdt": 40}`.
+Pha do RL chọn không dùng kế hoạch này. Mốc so sánh "đèn cố định" của sim
+Python tốt hơn trước. Chi tiết: `reports/fixed_split_20261130/bao_cao.md`.
+
 ## Chỉ số an toàn thay thế (SSM)
 
 `scripts/ssm_report.py --seed 1 --ticks 3000 --save run.npz` ghi quỹ đạo
@@ -303,8 +551,7 @@ Các thay đổi sau áp dụng cho chế độ `safe`; chế độ `gama_2025_6
 
 - **Xanh tối thiểu.** `min_green=10.0` (s). `sim.action_mask()` chỉ cho đổi pha
   khi pha đang chạy đã xanh đủ lâu; `set_action` với action bị che được coi là
-  giữ pha (đếm trong `masked_actions`). Với quyết định mỗi 10 s và 6 s
-  vàng + đỏ toàn phần, agent đổi pha nhanh nhất mỗi 20 s.
+  giữ pha (đếm trong `masked_actions`). Với quyết định mỗi 10 s và 4 s vàng, agent đổi pha nhanh nhất mỗi 20 s.
 - **Giữ trống lòng nút.** `negotiation_params={"box_clear": true}` (mặc định):
   xe của pha mới chỉ chờ ở vạch dừng khi nó thật sự phải nhường một xe sót
   của pha cũ, tức xe sót chưa kịp rời vùng xung đột trước lúc xe này tới nơi.
