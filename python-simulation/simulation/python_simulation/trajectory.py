@@ -91,6 +91,9 @@ class TrajectoryRecorder:
             road, progress = sim._road_state(v)
             geometry = sim._geometry_roads[road]
             pose = geometry.pose(progress, v.current_lateral_shift)
+            if v.gap_path is not None and road == v.gap_path.road:
+                pose = (sim._rigid_pose(v) if v.wheelbase > 0 else
+                        v.gap_path.pose(geometry, v.position))
             previous = self._last_speed.get(v.creation_id)
             previous_cycle = self._last_cycle.get(v.creation_id)
             elapsed = ((sim.cycle - previous_cycle) * DT

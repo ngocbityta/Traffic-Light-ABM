@@ -333,7 +333,10 @@ class DemandTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for (seed, horizon), digest in THREE_MOVEMENT_DIGESTS.items():
                 path = Path(tmp) / f"{seed}.csv"
-                self.assertEqual(generate_demand(path, seed, horizon, p_uturn=0.0), digest)
+                # The digests were recorded with 3 % heavy vehicles (the
+                # default share before 01/12/2026).
+                self.assertEqual(generate_demand(path, seed, horizon, p_uturn=0.0,
+                                                 heavy_ratio=0.03), digest)
                 self.assertNotIn(3, {row[4] for row in read_demand(path)})
 
     def test_default_share_and_corridor(self):

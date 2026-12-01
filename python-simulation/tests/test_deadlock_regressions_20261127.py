@@ -134,9 +134,12 @@ class CycleAndFollowParityTests(unittest.TestCase):
 
 
 class ThroughFilterTests(unittest.TestCase):
-    def _make_stalled_pair(self):
+    def _make_stalled_pair(self, quick_lateral=False):
+        # The thresholds below are those without ``quick_lateral``; the quick
+        # rule (29/11/2026) is tested in test_group_claim_20261129.py.
         from python_simulation.python_sim import turn_lane_bounds
-        sim = LeVanLuongSimulator(seed=1, flow_per_approach=0, mode="safe")
+        sim = LeVanLuongSimulator(seed=1, flow_per_approach=0, mode="safe",
+                                  quick_lateral=quick_lateral)
         sim.phase = "LVL"
         lo_sw, hi_sw = turn_lane_bounds(sim.roads["SW_in"]["num_lanes"], 1, "through")
         sw_lane = (lo_sw + hi_sw) // 2

@@ -12,6 +12,13 @@ from python_simulation.vehicle_geometry import SUBLANE_WIDTH
 from python_simulation.demand import generate_demand
 
 
+
+# The tick counts below were written for the 50/40 plan (default before
+# 30/11/2026, now 45/45); they test the signal mechanics, not the split.
+# The plans these timings were written for: 50/40 (before 30/11/2026), no
+# all-red (before 01/12/2026).
+PLAN_50_40 = {"green_lvl": 50.0, "green_hdt": 40.0, "all_red": 0.0}
+
 class LeVanLuongTests(unittest.TestCase):
     def test_non_finite_simulation_parameters_are_rejected(self):
         for name in ("flow_per_approach", "motorbike_ratio", "p_left",
@@ -29,7 +36,7 @@ class LeVanLuongTests(unittest.TestCase):
         self.assertEqual({roads[f"{arm}_in"]["kind"] for arm in ("NE", "SE", "SW", "NW")},
                          {"approach"})
         # Fixed plan without yellow under default all_red=0.0 (50 s LVL, 40 s HDT).
-        sim = LeVanLuongSimulator(flow_per_approach=0, yellow=0.0)
+        sim = LeVanLuongSimulator(flow_per_approach=0, yellow=0.0, **PLAN_50_40)
         self.assertEqual(sim.all_red, 0.0)
         self.assertEqual(sim.phase, "LVL")
         self.assertEqual(sim.step(250)["phase"], "LVL")
@@ -400,7 +407,7 @@ class LeVanLuongTests(unittest.TestCase):
 
     def test_training_clock_and_mobil_cooldown(self):
         # Transition without yellow under default all_red=0.0 (direct switch).
-        sim = LeVanLuongSimulator(flow_per_approach=0, train_mode=True, yellow=0.0)
+        sim = LeVanLuongSimulator(flow_per_approach=0, train_mode=True, yellow=0.0, all_red=0.0)
         sim._create_vehicle("NE", "through", False, 10, 40)
         sim.step(19)
         self.assertEqual(sim._route_target_lane(sim.vehicles[0]), sim.vehicles[0].lane)
@@ -420,7 +427,7 @@ class LeVanLuongTests(unittest.TestCase):
         self.assertEqual(sim.cycle, 100)
 
     def test_training_switch_shows_yellow_then_next_green(self):
-        sim = LeVanLuongSimulator(flow_per_approach=0, train_mode=True, yellow=3.0)
+        sim = LeVanLuongSimulator(flow_per_approach=0, train_mode=True, yellow=3.0, all_red=0.0)
         sim.step(50)
         self.assertTrue(sim.dqn_waiting_action)
         sim.set_action(2)
@@ -432,7 +439,7 @@ class LeVanLuongTests(unittest.TestCase):
         self.assertEqual((sim.phase, sim.yellow_phase), ("HDT", None))
 
     def test_fixed_plan_yellow_is_carved_from_green(self):
-        sim = LeVanLuongSimulator(flow_per_approach=0, yellow=3.0)
+        sim = LeVanLuongSimulator(flow_per_approach=0, yellow=3.0, **PLAN_50_40)
         # LVL 50 s = 47 s green + 3 s yellow, then HDT 40 s = 37 s green + 3 s yellow (all_red=0).
         self.assertEqual(sim._signal(1 + int(round(46.8 / DT))), ("LVL", None))
         self.assertEqual(sim._signal(1 + int(round(47.2 / DT))), ("none", "LVL"))
@@ -440,7 +447,7 @@ class LeVanLuongTests(unittest.TestCase):
         self.assertEqual(sim._signal(1 + int(round(86.8 / DT))), ("HDT", None))
         self.assertEqual(sim._signal(1 + int(round(87.2 / DT))), ("none", "HDT"))
         self.assertEqual(sim._signal(1 + int(round(90.2 / DT))), ("LVL", None))
-        legacy = LeVanLuongSimulator(flow_per_approach=0, yellow=0.0)
+        legacy = LeVanLuongSimulator(flow_per_approach=0, yellow=0.0, all_red=0.0)
         for cycle in range(1, 481):
             self.assertIsNone(legacy._signal(cycle)[1])
             self.assertIn(legacy._signal(cycle)[0], ("LVL", "HDT"))
@@ -459,7 +466,7 @@ class LeVanLuongTests(unittest.TestCase):
         self.assertLess(sim.stop_or_go_probability(moto), 0.01)
 
     def test_go_decision_persists_through_yellow_and_lapses_at_next_green(self):
-        sim = LeVanLuongSimulator(flow_per_approach=0, yellow=3.0)
+        sim = LeVanLuongSimulator(flow_per_approach=0, yellow=3.0, **PLAN_50_40)
         sim._create_vehicle("NE", "through", False, 4, 40)
         vehicle = sim.vehicles[-1]
         sim.cycle = 1 + int(round(47.2 / DT))
@@ -492,7 +499,7 @@ class LeVanLuongTests(unittest.TestCase):
 
     def test_through_vehicle_stays_out_of_right_turn_queue(self):
         for is_car in (False, True):
-            sim = LeVanLuongSimulator(flow_per_approach=0)
+            sim = LeVanLuongSimulator(flow_per_approach=0, **PLAN_50_40)
             sim._create_vehicle("NW", "through", is_car, 0, 40)
             vehicle = sim.vehicles[0]
             self.assertEqual(vehicle.lane, 0)

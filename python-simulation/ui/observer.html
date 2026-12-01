@@ -883,6 +883,7 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
     let lateral=currV.lateral_shift!=null?currV.lateral_shift:(Number(currV.lane||0)*SUBLANE_W);
     let speed=currV.speed||0;
     let lcProg=currV.lane_change_progress!=null?Number(currV.lane_change_progress):1.0;
+    let yaw=currV.yaw!=null?Number(currV.yaw):null;
     let world=null,interpTangent=null;
 
     const canInterpolate=snapshotDelta===1 && Boolean(prevV) &&
@@ -894,6 +895,7 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
      speed=prevV.speed + (currV.speed - prevV.speed)*alpha;
      const prevLc=prevV.lane_change_progress!=null?Number(prevV.lane_change_progress):lcProg;
      if(lcProg>=prevLc) lcProg=prevLc + (lcProg - prevLc)*alpha;
+     if(yaw!=null&&prevV.yaw!=null) yaw=Number(prevV.yaw)+(yaw-Number(prevV.yaw))*alpha;
     }else if(canInterpolate){
      const a=vehicleWorldPoint(prevV),b=vehicleWorldPoint(currV);
      if(a&&b)world=[a[0]+(b[0]-a[0])*alpha,a[1]+(b[1]-a[1])*alpha];
@@ -905,28 +907,6 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
       const bm=Math.hypot(bx,by);
       if(bm>1e-6) interpTangent=[bx/bm,by/bm];
      }
-    }
-
-    // Steer angle from the real motion between the two snapshots,
-    // delta = atan2(dy, dx) in the road frame (dy along increasing lateral
-    // shift); 0 when the vehicle does not move forward (29/11/2026).
-    let steer=0;
-    if(prevV && !(prevV.road===currV.road && Number(currV.progress||0)<Number(prevV.progress||0)-1.0)){
-     let dx=0,dy=0;
-     if(prevV.road===currV.road){
-      dx=Number(currV.progress||0)-Number(prevV.progress||0);
-      if(currV.lateral_shift!=null&&prevV.lateral_shift!=null)
-       dy=Number(currV.lateral_shift)-Number(prevV.lateral_shift);
-     }else{
-      const a=vehicleWorldPoint(prevV),b=vehicleWorldPoint(currV),pr=roadById.get(prevV.road);
-      if(a&&b&&pr){
-       const t=roadPosition(pr,prevV.progress).tangent;
-       const wx=b[0]-a[0],wy=b[1]-a[1];
-       dx=wx*t[0]+wy*t[1];
-       dy=-wx*t[1]+wy*t[0];
-      }
-     }
-     if(dx>=0.01) steer=Math.atan2(dy,dx);
     }
 
     const isChanging=Number(currV.speed||0)>=3.0 &&
@@ -948,9 +928,9 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
      interp_lateral: lateral,
      interp_speed: speed,
      interp_lc_progress: lcProg,
+     interp_yaw: yaw,
      interp_world: world,
      interp_tangent: interpTangent,
-     steer_angle: steer,
      is_changing: isChanging
     });
    }
@@ -989,9 +969,17 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
    const blinkerRight=v.turn_signal==='right'||(v.target_lateral_shift<v.start_lateral_shift-0.1);
    const braking=(v.interp_speed!=null?v.interp_speed:v.speed)<0.5;
 
-   // Body yaw relative to the road: the heading of the actual motion
-   // between snapshots (0 for a vehicle standing still).
-   const steerAngle=Number(v.steer_angle)||0;
+   let steerAngle=0;
+   if(v.interp_yaw!=null){
+    // Yaw from the vehicle's actual motion (server side, see _update_yaw).
+    steerAngle=v.interp_yaw;
+   }else if(v.is_changing && v.lateral_duration && v.target_lateral_shift!=null && v.start_lateral_shift!=null){
+    const u=Math.max(0,Math.min(1.0,v.interp_lc_progress!=null?v.interp_lc_progress:(v.lane_change_progress||0)));
+    const dy_du=6*u*(1-u)*(v.target_lateral_shift - v.start_lateral_shift);
+    const vy=dy_du / Math.max(0.1, v.lateral_duration);
+    const vx=Math.max(1.5, v.interp_speed||v.speed||2.0);
+    steerAngle=Math.atan(vy/vx);
+   }
 
    if(useGL){
     // World-space unit forward (fx, fy) and right (rx, ry) with steerAngle

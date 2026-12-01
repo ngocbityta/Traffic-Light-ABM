@@ -1,8 +1,10 @@
 # Lỗi đã biết của simulator Python
 
-Cập nhật 30/11/2026, sau khi merge `main` vào `feat/uturn-model` (commit `5c4b9e2`).
-Chạy toàn bộ test (`cd python-simulation && python -m pytest -q`): 313 pass, 3 fail
-(mục 2 và 3). Mục 1 là lý do một luật đang bị tắt.
+Cập nhật 01/12/2026, sau khi merge `main` (`b262917`) vào `feat/uturn-model`.
+Chạy toàn bộ test (`cd python-simulation && python -m pytest -q`): 2 fail (mục 4).
+Mục 1 là lý do một luật đang bị tắt. Mục 2 và 3 là trạng thái trước merge này, giữ để
+tra cứu: test ở mục 2 và test `EvasionTests` ở mục 3 nay đã qua. Việc sắp làm:
+`KE_HOACH_QUAY_DAU.md` ở gốc repo.
 
 ## 1. Luật "dịch ngang gắn với quãng tiến" đang tắt
 
@@ -71,3 +73,12 @@ Chưa tìm nguyên nhân.
 | --- | --- | --- |
 | `test_uturn_20261129.py::UiScenarioTests::test_no_uturner_stands_in_the_stream` | 6 xe đứng ≥ 20 s trong nút (trước merge: 12) | 0 xe |
 | `test_logit_evade_20261116.py::EvasionTests::test_both_strategies_occur_and_shares_are_plausible` | tỉ lệ xe máy cắt đuôi 0,065 (trước merge: 0,077) | 0,08 đến 0,35 |
+
+## 4. Hai test fail sau khi merge `main` ngày 01/12/2026
+
+| Test | Kết quả | Test đòi |
+| --- | --- | --- |
+| `test_uturn_20261129.py::UiScenarioTests::test_no_uturner_stands_in_the_stream` | một xe quay đầu chắn dòng 26,4 s. Trước merge: dưới 5 s, nhưng 13 xe đứng ≥ 20 s trong nút | chắn dòng < 5 s, 0 xe đứng ≥ 20 s |
+| `test_uturn_20261129.py::SimulatorTests::test_uturners_filter_and_are_evaded` | 0 lần lách, 0 lần né. Trước merge: 0 lần lách, 3 lần né | cả hai > 0 |
+
+Chưa tìm nguyên nhân. `main` không có hai test này.

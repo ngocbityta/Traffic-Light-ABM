@@ -243,10 +243,12 @@ class VehicleBehaviorTestSuite:
 
         # SIG-01: Fixed time cycle schedule
         sim = LeVanLuongSimulator(flow_per_approach=0)
+        lvl_ticks = int(round((sim.green_lvl - 4.0) / DT))
+        hdt_ticks = int(round((sim.green_hdt - 4.0) / DT))
         self.assert_test(
             "Signal", "SIG-01-FixedTimeInitial",
-            sim.phase == "LVL" and sim.step(230)["phase"] == "LVL",
-            "Pha LVL xanh 230 tick (46 s)"
+            sim.phase == "LVL" and sim.step(lvl_ticks)["phase"] == "LVL",
+            f"Pha LVL xanh {lvl_ticks} tick ({sim.green_lvl - 4.0:g} s)"
         )
         self.assert_test(
             "Signal", "SIG-01-FixedTimeYellow1",
@@ -256,8 +258,8 @@ class VehicleBehaviorTestSuite:
         )
         self.assert_test(
             "Signal", "SIG-01-FixedTimeHDT",
-            sim.step(1)["phase"] == "HDT" and sim.step(179)["phase"] == "HDT",
-            "Pha HDT xanh 180 tick (36 s)"
+            sim.step(1)["phase"] == "HDT" and sim.step(hdt_ticks - 1)["phase"] == "HDT",
+            f"Pha HDT xanh {hdt_ticks} tick ({sim.green_hdt - 4.0:g} s)"
         )
         self.assert_test(
             "Signal", "SIG-01-FixedTimeYellow2",
@@ -291,7 +293,9 @@ class VehicleBehaviorTestSuite:
         )
 
         # SIG-03: Red light stopping compliance
-        sim = LeVanLuongSimulator(flow_per_approach=3000, seed=77)
+        # The 50/40 plan these tick counts were written for (30/11/2026).
+        sim = LeVanLuongSimulator(flow_per_approach=3000, seed=77,
+                                  green_lvl=50.0, green_hdt=40.0)
         for _ in range(240):  # LVL green, SE & NW are RED
             sim.step()
         se_nw_breaches = [
@@ -305,7 +309,8 @@ class VehicleBehaviorTestSuite:
         )
 
         # SIG-04: Green light releases queue
-        sim = LeVanLuongSimulator(flow_per_approach=3000, seed=77)
+        sim = LeVanLuongSimulator(flow_per_approach=3000, seed=77,
+                                  green_lvl=50.0, green_hdt=40.0)
         sim.step(250)  # SE/NW queued up during red
         queue_before = sum(v.speed * 3.6 < 1.0 and v.arm in ("SE", "NW") for v in sim.vehicles)
         sim.step(70)   # opposing green releases the stop line

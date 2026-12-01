@@ -60,8 +60,10 @@ except ImportError:
 
 
 if __package__:
+    from .four_wheel_gap import GapSeeking
     from ._native import ROOT
 else:
+    from four_wheel_gap import GapSeeking
     ROOT = Path(__file__).resolve().parent
 ARMS = ("NE", "SE", "SW", "NW")
 DT = 0.2
@@ -100,6 +102,53 @@ TOKEN_STALL_COOLDOWN = 1.0
 # accepts the minimum physical gap (forced/courtesy merge, cf. SUMO
 # lcAssertive/impatience). Behavioural assumption, not calibrated.
 MERGE_PATIENCE = 8.0
+# Fixed signal plan (s of green per phase, yellow carved from its end; 90 s
+# cycle, no all-red). LVL serves NE/SW (Le Van Luong), HDT serves NW/SE
+# (Hoang Dao Thuy). The HDT approaches are narrower (11-12 sublanes, 8-9
+# sublane connectors) and discharge fewer vehicles per green second: with
+# the old 50/40 plan at 3,000 veh/h per approach the NW and SE queues kept
+# growing while NE and SW cleared (30/11/2026, splits 50/40 to 40/50, see
+# reports/fixed_split_20261130; then 45/45). 01/12/2026: 43/47. At 3,000
+# veh/h, 1.5 % heavy, seeds 1-3, 900 s, mean delay to the stop line NE / SW
+# / NW / SE 31.4 / 29.8 / 28.8 / 28.3 s (45/45: 33.7 / 29.5 / 29.2 / 30.4;
+# 44/46: 32.5 / 29.8 / 28.2 / 28.6). A 3 s all-red (FIXED_ALL_RED) halved
+# the time the first vehicles of a new green stand at the line behind
+# vehicles still clearing the junction, but is off at the user's request.
+FIXED_GREEN_LVL = 43.0
+FIXED_GREEN_HDT = 47.0
+FIXED_ALL_RED = 0.0
+
+# Quick lateral moves of motorbikes (``quick_lateral``, 29/11/2026). Below
+# MOTO_LATERAL_SPEED a motorbike's sideways move runs at
+# max(MOTO_LATERAL_FLOOR, speed / MOTO_LATERAL_SPEED) of its full rate,
+# instead of max(0.25, speed / 3 m/s) for filtering moves: a standing rider
+# shifted one sublane in 4.2 s, so queues stayed in single file for seconds
+# after a gap opened beside them. With these values one sublane takes 1.8 s
+# standing and 1.1 s from 2 m/s. Behavioural assumption, not calibrated.
+MOTO_LATERAL_SPEED = 2.0
+MOTO_LATERAL_FLOOR = 0.6
+# Heading cone of optional sideways moves (``heading_cone``, 30/11/2026).
+# A vehicle moves sideways at most ``slope`` metres per metre it rolls
+# forward: motorcycles within +-30 deg (Trinh et al. 2018), cars and trucks
+# within +-0.3 rad (a crawling car at near full lock; Kanagaraj & Treiber
+# 2018 give 0.2 rad in flowing traffic). A standing rider may still walk
+# the bike sideways at MOTO_SHUFFLE_SPEED; a standing car does not move
+# sideways. Before, a standing rider slid one sublane in 1.8 s with its
+# body straight ("moonwalk"). Mandatory corridor merges use the same cone
+# (cars a wider one, CAR_MERGE_SLOPE) since 01/12/2026.
+MOTO_HEADING_SLOPE = math.tan(math.radians(30.0))
+CAR_HEADING_SLOPE = math.tan(0.3)
+MOTO_SHUFFLE_SPEED = 0.5
+# Mandatory corridor merges of cars: up to 0.45 rad from the path heading
+# (a crawling car at full lock). Trucks and buses keep CAR_HEADING_SLOPE:
+# their rigid body yaws about the rear axle.
+CAR_MERGE_SLOPE = math.tan(0.45)
+# How far into an exit (m) the vehicles still on its connectors count as
+# followers of a lane change (``_neighbors``).
+EXIT_FOLLOWER_REACH = 25.0
+# A car standing this long early in its gap path, with more room in its own
+# band than in the target band, steers back (four_wheel_gap, 01/12/2026).
+GAP_PATH_ABORT_AFTER = 2.0
 # Gap seeking in an approach queue (``gap_seek``, 28/11/2026). A slow or
 # standing motorbike held right behind a slow leader moves one or two
 # sublanes sideways when there is clearly more free road ahead there, on red
@@ -356,7 +405,10 @@ DEFAULT_VEHICLE_PARAMS = {
 # motorbikes, the remaining 15 % split like car : (truck + bus) in the same
 # counts (22.5 % : 4.9 %) gives 2.7 %. The counts are from another junction:
 # an assumption for Le Van Luong - Hoang Dao Thuy, to be replaced by counts.
-DEFAULT_HEAVY_RATIO = 0.03
+# 01/12/2026: halved to 1.5 % (mostly buses; trucks are restricted in the
+# inner city by day), at the user's request. Saved configurations that name
+# a share keep it.
+DEFAULT_HEAVY_RATIO = 0.015
 # Share of vehicles that U-turn at the junction (29/11/2026), taken from the
 # through share. One third of the left-turn share (30/11/2026): left 0.20,
 # right 0.20, U-turn 0.067, through 0.533. No count
@@ -420,6 +472,71 @@ def road_lengths(path=ROOT / "includes" / "roads.geojson"):
         length = sum(math.dist(a[:2], b[:2]) for a, b in zip(points, points[1:]))
         roads[props["id"]] = {**props, "length": length}
     return roads
+
+
+def align_connector_starts(source):
+    """Copy of a road layout whose connectors start under their corridor.
+
+    Connectors are drawn median-aligned with the approach and the exit. On
+    an approach wider than its exit the turn corridor can then start partly
+    outside the connector: the through corridor of the NW approach (11
+    sublanes, through sublanes 2-7) maps to -1.05 ... 4.2 m on NW_SE (8
+    sublanes), so its curb sublane had no counterpart in the junction or on
+    the SE exit, and riders there crossed the junction and entered the exit
+    over its curb (01/12/2026 audit). Such a connector is skewed: its start
+    moves sideways by the overhang, tapering to nothing at the exit, so the
+    corridor's sublane paths run straight into the exit sublanes.
+    """
+    from copy import deepcopy
+    features = {f["properties"]["id"]: f for f in source["features"]}
+    out = deepcopy(source)
+    out_features = {f["properties"]["id"]: f for f in out["features"]}
+    for road_id, feature in features.items():
+        props = feature["properties"]
+        if props.get("kind") != "connector" or props.get("turn") == "right":
+            continue
+        approach = features.get(f"{props['arm']}_in")
+        if approach is None:
+            continue
+        lanes_in = int(approach["properties"]["num_lanes"])
+        lanes = int(props["num_lanes"])
+        first, last = turn_lane_bounds(lanes_in, 1, props["turn"])
+        old = GeometryRoad(approach["geometry"]["coordinates"], lanes_in)
+        new = GeometryRoad(feature["geometry"]["coordinates"], lanes)
+        origin = new.pose(0.0, (lanes - 0.5) * SUBLANE_WIDTH)
+        nx, ny = origin.ty, -origin.tx
+
+        def seam_shift(shift):
+            point = old.pose(old.length, shift)
+            offset = (point.x - origin.x) * nx + (point.y - origin.y) * ny
+            return (lanes - 0.5) * SUBLANE_WIDTH - offset
+
+        low = seam_shift(first * SUBLANE_WIDTH)
+        high = seam_shift(last * SUBLANE_WIDTH)
+        skew = 0.0
+        if low < -0.05:
+            skew = -low            # positive: the start moves to the right
+        elif high > (lanes - 1) * SUBLANE_WIDTH + 0.05:
+            skew = (lanes - 1) * SUBLANE_WIDTH - high
+        if abs(skew) < 1e-9 or high + skew > (lanes - 1) * SUBLANE_WIDTH + 0.05 \
+                or low + skew < -0.05:
+            continue
+        points = [tuple(map(float, p[:2])) for p in feature["geometry"]["coordinates"]]
+        total = new.length
+        moved = []
+        for index, point in enumerate(points):
+            tx, ty = new.vertex_tangents[index][0 if index else 1]
+            if 0 < index < len(points) - 1:
+                ax, ay = new.vertex_tangents[index][0]
+                bx, by = new.vertex_tangents[index][1]
+                tx, ty = ax + bx, ay + by
+                norm = math.hypot(tx, ty) or 1.0
+                tx, ty = tx / norm, ty / norm
+            weight = skew * (1.0 - new.cumulative[index] / total)
+            # Right normal (ty, -tx), as in ``Road.pose``.
+            moved.append([point[0] + ty * weight, point[1] - tx * weight])
+        out_features[road_id]["geometry"]["coordinates"] = moved
+    return out
 
 
 try:
@@ -518,6 +635,7 @@ class Vehicle:
     # from the median and connector offset k; -1 when not a U-turn.
     uturn_exit: int = -1
     uturn_k: int = -1
+    gap_path: object = None
 
     in_road: str = ""
     conn_road: str = ""
@@ -530,6 +648,8 @@ class Vehicle:
     def __setstate__(self, state):
         for name, value in state[1].items():
             setattr(self, name, value)
+        if "gap_path" not in state[1]:
+            self.gap_path = None
         if "dynamic_lateral" not in state[1]:
             self.dynamic_lateral = False
         if "uturn_k" not in state[1]:
@@ -598,6 +718,13 @@ class LeVanLuongSimulator:
     reactive_startup = False
     gap_seek = False
     gap_seek_moves = 0
+    quick_lateral = False
+    heading_cone = False
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        if "four_wheel_gap" not in state:
+            self.four_wheel_gap = GapSeeking()
 
     def _dynamic_lateral_target(self, vehicle, road, progress):
         """Return a collision-free partial offset in the existing turn corridor.
@@ -690,6 +817,9 @@ class LeVanLuongSimulator:
         else:
             target, progress = vehicle.out_road, s - vehicle.connector_end
         shift = vehicle.current_lateral_shift
+        if vehicle.gap_path is not None and target == vehicle.gap_path.road:
+            return vehicle.gap_path.pose(self._geometry_roads[target], s,
+                vehicle.length/2 - vehicle.front_overhang if vehicle.wheelbase > 0 else 0.0)
         if road == target:
             return self._geometry_roads[target].pose(progress, shift)
         order = (vehicle.in_road, vehicle.conn_road, vehicle.out_road)
@@ -864,8 +994,36 @@ class LeVanLuongSimulator:
             progress = (vehicle.position if road == vehicle.in_road else
                         vehicle.position - vehicle.approach_end if road == vehicle.conn_road
                         else vehicle.position - vehicle.connector_end)
-        pose = self._geometry_roads[road].pose(progress, vehicle.current_lateral_shift)
+        pose = (vehicle.gap_path.pose(self._geometry_roads[road], vehicle.position)
+                if vehicle.gap_path is not None and road == vehicle.gap_path.road else
+                self._geometry_roads[road].pose(progress, vehicle.current_lateral_shift))
         return [body_polygon(pose, length=vehicle.length, width=width)]
+
+    def _body_entry(self, vehicle, memo):
+        """``_body_polygons(vehicle)`` and its bounding box, memoised.
+
+        Within a tick the body guards evaluate every body again and again
+        while only a few of them move. A car or motorbike body is a function
+        of its road, position, sideways offset and gap path, so the entry is
+        reused (the same list object) while those are unchanged. Two-axle
+        bodies are always evaluated afresh (their axle cache). The result is
+        the same as without the memo, bit for bit.
+        """
+        if vehicle.wheelbase > 0.0:
+            polys = self._body_polygons(vehicle)
+        else:
+            road = self._road_state(vehicle)[0]
+            key = (road, vehicle.position, vehicle.current_lateral_shift, vehicle.gap_path)
+            hit = memo.get(vehicle.creation_id)
+            if hit is not None and hit[0] == key:
+                return hit[1], hit[2]
+            polys = self._body_polygons(vehicle)
+        xs = [p[0] for poly in polys for p in poly]
+        ys = [p[1] for poly in polys for p in poly]
+        box = (min(xs), min(ys), max(xs), max(ys))
+        if vehicle.wheelbase <= 0.0:
+            memo[vehicle.creation_id] = (key, polys, box)
+        return polys, box
 
     def _update_body_sweep(self):
         """Sideways reach of a rigid two-axle body beyond its path band.
@@ -878,8 +1036,23 @@ class LeVanLuongSimulator:
         keep clear of the whole swept body. Cars and motorbikes keep the
         model's original band.
         """
+        memo = getattr(self, "_sweep_memo", None)
+        if memo is None:
+            memo = self._sweep_memo = {}
+        live = set()
         for vehicle in self.vehicles:
             if vehicle.wheelbase <= 0.0:
+                continue
+            # The reach is a function of the body's state alone (road,
+            # position, sideways offset, gap path and committed rear axle):
+            # a standing truck or bus keeps it tick after tick.
+            key = (self._road_state(vehicle)[0], vehicle.position,
+                   vehicle.current_lateral_shift, vehicle.gap_path,
+                   vehicle.rear_axle, vehicle.front_axle_s)
+            live.add(vehicle.creation_id)
+            hit = memo.get(vehicle.creation_id)
+            if hit is not None and hit[0] == key:
+                vehicle.body_sweep = hit[1]
                 continue
             # Everywhere: a lane change yaws the body as well (the front axle
             # moves sideways first, the rear axle follows).
@@ -902,6 +1075,9 @@ class LeVanLuongSimulator:
                 side = abs((ax - path.x) * path.ty - (ay - path.y) * path.tx)
                 reach = max(reach, side)
             vehicle.body_sweep = min(2.5, reach + 0.1) if reach > 0.05 else 0.0
+            memo[vehicle.creation_id] = (key, vehicle.body_sweep)
+        for vid in [vid for vid in memo if vid not in live]:
+            del memo[vid]
 
     def _path_min_radius(self, road, shift, window=8):
         """Tightest radius (m) of a path, measured over ``window`` x 0.5 m."""
@@ -1089,6 +1265,17 @@ class LeVanLuongSimulator:
                 connectors.setdefault((road["arm"], road["turn"]), road)
         return connectors
 
+    def _exit_feeders(self, exit_road):
+        """Connectors that end on ``exit_road``."""
+        feeders = self.__dict__.setdefault("_exit_feeder_cache", {})
+        found = feeders.get(exit_road)
+        if found is None:
+            arm = exit_road[:-len("_out")]
+            found = feeders[exit_road] = tuple(
+                road_id for road_id, road in self.roads.items()
+                if road.get("kind") == "connector" and road.get("to_arm") == arm)
+        return found
+
     def _right_target(self, arm):
         return self._connectors_by_turn[arm, "right"]["to_arm"]
 
@@ -1121,9 +1308,23 @@ class LeVanLuongSimulator:
                 wide = self._heavy_right_lane.get(next_road)
                 return min(next_max, max(lane, wide if wide is not None else next_max))
             return min(lane, next_max)
-        # Align all maneuvers to the median edge so discrete sublane IDs match
-        # continuous lateral_shift across narrower connectors and exits.
-        return min(next_max, max(0, lane + next_max - old_max))
+        if self.mode != "safe":
+            # Align all maneuvers to the median edge so discrete sublane IDs
+            # match continuous lateral_shift across narrower connectors.
+            return min(next_max, max(0, lane + next_max - old_max))
+        # The sublane the continuous shift lands in. Same as the median
+        # alignment above wherever the roads are median-aligned; it also
+        # follows a connector whose start was skewed under its corridor
+        # (``align_connector_starts``).
+        key = (old_road, next_road, vehicle.occupied, lane)
+        cache = self.__dict__.setdefault("_mapped_lane_cache", {})
+        mapped = cache.get(key)
+        if mapped is None:
+            half = (vehicle.occupied - 1) / 2.0
+            shift = self._continuous_seam_pose(
+                old_road, next_road, (lane + half) * SUBLANE_WIDTH)[1]
+            mapped = cache[key] = int(round(shift / SUBLANE_WIDTH - half))
+        return min(next_max, max(0, mapped))
 
     CURVE_STEP = 0.5       # m of reference progress between profile samples
     CURVE_SHIFT_BIN = 0.35  # m of lateral shift per cached profile
@@ -1199,6 +1400,12 @@ class LeVanLuongSimulator:
 
     @cython.annotation_typing(True)
     def _curve_speed_cap(self, vehicle: Vehicle):
+        cap = self._base_curve_speed_cap(vehicle)
+        if vehicle.gap_path is not None and vehicle.position < vehicle.gap_path.start + vehicle.gap_path.distance:
+            cap = min(cap, vehicle.gap_path.speed)
+        return cap
+
+    def _base_curve_speed_cap(self, vehicle: Vehicle):
         """Speed the vehicle's path geometry allows here (m/s, physical)."""
         distance: cython.double
         if self.curve_lat_accel <= 0:
@@ -1225,7 +1432,11 @@ class LeVanLuongSimulator:
             seam_shift = self._continuous_seam_pose(
                 vehicle.in_road, vehicle.conn_road, key[1] * self.CURVE_SHIFT_BIN)[1]
             lanes = self.roads[vehicle.conn_road]["num_lanes"]
-            seam_shift = min(max(seam_shift, 0.0), (lanes - 1) * SUBLANE_WIDTH)
+            # Up to one sublane beyond the connector's outer lanes: through
+            # riders from the right of the NW corridor enter NW_SE at -1.05 m
+            # and took the gentler curve of sublane 0 for their entry speed
+            # (3.7-4.1 m/s^2 in the jog, 01/12/2026 audit).
+            seam_shift = min(max(seam_shift, -SUBLANE_WIDTH), lanes * SUBLANE_WIDTH)
             if vehicle.wheelbase > 0.0:
                 # It brakes for the sublane it will actually drive.
                 lane = self._mapped_lane(vehicle, vehicle.lane, vehicle.in_road, vehicle.conn_road)
@@ -1242,7 +1453,7 @@ class LeVanLuongSimulator:
 
     def __init__(self, seed=1, flow_per_approach=2400.0,
                  motorbike_ratio=.85, p_left=.2, p_right=.2,
-                 green_lvl=50.0, green_hdt=40.0, all_red=0.0,
+                 green_lvl=FIXED_GREEN_LVL, green_hdt=FIXED_GREEN_HDT, all_red=FIXED_ALL_RED,
                  roads_path=ROOT / "includes" / "roads.geojson",
                  demand_file=None, train_mode=False, mode="safe", yellow=4.0,
                  vehicle_params=None, startup_params=None,
@@ -1254,8 +1465,11 @@ class LeVanLuongSimulator:
                  countdown_lock=8.0, decision_lead=1.0, observation_zone=0.0,
                  guard_teleport=20.0, knot_after=5.0, queue_anticipation=True,
                  dynamic_filtering=True, reactive_startup=True, gap_seek=True,
-                 left_rows=True, through_rows=True, p_uturn=None,
-                 uturn_exit_q_moto=0.5, uturn_exit_q_car=0.5):
+                 left_rows=True, through_rows=True, group_claim=True,
+                 quick_lateral=True, left_keep_clear=True, through_rows_wide=True,
+                 claim_withdraw=True, gap_seek_car=True, gap_seek_heavy=False,
+                 lateral_params=None, gap_seek_junction=False, heading_cone=True,
+                 p_uturn=None, uturn_exit_q_moto=0.5, uturn_exit_q_car=0.5):
         if yellow_rule not in ("law", "logit"):
             raise ValueError("yellow_rule must be 'law' or 'logit'")
         self.yellow_rule = yellow_rule
@@ -1266,9 +1480,15 @@ class LeVanLuongSimulator:
             raise ValueError("mode must be 'safe' or 'gama_2025_6_4'")
         self.mode = mode
         for flag in (queue_anticipation, dynamic_filtering, reactive_startup,
-                     gap_seek, left_rows, through_rows):
+                     gap_seek, left_rows, through_rows, group_claim, quick_lateral,
+                     left_keep_clear, through_rows_wide, claim_withdraw,
+                     gap_seek_car, gap_seek_heavy, gap_seek_junction, heading_cone):
             if not isinstance(flag, bool):
                 raise ValueError("Driving behavior switches must be booleans")
+        # Quick lateral moves (29/11/2026, see MOTO_LATERAL_FLOOR).
+        self.quick_lateral = mode == "safe" and quick_lateral
+        # Sideways moves inside a heading cone (see MOTO_HEADING_SLOPE).
+        self.heading_cone = mode == "safe" and heading_cone
         self.queue_anticipation = mode == "safe" and queue_anticipation
         self.dynamic_filtering = mode == "safe" and dynamic_filtering
         self.reactive_startup = mode == "safe" and reactive_startup
@@ -1327,6 +1547,12 @@ class LeVanLuongSimulator:
         self.roads = road_lengths(roads_path)
         self._geometry_roads = {}
         source = json.loads(Path(roads_path).read_text(encoding="utf-8"))
+        if mode == "safe":
+            source = align_connector_starts(source)
+            for feature in source["features"]:
+                points = feature["geometry"]["coordinates"]
+                self.roads[feature["properties"]["id"]]["length"] = sum(
+                    math.dist(a[:2], b[:2]) for a, b in zip(points, points[1:]))
         for feature in source["features"]:
             props = feature["properties"]
             self._geometry_roads[props["id"]] = GeometryRoad(
@@ -1437,6 +1663,18 @@ class LeVanLuongSimulator:
                 self._negotiation.negotiator.p.left_row_width = 0
             if not through_rows:
                 self._negotiation.negotiator.p.through_rows = False
+            if not group_claim:
+                self._negotiation.negotiator.p.group_claim_window = 0.0
+            # 30/11/2026: a stopping stream keeps a crossing left group's
+            # paths clear; through riders held inside the junction spread out
+            # to the kerb; a standing left turner gives up claims it cannot
+            # use (no stand-off with the through vehicle it pinned).
+            if not left_keep_clear:
+                self._negotiation.negotiator.p.left_keep_clear = False
+            if not through_rows_wide:
+                self._negotiation.negotiator.p.through_rows_wide = False
+            if not claim_withdraw:
+                self._negotiation.negotiator.p.claim_withdraw_after = -1.0
         self.flow_per_approach = flow_per_approach
         self.motorbike_ratio = motorbike_ratio
         self.heavy_ratio = heavy_ratio
@@ -1547,6 +1785,9 @@ class LeVanLuongSimulator:
         # Gap seeking in approach queues (see GAP_SEEK_SPEED); moves started.
         self.gap_seek = mode == "safe" and gap_seek
         self.gap_seek_moves = 0
+        self.four_wheel_gap = GapSeeking(mode == "safe" and gap_seek_car,
+                                        mode == "safe" and gap_seek_heavy, lateral_params,
+                                        mode == "safe" and gap_seek_junction)
         # Trucks that gave up their corridor merge at the stop line
         # (see ``_move``); creation ids, kept while on the approach.
         self._merge_given_up = set()
@@ -1567,6 +1808,10 @@ class LeVanLuongSimulator:
         self._body_guard_timers = {}
         # Pairs found frozen against each other: checked at 0,1 mm (s left).
         self._tight_pairs = {}
+        # Body polygons memoised for the body guards of one tick (_body_entry).
+        self._body_memo = None
+        # Corner reach of two-axle bodies by body state (_update_body_sweep).
+        self._sweep_memo = {}
         self.body_guard_tight = 0
         self.masked_actions = 0
         self.train_mode = bool(train_mode)
@@ -1972,6 +2217,32 @@ class LeVanLuongSimulator:
             if option["k"] == vehicle.uturn_k:
                 return option
         return None
+    def _clear_entry_position(self, road, position, shift, length, half_width):
+        """Move an entry position back until the new body touches no body.
+
+        The placement above compares sideways bands; a body yawed or
+        swept out of its band (a two-axle body mid-merge) could still
+        reach over the entry. A body placed into another stays in contact:
+        the final guard puts the other back every tick and it never moves
+        again (seed 1, x1.3, 01/12/2026: a through truck at the SW entry,
+        the approach locked for the rest of the run).
+        """
+        geometry = self._geometry_roads[road]
+        reach = length + self._max_vehicle_length + 2.0
+        others = [other for other in self.vehicles
+                  if other.road == road and other.position - position <= reach]
+        if not others:
+            return position
+        memo = {}
+        bodies = [self._body_entry(other, memo)[0] for other in others]
+        for _ in range(80):
+            mine = body_polygon(geometry.pose(position, shift), length=length,
+                                width=2.0 * half_width)
+            if not any(polygons_overlap(mine, poly, LATERAL_CLEARANCE / 2.0)
+                       for polys in bodies for poly in polys):
+                return position
+            position -= 0.5
+        return position
 
     def _create_vehicle(self, arm, turn, kind, lane, speed_kmh, demand_row_id=-1):
         """Add a vehicle. ``kind`` is a type name ("motorbike", "car",
@@ -2027,6 +2298,9 @@ class LeVanLuongSimulator:
                 continue
             position = min(position, other.position - (length + other.length) / 2
                            - max(1.0, other.gap))
+        if self.mode == "safe":
+            position = self._clear_entry_position(
+                f"{arm}_in", position, initial_shift, length, new_half_width)
         # Vehicles arrive from upstream at speed, not from rest at the model
         # boundary. Enter at the desired speed, lowered to what the headway
         # to the vehicle ahead in the same lateral band allows (IDM steady
@@ -2187,6 +2461,35 @@ class LeVanLuongSimulator:
             return [[] for _ in range(self.roads[road]["num_lanes"])]
         index = self._road_index.setdefault(road, _RoadIndex())
         return [_Sublane(index) for _ in range(self.roads[road]["num_lanes"])]
+
+    def _sweep_bodies_ahead(self, vehicle, road, progress):
+        """Bodies ahead on ``road`` that a vehicle moving sideways overlaps.
+
+        Half-way through a sideways move the body spans two bands, and the
+        lane-map leader is the one of the target band only. Returns
+        ``(bumper gap, body)`` for every body ahead (within the road guard's
+        window) that the band from the current to the target offset
+        overlaps, as ``_resolve_road_conflicts`` measures it. Bodies alongside
+        (overlapping lengthwise) are left to the lateral checks of the move.
+        """
+        lo_shift = min(vehicle.current_lateral_shift, vehicle.target_lateral_shift)
+        hi_shift = max(vehicle.current_lateral_shift, vehicle.target_lateral_shift)
+        found = []
+        for other in self._nearby(road, progress, progress + 6.0 + self._length_slack()):
+            if other is vehicle:
+                continue
+            other_road, other_progress = self._road_state(other)
+            if other_road != road or other_progress <= progress:
+                continue
+            bumper = other_progress - progress - (vehicle.length + other.length) / 2.0
+            if bumper < 0.0:
+                continue  # alongside: the sideways move itself keeps clear
+            if max(lo_shift - other.current_lateral_shift,
+                   other.current_lateral_shift - hi_shift, 0.0) >= (
+                       vehicle.half_width + other.half_width + LATERAL_CLEARANCE):
+                continue
+            found.append((bumper, other))
+        return found
 
     def _nearby(self, road, low, high):
         """Superset of vehicles that may lie on ``road`` within [low, high]."""
@@ -2816,6 +3119,19 @@ class LeVanLuongSimulator:
                 stop_position -= 12.0 * (remaining_lanes + 1)
                 if vehicle.merge_wait >= MERGE_PATIENCE:
                     stop_position = self._release_mutual_merge(vehicle, stop_position)
+                    if ((self.quick_lateral or self.heading_cone) and
+                            vehicle.wheelbase <= 0.0 and
+                            vehicle.lane_change_progress < 1.0 and
+                            vehicle.merge_wait >= 2.0 * MERGE_PATIENCE):
+                        # A car frozen half-way through its merge, with a
+                        # body touching its rear corner in the target lane,
+                        # can neither finish the sideways move nor roll on
+                        # past its hold point: the approach locked for good
+                        # (seed 5, 2,600 veh/h, t = 150 s, 29/11/2026). It
+                        # rolls one body length on and finishes the move on
+                        # the way; the stop line still holds it.
+                        stop_position = max(stop_position, min(
+                            self._stop_position(vehicle), vehicle.position + vehicle.length))
                     if vehicle.wheelbase > 0.0:
                         # A long body steers about its rear axle: standing, a
                         # sideways step swings its rear overhang out, and a
@@ -2829,18 +3145,23 @@ class LeVanLuongSimulator:
                         # holds it until it is in its corridor.
                         stop_position = max(stop_position, min(
                             self._stop_position(vehicle), vehicle.position + vehicle.length))
-                        if (vehicle.merge_wait >= 3.0 * MERGE_PATIENCE and
-                                self._stop_position(vehicle) - vehicle.position <= 1.0):
-                            # Still not over at the stop line after this
-                            # long: it goes on from the sublanes it is in, as
-                            # a truck in a shared curb lane does. Standing
-                            # there it can neither steer (above) nor roll
-                            # (seed 42000306 x1.1 max pressure: 60 s on green,
-                            # right turners queued behind it).
-                            self._merge_given_up.add(vehicle.creation_id)
-                            self.merges_given_up += 1
-                            route_invalid = False
-                            stop_position = self._stop_position(vehicle)
+                    if ((vehicle.wheelbase > 0.0 or
+                            (self.heading_cone and vehicle.occupied > 1)) and
+                            vehicle.merge_wait >= 3.0 * MERGE_PATIENCE and
+                            self._stop_position(vehicle) - vehicle.position <= 1.0):
+                        # Still not over at the stop line after this
+                        # long: it goes on from the sublanes it is in, as
+                        # a truck in a shared curb lane does. Standing
+                        # there it can neither steer (above) nor roll
+                        # (seed 42000306 x1.1 max pressure: 60 s on green,
+                        # right turners queued behind it). Cars as well
+                        # since they steer only while rolling: one stood
+                        # half-way over at the NE line for 10 min, the
+                        # approach queue grew to 340 (01/12/2026).
+                        self._merge_given_up.add(vehicle.creation_id)
+                        self.merges_given_up += 1
+                        route_invalid = False
+                        stop_position = self._stop_position(vehicle)
             safe_committed = (committed and
                               (self.mode != "safe" or vehicle.junction_entry_token))
             entry_horizon = (max(28.0, vehicle.speed * vehicle.speed / (2.0 * max(1.0, vehicle.decel))
@@ -3014,6 +3335,23 @@ class LeVanLuongSimulator:
             acceleration = (lane_decision.acceleration if self.mode == "gama_2025_6_4"
                             else self._idm(vehicle, gap * scale,
                                            leader.speed if leader else 0.0))
+            sweep_ahead = ()
+            if (self.mode == "safe" and old_road.endswith(("_in", "_out")) and
+                    (vehicle.lane_change_progress < 1.0 or vehicle.dynamic_lateral) and
+                    self._road_index is not None):
+                # Bodies beside the target band that the sideways move still
+                # overlaps: brake for them as for the leader, to the road
+                # guard's clearance (see the clamp below).
+                sweep_ahead = self._sweep_bodies_ahead(vehicle, old_road, old_progress)
+                for bumper, other in sweep_ahead:
+                    if other is leader:
+                        continue
+                    other_clearance = max(1.0, vehicle.gap, other.gap)
+                    if other.speed >= vehicle.speed and 0.0 <= bumper < other_clearance:
+                        other_clearance = bumper
+                    acceleration = min(acceleration, self._idm(
+                        vehicle, (bumper - (other_clearance - vehicle.gap)) * scale,
+                        other.speed))
             # A motorcycle can otherwise arrive at full speed behind a moving
             # leader that is itself closing on a standing queue. Use the
             # leader's own indexed lane lookup (one additional neighbor query,
@@ -3035,9 +3373,27 @@ class LeVanLuongSimulator:
                 acceleration = min(acceleration, self._idm(
                     vehicle, max(0.0, junction_room) * scale + vehicle.gap,
                     junction_obstacle_speed))
+            # Half-way through a change of sublane, a rider whose sideways
+            # position would land outside its connector waits at the line
+            # until the change is over (standing, it can still walk the bike
+            # over): a rider merging out of the right-turn corridor, held at
+            # 29 % of its change by a body beside it, crossed the SE stop
+            # line and rode the connector and the NW exit over the curb
+            # (seed 2, x1.3, 01/12/2026). Cars and trucks steer only while
+            # rolling, so holding them could lock them at the line.
+            offband_entry = False
+            if (self.mode == "safe" and is_in_road and not committed and
+                    vehicle.occupied == 1 and vehicle.lane_change_progress < 1.0 and
+                    self._stop_position(vehicle) - vehicle.position <= entry_horizon):
+                conn_shift = self._continuous_seam_pose(
+                    vehicle.in_road, vehicle.conn_road, vehicle.current_lateral_shift)[1]
+                half_band = (vehicle.occupied - 1) / 2.0 * SUBLANE_WIDTH
+                conn_lanes = self.roads[vehicle.conn_road]["num_lanes"]
+                offband_entry = not (half_band - 0.2 <= conn_shift <=
+                                     (conn_lanes - 1) * SUBLANE_WIDTH - half_band + 0.2)
             must_hold_at_stop = (
                 self.mode == "safe" and is_in_road and not committed and
-                (route_invalid or denied_entry or not green or (
+                (route_invalid or denied_entry or not green or offband_entry or (
                     ticks_to_green_end is not None and
                     vehicle.position + max(0.0, vehicle.speed) * (DT * ticks_to_green_end) +
                     0.5 * vehicle.accel * (DT * ticks_to_green_end) ** 2 < vehicle.approach_end
@@ -3092,12 +3448,31 @@ class LeVanLuongSimulator:
             # The safety resolver is a final guard, not a way to brake by
             # moving a vehicle backwards. Preserve the required link clearance
             # during forward motion, including connector-to-exit approaches.
+            # ``firm_distance``: the part of the limit set by obstacles that are
+            # not pulling away (slower than this vehicle, standing, stop
+            # points). Behind a body that is faster, the vehicle may not move
+            # further than the limit this tick, but it only brakes as hard as
+            # it can; the gap opens on its own (see the speed update below).
+            firm_distance = distance
             if self.mode == "safe" and math.isfinite(gap):
                 room = gap + self._leader_advance(leader, old_road, moved_ids)
+                clearance = 0.0
+                if leader is not None:
+                    clearance = max(1.0, vehicle.gap, leader.gap)
+                    if leader.speed >= vehicle.speed and 0.0 <= gap < clearance:
+                        # An opening gap (the leader is not slower) is held,
+                        # not restored to the full clearance within one tick:
+                        # behind a faster rider that had just moved in 0.1 m
+                        # ahead, that stopped the follower from 9-11 m/s in
+                        # one tick (30/11/2026 audit). The road guard leaves
+                        # such a pair alone too (_resolve_road_conflicts).
+                        clearance = max(0.0, gap)
                 if leader is not None and (old_road.endswith(("_in", "_out")) or
                                            leader.road.endswith("_out")):
-                    room -= max(1.0, vehicle.gap, leader.gap)
+                    room -= clearance
                 distance = min(distance, max(0.0, room))
+                if leader is None or leader.speed < initial_speed:
+                    firm_distance = min(firm_distance, max(0.0, room))
                 if (leader is not None and leader.road == old_road and
                         old_road.endswith(("_in", "_out")) and
                         abs(vehicle.current_lateral_shift - leader.current_lateral_shift) <
@@ -3109,20 +3484,37 @@ class LeVanLuongSimulator:
                     lead_p = self._road_state(leader)[1] + self._leader_advance(
                         leader, old_road, moved_ids)
                     body_room = (lead_p - old_progress - (vehicle.length + leader.length) / 2.0
-                                 - max(1.0, vehicle.gap, leader.gap))
+                                 - clearance)
                     distance = min(distance, max(0.0, body_room))
+                    if leader.speed < initial_speed:
+                        firm_distance = min(firm_distance, max(0.0, body_room))
+            if sweep_ahead and self.mode == "safe":
+                # Half-way through a sideways move: hold the road guard's
+                # clearance to every body the move overlaps, so the guard
+                # never has to push the vehicle back (seed 2, t = 122 s: a
+                # rider 0.1 m too close to a standing rider beside its target
+                # band, 30/11/2026).
+                for bumper, other in sweep_ahead:
+                    other_clearance = max(1.0, vehicle.gap, other.gap)
+                    if other.speed >= vehicle.speed and 0.0 <= bumper < other_clearance:
+                        other_clearance = bumper  # opening gap: held
+                    sweep_room = max(0.0, bumper + self._leader_advance(
+                        other, old_road, moved_ids) - other_clearance)
+                    distance = min(distance, sweep_room)
+                    if other.speed < initial_speed:
+                        firm_distance = min(firm_distance, sweep_room)
             if junction_stop is not None:
                 # Hard guard: the front never passes the junction stop point.
                 junction_room = max(0.0, junction_stop - (vehicle.position + vehicle.length / 2.0)
                                     + junction_obstacle_speed * DT)
                 if distance > junction_room + 1e-9:
-                    distance = junction_room
+                    distance = firm_distance = junction_room
                     vehicle.speed = max(0.0, min(
                         vehicle.speed, 2.0 * junction_room * scale / DT - initial_speed))
                     self._negotiation.hard_caps += 1
             if (route_invalid and vehicle.position <= stop_position <
                     vehicle.position + distance):
-                distance = max(0.0, stop_position - vehicle.position)
+                distance = firm_distance = max(0.0, stop_position - vehicle.position)
                 vehicle.speed = 0.0
             boundary = (vehicle.approach_end if is_in_road else
                         vehicle.connector_end if old_road not in
@@ -3135,12 +3527,20 @@ class LeVanLuongSimulator:
                           vehicle.junction_entry_token or
                           vehicle.creation_id in self._junction_grants)
                          if is_in_road else True)
+            if offband_entry and can_cross:
+                to_line = max(0.0, self._stop_position(vehicle) - vehicle.position)
+                # Unless it can no longer stop comfortably before the line.
+                can_cross = vehicle.speed ** 2 > 2.0 * max(4.2, 1.4 * vehicle.decel) * to_line
             if (self.mode == "safe" and is_in_road and vehicle.maneuver == "right"
                     and vehicle.position + vehicle.length / 2 < vehicle.approach_end):
-                cannot_stop_before_line = (
-                    vehicle.junction_entry_token and vehicle.speed >= 4.0 and
-                    vehicle.speed ** 2 / (2.0 * max(1.0, vehicle.decel)) >=
-                    max(0.0, self._stop_position(vehicle) - vehicle.position))
+                to_line = max(0.0, self._stop_position(vehicle) - vehicle.position)
+                # Nor with hard braking (the negotiator's brake-through rule):
+                # a right turner at 2-4 m/s half a metre before the line was
+                # otherwise stopped on it in one tick (30/11/2026 audit).
+                cannot_stop_before_line = vehicle.junction_entry_token and (
+                    (vehicle.speed >= 4.0 and vehicle.speed ** 2 /
+                     (2.0 * max(1.0, vehicle.decel)) >= to_line) or
+                    vehicle.speed ** 2 > 2.0 * max(4.2, 1.4 * vehicle.decel) * to_line)
                 can_cross = can_cross and (
                     cannot_stop_before_line or self._destination_has_room(vehicle))
             # Hold the stop-line buffer clear before a fixed phase ends or a
@@ -3313,8 +3713,13 @@ class LeVanLuongSimulator:
                 new_road, new_entry = next_road, final_entry
             else:
                 if distance < unconstrained_distance - 1e-9:
-                    vehicle.speed = min(vehicle.speed, max(
-                        0.0, 2.0 * distance * scale / DT - initial_speed))
+                    capped = 2.0 * distance * scale / DT - initial_speed
+                    if firm_distance > distance + 1e-9:
+                        # Held back only by a body pulling away: brake at most
+                        # with the emergency deceleration (a stop from 9 m/s in
+                        # one tick behind a faster rider that cut in, 30/11).
+                        capped = max(capped, initial_speed - self.max_decel * DT)
+                    vehicle.speed = min(vehicle.speed, max(0.0, capped))
                 hold_from = vehicle.position
                 vehicle.position += max(0.0, distance)
                 if is_in_road and not can_cross and vehicle.position > stop_position:
@@ -3373,6 +3778,15 @@ class LeVanLuongSimulator:
                         entries.pop(index)
             else:
                 min_lc_speed = 1.5 if vehicle.lane_change_from < 0 else 3.0
+                floor = 0.25
+                if self.quick_lateral and vehicle.occupied == 1:
+                    min_lc_speed = min(min_lc_speed, MOTO_LATERAL_SPEED)
+                    floor = MOTO_LATERAL_FLOOR
+                elif vehicle.occupied > 1:
+                    # A car or a truck steers sideways only while it rolls:
+                    # standing, its optional lane change waits (30/11/2026).
+                    # Mandatory corridor merges below keep their rate.
+                    floor = 0.0
                 road_progress = self._road_state(vehicle)[1]
                 seam_clearing = (vehicle.lane_change_from < 0 and
                                  not new_road.endswith(("_in", "_out")) and
@@ -3382,10 +3796,11 @@ class LeVanLuongSimulator:
                     # reduced rate (>= 25 %) instead of freezing: a change
                     # frozen half-way at standstill straddles two corridors
                     # and deadlocks queues (13/11 liveness audit).
-                    rate = max(0.25, min(1.0, vehicle.speed / min_lc_speed))
-                    if (new_road == vehicle.in_road and
-                            (vehicle.merge_wait > 0.0 or
-                             vehicle.lane != self._route_target_lane(vehicle))):
+                    rate = max(floor, min(1.0, vehicle.speed / min_lc_speed))
+                    mandatory_merge = (new_road == vehicle.in_road and
+                                       (vehicle.merge_wait > 0.0 or
+                                        vehicle.lane != self._route_target_lane(vehicle)))
+                    if mandatory_merge:
                         # Mandatory corridor merges keep their full lateral rate.
                         rate = 1.0
                     u = min(1.0, vehicle.lane_change_progress +
@@ -3399,6 +3814,43 @@ class LeVanLuongSimulator:
                     bezier_u = 3.0 * u * u - 2.0 * u * u * u
                     next_shift = (vehicle.start_lateral_shift +
                         (vehicle.target_lateral_shift - vehicle.start_lateral_shift) * bezier_u)
+                    if self.heading_cone and vehicle.gap_path is None:
+                        # Sideways no faster than the heading cone allows for
+                        # the distance rolled this tick (MOTO_HEADING_SLOPE).
+                        # Mandatory corridor merges steer harder (MERGE_SLOPE)
+                        # but also only while rolling: a merging truck that
+                        # stood at the entry and slid three sublanes swung
+                        # its body 37 deg about the rear axle into the next
+                        # vehicle to enter (seed 1, x1.3, 01/12/2026). The
+                        # hold-point releases above let a merger roll on.
+                        rolled = max(0.0, vehicle.position -
+                                     starting_positions[vehicle.creation_id])
+                        if vehicle.occupied == 1:
+                            allowed = rolled * MOTO_HEADING_SLOPE + MOTO_SHUFFLE_SPEED * DT
+                        elif mandatory_merge and vehicle.wheelbase <= 0.0:
+                            allowed = rolled * CAR_MERGE_SLOPE
+                        else:
+                            allowed = rolled * CAR_HEADING_SLOPE
+                        step = next_shift - vehicle.current_lateral_shift
+                        if abs(step) > allowed + 1e-12:
+                            span = vehicle.target_lateral_shift - vehicle.start_lateral_shift
+                            next_shift = vehicle.current_lateral_shift + math.copysign(allowed, step)
+                            # Progress matching the reduced offset (the Bezier
+                            # profile is monotone in u).
+                            share = ((next_shift - vehicle.start_lateral_shift) / span
+                                     if abs(span) > 1e-12 else 1.0)
+                            share = min(1.0, max(0.0, share))
+                            lo_u, hi_u = vehicle.lane_change_progress, u
+                            for _ in range(30):
+                                mid_u = (lo_u + hi_u) / 2.0
+                                if 3.0 * mid_u * mid_u - 2.0 * mid_u * mid_u * mid_u < share:
+                                    lo_u = mid_u
+                                else:
+                                    hi_u = mid_u
+                            u = hi_u
+                    if vehicle.gap_path is not None and new_road == vehicle.gap_path.road:
+                        u = vehicle.gap_path.progress(vehicle.position)
+                        next_shift = vehicle.gap_path.shift(vehicle.position)
                     own_lo = min(vehicle.current_lateral_shift, next_shift)
                     own_hi = max(vehicle.current_lateral_shift, next_shift)
                     own_progress = road_progress
@@ -3480,6 +3932,21 @@ class LeVanLuongSimulator:
                             # rule (1.2 m) exceeds a car's jam gap (1.0 m), so
                             # a queued follower froze the change half-way.
                             needed = 0.0
+                        elif (self.quick_lateral and vehicle.occupied == 1 and
+                              other.occupied == 1 and vehicle.speed < 3.0 and
+                              other.speed < 3.0):
+                            # Two slow motorbikes pass each other sideways
+                            # at their jam gap (plus the closing term below)
+                            # inside the junction, as riders do; 1.2 m froze
+                            # most moves there half-way (29/11/2026). On the
+                            # approach and exit roads the road guard keeps
+                            # 1.0 m behind a moving body, so the move does
+                            # too unless the rider stands with the body ahead.
+                            on_road = new_road.endswith(("_in", "_out"))
+                            needed = (max(1.0, vehicle.gap, other.gap)
+                                      if on_road and not (vehicle.speed < 0.5 and
+                                                          other_progress > road_progress)
+                                      else max(vehicle.gap, other.gap))
                         if separation - closing * remaining_change >= needed:
                             continue
                         if self._moving_away(ego_cur, ego_next,
@@ -3491,6 +3958,22 @@ class LeVanLuongSimulator:
                                           self._half_width(other) + LATERAL_CLEARANCE):
                             lateral_blocked = True
                             break
+                    if lateral_blocked and vehicle.gap_path is not None:
+                        # The planned path is blocked half-way: hand the move
+                        # over to an ordinary lane change from where the body
+                        # is (it waits sideways and rolls on with the queue).
+                        # Before, the vehicle was put back and stopped every
+                        # tick while the path stayed active: a left-turning
+                        # car stood 16 m before the line for the whole green
+                        # with the left queue behind it (01/12/2026 audit,
+                        # seed 2 x0.9, NW).
+                        vehicle.gap_path = None
+                        vehicle.start_lateral_shift = vehicle.current_lateral_shift
+                        vehicle.lane_change_progress = 0.0
+                        vehicle.lateral_duration = vehicle.lane_change_duration(
+                            abs(vehicle.target_lateral_shift - vehicle.current_lateral_shift))
+                        self._axle_cache.clear()
+                        self.four_wheel_gap.reject(vehicle, "execution_blocked")
                     if not lateral_blocked:
                         if fallback and u > vehicle.lane_change_progress:
                             self.lateral_fallback_moves += 1
@@ -3513,7 +3996,7 @@ class LeVanLuongSimulator:
         self._exited_this_tick = []
         if self.mode == "safe":
             self._update_body_sweep()
-            self._resolve_road_conflicts()
+            self._resolve_road_conflicts(starting_positions)
             self._resolve_connector_overlaps(starting_positions, starting_speeds)
             self._resolve_seam_overlaps(starting_positions, starting_speeds)
             self._resolve_body_overlaps(body_start)
@@ -3697,13 +4180,15 @@ class LeVanLuongSimulator:
         the guard above already left every body clear).
         """
         restored = set()
+        memo = getattr(self, "_body_memo", None)
+        if memo is None:
+            memo = {}
+        self._body_memo = None
         while True:
             entries = []
             for v in self.vehicles:
-                polys = self._body_polygons(v)
-                xs = [p[0] for poly in polys for p in poly]
-                ys = [p[1] for poly in polys for p in poly]
-                entries.append((v, polys, min(xs), min(ys), max(xs), max(ys)))
+                polys, box = self._body_entry(v, memo)
+                entries.append((v, polys, box[0], box[1], box[2], box[3]))
             entries.sort(key=lambda e: e[2])
             hit = []
             for i, a in enumerate(entries):
@@ -3814,14 +4299,12 @@ class LeVanLuongSimulator:
                 v.current_lateral_shift = st[4] + lat * (end[1] - st[4])
 
         cell = 8.0
+        body_memo = self._body_memo = {}
         def boxes():
             out = {}
             grid = {}
             for v in self.vehicles:
-                polys = self._body_polygons(v)
-                xs = [p[0] for poly in polys for p in poly]
-                ys = [p[1] for poly in polys for p in poly]
-                box = (min(xs), min(ys), max(xs), max(ys))
+                polys, box = self._body_entry(v, body_memo)
                 out[v.creation_id] = (v, polys, box)
                 for gx in range(int(math.floor(box[0] / cell)), int(math.floor(box[2] / cell)) + 1):
                     for gy in range(int(math.floor(box[1] / cell)), int(math.floor(box[3] / cell)) + 1):
@@ -3840,13 +4323,24 @@ class LeVanLuongSimulator:
         # still keeps any contact out (``body_guard_tight``).
         tight = {k: t - DT for k, t in self._tight_pairs.items() if t - DT > 0.0}
         self._tight_pairs = tight
+        # Verdicts of pairs whose bodies (the memoised polygon lists, see
+        # ``_body_entry``) did not change since they were last compared.
+        pair_memo = {}
         def touching(entry, other):
             m = margin
+            ia, ib = entry[0].creation_id, other[0].creation_id
             if tight:
-                ia, ib = entry[0].creation_id, other[0].creation_id
                 if (ia, ib) in tight or (ib, ia) in tight:
                     m = 0.0001
-            return any(polygons_overlap(a, b, m) for a in entry[1] for b in other[1])
+            if entry[2] is None:
+                return any(polygons_overlap(a, b, m) for a in entry[1] for b in other[1])
+            key = (ia, ib, m)
+            hit = pair_memo.get(key)
+            if hit is not None and hit[0] is entry[1] and hit[1] is other[1]:
+                return hit[2]
+            result = any(polygons_overlap(a, b, m) for a in entry[1] for b in other[1])
+            pair_memo[key] = (entry[1], other[1], result)
+            return result
 
         def neighbours(vid, data, grid):
             box = data[vid][2]
@@ -3946,8 +4440,15 @@ class LeVanLuongSimulator:
             data, grid = boxes()
             pair = None
             for vid, entry in data.items():
+                box = entry[2]
                 for other in neighbours(vid, data, grid):
                     if other[0].creation_id < vid or (vid, other[0].creation_id) in stuck:
+                        continue
+                    # Bounding boxes 5 cm apart cannot touch at the 1 cm
+                    # margin: the same verdict as ``touching``, without it.
+                    ob = other[2]
+                    if (box[2] + 0.05 < ob[0] or ob[2] + 0.05 < box[0] or
+                            box[3] + 0.05 < ob[1] or ob[3] + 0.05 < box[1]):
                         continue
                     if touching(entry, other):
                         pair = (entry[0], other[0])
@@ -4411,7 +4912,7 @@ class LeVanLuongSimulator:
         return capped, False
 
     @cython.annotation_typing(True)
-    def _resolve_road_conflicts(self):
+    def _resolve_road_conflicts(self, starting_positions=None):
         """Keep vehicle bodies and their minimum clearance apart on road links.
 
         Connector links form the intersection and are intentionally excluded.
@@ -4446,7 +4947,20 @@ class LeVanLuongSimulator:
                     # it must not act on the corner reach (``body_sweep``)
                     # that only keeps traffic clear of long bodies.
                     if abs(vehicle.current_lateral_shift - ahead.current_lateral_shift) >= (
-                            vehicle.half_width + ahead.half_width + LATERAL_CLEARANCE):
+                            vehicle.half_width + ahead.half_width +
+                            (0.0 if (self.quick_lateral and vehicle.speed < 0.5 and
+                                     vehicle.lane_change_progress >= 1.0 and
+                                     ahead.lane_change_progress >= 1.0)
+                             else LATERAL_CLEARANCE)):
+                        # A standing body beside another one (no lateral
+                        # overlap, neither changing lanes) is left alone:
+                        # pushing it back for the 10 cm clearance alone
+                        # fought the body resolver tick after tick (seed 8,
+                        # 2,600 veh/h, t = 475 s). Behind a body that is
+                        # still moving sideways the clearance stays: without
+                        # it a truck stood 5 cm into the rear of a merging
+                        # car, which then could never finish its merge
+                        # (seed 5, t = 150 s, permanent).
                         continue
                     clearance = max(1.0, vehicle.gap, ahead.gap)
                     if vehicle.speed < 0.5:
@@ -4457,8 +4971,30 @@ class LeVanLuongSimulator:
                         # restore the moving clearance (also not when its
                         # leader pulls away), it simply waits for the gap.
                         clearance = 0.0
-                    allowed = min(allowed, ahead_progress -
-                                  (vehicle.length + ahead.length) / 2 - clearance)
+                    elif ahead.speed >= vehicle.speed and ahead_progress - progress >= (
+                            vehicle.length + ahead.length) / 2:
+                        # Opening gap: ``_move`` never lets the follower close
+                        # in on it; restoring the clearance by pushing the
+                        # follower back would only move it backwards. Bodies
+                        # that overlap still get the full clearance.
+                        clearance = min(clearance, ahead_progress - progress -
+                                        (vehicle.length + ahead.length) / 2)
+                    limit = ahead_progress - (vehicle.length + ahead.length) / 2 - clearance
+                    if starting_positions is not None:
+                        # The clearance is restored by taking back this
+                        # tick's move only, never by moving the vehicle
+                        # behind where it started the tick (a leader that
+                        # braked after the follower moved, 30/11/2026).
+                        # Bodies alongside each other as well: a rider that
+                        # walked its bike to 5 cm beside a car, which had
+                        # been put back from the junction after the rider's
+                        # sideways check, was thrown 2.6 m backwards
+                        # (01/12/2026 audit). Contact itself is left to the
+                        # body guards, which also take back sideways moves.
+                        start = starting_positions.get(vehicle.creation_id)
+                        if start is not None:
+                            limit = max(limit, min(progress, progress - (vehicle.position - start)))
+                    allowed = min(allowed, limit)
                     if allowed < progress:
                         vehicle.speed = min(vehicle.speed, ahead.speed)
                 if allowed < progress:
@@ -4516,6 +5052,44 @@ class LeVanLuongSimulator:
         if self.mode == "gama_2025_6_4":
             return self._choose_lane_gama(vehicle, lane_maps)
         road, progress = self._neighbor_road_state[id(vehicle)]
+        if vehicle.gap_path is not None and vehicle.lane_change_progress >= 1.0:
+            vehicle.gap_path = None
+            self.four_wheel_gap.counts[(vehicle.kind, "completed")] += 1
+        elif (vehicle.gap_path is not None and vehicle.speed < 0.1 and
+                vehicle.lane_change_from >= 0 and road == vehicle.in_road and
+                vehicle.time_since_lane_change >= GAP_PATH_ABORT_AFTER):
+            # A car standing early in its gap path (the body still mostly in
+            # its own band) because a body now holds the target band: when
+            # its own band offers more room, it steers back there. Its lateral
+            # move only progresses as it rolls, and it stood behind the target
+            # band's body for good (01/12/2026 audit).
+            origin_lane = vehicle.lane_change_from
+            origin = (origin_lane + (vehicle.occupied - 1) / 2.0) * SUBLANE_WIDTH
+            target = vehicle.target_lateral_shift
+            cur = vehicle.current_lateral_shift
+            if abs(cur - origin) < abs(cur - target):
+                target_gap = self._neighbors(vehicle, vehicle.lane, lane_maps)[1]
+                origin_gap = self._neighbors(vehicle, origin_lane, lane_maps)[1]
+                if origin_gap > target_gap + 1.0:
+                    entry = (progress, vehicle.creation_id, vehicle)
+                    for sub in self._footprint(vehicle):
+                        entries = lane_maps[road][sub]
+                        index = bisect.bisect_left(entries, entry)
+                        if index < len(entries) and entries[index] == entry:
+                            entries.pop(index)
+                    vehicle.lane, vehicle.lane_change_from = origin_lane, vehicle.lane
+                    for sub in self._footprint(vehicle):
+                        bisect.insort(lane_maps[road][sub], entry)
+                    vehicle.gap_path = None
+                    vehicle.start_lateral_shift = cur
+                    vehicle.target_lateral_shift = origin
+                    vehicle.lane_change_progress = 0.0
+                    vehicle.lateral_duration = vehicle.lane_change_duration(abs(origin - cur))
+                    vehicle.time_since_lane_change = 0.0
+                    self._axle_cache.clear()
+                    self.four_wheel_gap.counts[(vehicle.kind, "aborted")] += 1
+        four_profile = (self.four_wheel_gap.profiles[vehicle.kind]
+                        if self.four_wheel_gap.enabled.get(vehicle.kind, False) else None)
         # A moving through rider may occupy a safe partial lateral offset inside
         # its existing legal corridor. It never changes lane ownership here.
         if (self.dynamic_filtering and vehicle.kind == "motorbike" and
@@ -4575,6 +5149,16 @@ class LeVanLuongSimulator:
         # on red or on green. On green the move must end well before the
         # line, where the junction negotiation takes over its band.
         seek = False
+        four_seek = False
+        if (four_profile is not None and not mandatory and road == vehicle.in_road
+                and vehicle.speed <= four_profile.speed and not vehicle.junction_entry_token
+                and vehicle.time_since_lane_change >= four_profile.cooldown
+                and 2.0 < stop_gap <= four_profile.reach):
+            old_result = self._neighbors(vehicle, vehicle.lane, lane_maps)
+            if old_result[0] is not None and old_result[0].speed < 2.0 and old_result[1] <= four_profile.leader_gap:
+                queue_filter = seek = four_seek = True
+                self.four_wheel_gap.counts[(vehicle.kind, "opportunities")] += 1
+        best_path = None
         if (self.gap_seek and self.mode == "safe" and not queue_filter and
                 not mandatory and road == vehicle.in_road and
                 vehicle.occupied == 1 and vehicle.maneuver != "right" and
@@ -4675,6 +5259,8 @@ class LeVanLuongSimulator:
                 route_valid = self._route_target_lane(vehicle) == lane
                 vehicle.lane = old_lane
                 if not route_valid and not mandatory:
+                    if four_seek:
+                        self.four_wheel_gap.reject(vehicle, "route")
                     continue
             if mandatory and abs(lane - turn_target) >= abs(vehicle.lane - turn_target):
                 continue
@@ -4703,7 +5289,7 @@ class LeVanLuongSimulator:
                         back_floor = 0.0
                     back_required = ((1.0 - urgency) * back_required +
                                      urgency * back_floor)
-            if seek and follower is not None and follower.speed < 1.0:
+            if seek and not four_seek and follower is not None and follower.speed < 1.0:
                 # A rider slipping into a hole of a slow queue needs only the
                 # jam gap of a (nearly) standing follower, as riders do.
                 back_required = follower.gap + follower.speed * follower.headway
@@ -4715,9 +5301,14 @@ class LeVanLuongSimulator:
                 # move for the whole red (seed 42000401 x1.3).
                 back_required = 0.0
             if front_gap < front_required or back_gap < back_required:
+                if four_seek:
+                    self.four_wheel_gap.reject(
+                        vehicle, "front_gap" if front_gap < front_required else "back_gap")
                 continue
             if (queue_filter or corridor_pass) and (
                     min(front_gap, stop_gap) - min(old_gap, stop_gap) <= 1.5):
+                if four_seek:
+                    self.four_wheel_gap.reject(vehicle, "no_gain")
                 continue
             cand_shift = (lane + (vehicle.occupied - 1) / 2.0) * SUBLANE_WIDTH
             if not mandatory and LATERAL_FORWARD_TIE:
@@ -4768,7 +5359,7 @@ class LeVanLuongSimulator:
                 # stand), but keeps the normal margin to cars and long
                 # bodies: sliding slowly past a truck's rear corner it
                 # touched it (seed 2, 2,400 veh/h, tick 1,406).
-                pair_urgency = 1.0 if seek and other.occupied == 1 else urgency
+                pair_urgency = 1.0 if seek and not four_seek and other.occupied == 1 else urgency
                 if long_sep >= ((1.0 - pair_urgency) * max(1.5, vehicle.gap, other.gap) +
                                 pair_urgency * jam):
                     continue
@@ -4782,6 +5373,8 @@ class LeVanLuongSimulator:
                     sweep_conflict = True
                     break
             if sweep_conflict:
+                if four_seek:
+                    self.four_wheel_gap.reject(vehicle, "sweep_conflict")
                 continue
             leader_speed = leader.speed if leader else 0.0
             target_acc = self._idm(vehicle, front_gap, leader_speed)
@@ -4800,6 +5393,8 @@ class LeVanLuongSimulator:
                     # inside its jam distance, which vetoed every merge in
                     # front of a queue.
                     if after <= -2.5 and follower.speed >= 0.5:
+                        if four_seek:
+                            self.four_wheel_gap.reject(vehicle, "follower_braking")
                         continue
                     before = self._idm(follower, prior_gap, leader_speed)
                     follower_delta = after - before
@@ -4814,7 +5409,16 @@ class LeVanLuongSimulator:
                 if vehicle.merge_wait > 0.0:
                     # A waiting merger takes any safe gap closer to its corridor.
                     gain = max(gain, min_gain + 1e-3)
+            candidate_path = None
+            if four_seek:
+                if gain <= max(four_profile.gain, best_gain):
+                    self.four_wheel_gap.reject(vehicle, "no_gain")
+                    continue
+                candidate_path = self.four_wheel_gap.candidate(self, vehicle, lane, lane_maps, stop_gap)
+                if candidate_path is None:
+                    continue
             if gain > max(min_gain, best_gain):
+                best_path = candidate_path
                 best_lane, best_gain = lane, gain
                 best_leader, best_front_gap = leader, front_gap
         if best_lane != vehicle.lane:
@@ -4841,7 +5445,20 @@ class LeVanLuongSimulator:
             vehicle.lane_change_progress = 0.0
             lateral_dist = abs(vehicle.target_lateral_shift - vehicle.start_lateral_shift)
             vehicle.lateral_duration = vehicle.lane_change_duration(lateral_dist)
+            vehicle.gap_path = best_path
+            if best_path is not None:
+                vehicle.lateral_duration = best_path.distance / max(0.5, vehicle.speed)
+                self.four_wheel_gap.counts[(vehicle.kind, "started")] += 1
         else:
+            if four_seek:
+                # A rejected optional manoeuvre must not suppress an existing
+                # MOBIL/queue decision. Re-evaluate once with this add-on off;
+                # no lane map or vehicle motion was committed above.
+                self.four_wheel_gap.enabled[vehicle.kind] = False
+                try:
+                    return self._choose_lane(vehicle, lane_maps)
+                finally:
+                    self.four_wheel_gap.enabled[vehicle.kind] = True
             self._neighbors_reuse = reuse
             vehicle.time_since_lane_change += DT
 
@@ -5048,6 +5665,12 @@ class LeVanLuongSimulator:
             if (other_position is not None and other_position - position <
                     (vehicle.length + other.length) / 2):
                 return False
+            # Nor when it can no longer yield with ordinary braking: a car
+            # whose claim moved into the next sublane as it finished a change
+            # stopped a rider at 7.7 m/s 1 m behind in one tick (01/12/2026).
+            if (other_position is not None and vehicle.speed * vehicle.speed > 2.0 * vehicle.decel *
+                    (other_position - position - (vehicle.length + other.length) / 2)):
+                return False
             return abs(candidate_shift - other.merge_claim_shift) < reach
         leader = follower = None
         front = back = math.inf
@@ -5098,7 +5721,9 @@ class LeVanLuongSimulator:
                     # Only when the merger is fully ahead; a vehicle already
                     # alongside keeps going so the merger can slot in behind.
                     if not (other_position - position >= (vehicle.length + other.length) / 2
-                            and abs(candidate_shift - other.merge_claim_shift) < reach):
+                            and abs(candidate_shift - other.merge_claim_shift) < reach
+                            and vehicle.speed * vehicle.speed <= 2.0 * vehicle.decel *
+                            (other_position - position - (vehicle.length + other.length) / 2)):
                         return None
                 return other_position - position
 
@@ -5146,7 +5771,9 @@ class LeVanLuongSimulator:
                             reach += v_sweep + other.body_sweep
                     if abs(candidate_shift - other.current_lateral_shift) >= reach:
                         if not (other_position - position >= pair_length
-                                and abs(candidate_shift - other.merge_claim_shift) < reach):
+                                and abs(candidate_shift - other.merge_claim_shift) < reach
+                                and vehicle.speed * vehicle.speed <= 2.0 * vehicle.decel *
+                                (other_position - position - pair_length)):
                             continue
                     delta = other_position - position
                     if delta >= 0:
@@ -5173,7 +5800,9 @@ class LeVanLuongSimulator:
                             reach += v_sweep + other.body_sweep
                     if abs(candidate_shift - other.current_lateral_shift) >= reach:
                         if not (other_position - position >= pair_length
-                                and abs(candidate_shift - other.merge_claim_shift) < reach):
+                                and abs(candidate_shift - other.merge_claim_shift) < reach
+                                and vehicle.speed * vehicle.speed <= 2.0 * vehicle.decel *
+                                (other_position - position - pair_length)):
                             continue
                     delta = other_position - position
                     if delta >= 0:
@@ -5212,6 +5841,35 @@ class LeVanLuongSimulator:
                 other_position, _, other = ordered[index - 1]
                 distance = source["length"] - other_position + position
                 if distance < back_distance:
+                    back_distance = distance
+                    follower = other
+                    back = distance - (vehicle.length + other.length) / 2
+        if (self.mode == "safe" and road == vehicle.out_road and
+                position < EXIT_FOLLOWER_REACH):
+            # Just past the exit seam the vehicles still on the connectors
+            # into this exit follow it too: a rider that changed sublane
+            # 0.2 m into the exit, 8 m ahead of a truck at 9.4 m/s still on
+            # its connector, stopped the truck in one tick (01/12/2026).
+            for conn in self._exit_feeders(road):
+                conn_length = self.roads[conn]["length"]
+                pool = (self._nearby(conn, conn_length - EXIT_FOLLOWER_REACH,
+                                     conn_length + INDEX_MARGIN)
+                        if getattr(self, "_road_index", None) is not None
+                        else self.vehicles)
+                for other in pool:
+                    if other is vehicle:
+                        continue
+                    other_road, other_progress = self._road_state(other)
+                    if other_road != conn or other_progress < conn_length - EXIT_FOLLOWER_REACH:
+                        continue
+                    seam_progress, other_shift = self._continuous_seam_pose(
+                        conn, road, other.current_lateral_shift)
+                    distance = position - (other_progress - conn_length + seam_progress)
+                    if distance <= 0.0 or distance >= back_distance:
+                        continue
+                    reach = vehicle.half_width + other.half_width + LATERAL_CLEARANCE
+                    if abs(candidate_shift - other_shift) >= reach:
+                        continue
                     back_distance = distance
                     follower = other
                     back = distance - (vehicle.length + other.length) / 2
@@ -5405,9 +6063,9 @@ def main():
                         help="ratio q of the U-turn exit lane law for motorbikes (0: nearest exit)")
     parser.add_argument("--uturn-exit-q-car", type=float, default=0.5,
                         help="ratio q of the U-turn exit lane law for cars (0: nearest exit)")
-    parser.add_argument("--green-lvl", type=float, default=50)
-    parser.add_argument("--green-hdt", type=float, default=40)
-    parser.add_argument("--all-red", type=float, default=0)
+    parser.add_argument("--green-lvl", type=float, default=FIXED_GREEN_LVL)
+    parser.add_argument("--green-hdt", type=float, default=FIXED_GREEN_HDT)
+    parser.add_argument("--all-red", type=float, default=FIXED_ALL_RED)
     parser.add_argument("--yellow", type=float, default=4.0,
                         help="yellow interval carved from the end of each green")
     parser.add_argument("--demand-file", type=Path, default=None,
