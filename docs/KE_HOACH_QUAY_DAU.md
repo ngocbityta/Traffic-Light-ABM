@@ -10,7 +10,7 @@ Ký hiệu: `SIM` = `python-simulation/simulation/python_simulation/python_sim.p
 
 | # | Việc | Độ khó |
 | --- | --- | --- |
-| 1 | Xe quay đầu chắn dòng 26,4 s (phát sinh sau merge) | chưa rõ |
+| 1 | Ô tô quay đầu ở SE chắn xe rẽ trái cùng nhánh 26,4 s | vừa |
 | 2 | Bám xe giữa hai connector khác nhau | vừa |
 | 3 | Dàn hàng ở vạch dừng (xe máy) | dễ |
 | 4 | Đi theo nhóm theo nhánh | vừa |
@@ -20,12 +20,24 @@ Ký hiệu: `SIM` = `python-simulation/simulation/python_simulation/python_sim.p
 Bám xe trên cùng connector đã tốt (phanh tối đa 2,7 m/s² với xe máy), không cần làm.
 Ô tô không dàn hàng và không lách khi quay đầu: bán kính quay phải ≥ 6,4 m.
 
-### 1. Xe quay đầu chắn dòng
+### 1. Ô tô quay đầu chắn xe rẽ trái cùng nhánh
 
 - `test_uturn_20261129.py::UiScenarioTests::test_no_uturner_stands_in_the_stream`.
-- Trước merge: mốc "chắn dòng < 5 s" qua, test chỉ rớt vì 13 xe đứng ≥ 20 s trong nút.
-- Sau merge: có xe quay đầu chắn dòng 26,4 s. Chưa biết xe nào, vì sao.
-- Xong khi: chắn dòng < 5 s.
+- Ô tô 565, `SE_SE_k4` (`j = 2`), đứng từ giây 238, đầu xe ở 6,5 m trên 13,5 m, đèn xanh suốt. Nó chờ dòng đi thẳng
+  từ NW chạy kín (`minor_wait`), và thân nó chắn xe rẽ trái SE.
+- Đây là giới hạn đã ghi ở `MO_HINH_QUAY_DAU.md`, Phụ lục B (chỗ chờ của ô tô ở SE, NW). Việc 2 đến 6 không sửa được:
+  chúng chỉ đổi xe máy hoặc bám xe.
+- Không phải do merge làm hỏng code. Cùng kịch bản, seed 1:
+
+| | Chắn lâu nhất | Số xe đứng ≥ 20 s |
+| --- | --- | --- |
+| Trước merge, 3 % xe nặng | 1,6 s | 13 |
+| Sau merge, 3 % xe nặng | 1,6 s | 1 |
+| Sau merge, 1,5 % xe nặng (mặc định) | 26,4 s | 8 (7 rẽ trái NW, 1 quay đầu SE) |
+
+- Hướng sửa, chưa thử: ô tô quay đầu chờ **trước** vùng cắt rẽ trái cùng nhánh đầu tiên, kể cả khi vùng đang trống, trừ
+  khi đi được hết đường. Rủi ro: giảm số ô tô quay đầu qua được mỗi pha.
+- Xong khi: chắn dòng < 5 s ở nhiều seed. Mốc 0 xe đứng ≥ 20 s còn vướng xe rẽ trái NW, phải xét riêng.
 
 ### 2. Bám xe giữa hai connector khác nhau
 
@@ -74,10 +86,20 @@ Xong khi: cột 3 xe máy ở đèn đỏ chiếm 2 sublane ở cả 4 nhánh, b
 
 ### 6. Lách trong nút
 
-`_filter` trong `JN` đã nhận xe máy quay đầu, nhưng seed 3, `p_uturn=0.3`, 1.500 tick cho 0 lần lách
-(trước và sau merge). Điều kiện chặn: phải đang chạy ≥ `filter_min_speed`, và đang bị xe cắt giữ trong 6 m.
-Số lần xe đi thẳng né xe quay đầu ở cùng lần chạy giảm từ 3 xuống 0 sau merge; cần xem lại.
-Xong khi: `test_uturners_filter_and_are_evaded` qua.
+`_filter` trong `JN` đã nhận xe máy quay đầu. `filter_min_speed` lúc chạy là 0, nên tốc độ **không** phải thứ chặn.
+`p_uturn=0.3`, 1.500 tick:
+
+| | Xe quay đầu trên connector | Bị xung đột giữ | Qua hết điều kiện đầu | Lần lách | Lần né |
+| --- | --- | --- | --- | --- | --- |
+| Seed 3, trước merge | 169 xe | 6 xe | 93 tick | 0 | 3 |
+| Seed 3, sau merge | 178 xe | 9 xe | 121 tick | 0 | 0 |
+| Seed 1, trước merge | 163 xe | 16 xe | 157 tick | 1 | 6 |
+| Seed 1, sau merge | 171 xe | 8 xe | 129 tick | 3 | 14 |
+
+- Ít xe bị giữ, và gần như mọi sublane ứng viên bị loại ở bước cuối (chỗ trống, hoặc dải mới vẫn cắt xe đang giữ).
+  Giả thuyết: dịch ra ngoài trên cùng connector vẫn phải cắt cùng dòng xe đó. Chưa đo bước nào loại.
+- Nới điều kiện tốc độ sẽ không có tác dụng. Lách nhiều hơn phải đến từ việc 5 (dàn hàng).
+- `test_uturners_filter_and_are_evaded` chỉ thử seed 3 với sự kiện hiếm. Nên thử nhiều seed và tính tổng.
 
 ## Cần chốt trước khi làm việc 3
 

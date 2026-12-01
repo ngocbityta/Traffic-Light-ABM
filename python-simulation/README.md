@@ -320,7 +320,7 @@ Kiểm thử: `tests/test_heavy_vehicles_20261116.py`.
 
 Hướng đi thứ tư: quay đầu trong nút. Mã hướng trong file demand (cột thứ năm):
 0 trái, 1 phải, 2 thẳng, 3 quay đầu. Công thức, nguồn và giả định xem
-`MO_HINH_QUAY_DAU.md` ở thư mục gốc repo. Vị trí từng công thức trong code và phần
+`docs/MO_HINH_QUAY_DAU.md`. Vị trí từng công thức trong code và phần
 chưa làm ghi ở phụ lục B.
 
 - **Tỷ lệ:** `p_uturn=0.2/3` ≈ 0,067, bằng 1/3 tỷ lệ rẽ trái (`DEFAULT_UTURN_RATIO`, khóa `p_uturn` của

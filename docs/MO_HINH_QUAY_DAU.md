@@ -4,7 +4,7 @@ Tài liệu mô tả hình học, chuyển động và logic quyết định c�
 
 **Mục lục:** 0 Phạm vi · 1 Bảng ký hiệu · 2 Hình học · 3 Động học · 4 Chọn hướng và làn ra · 5 Luồng hành trình · 6 Đối thủ · 7 Thời gian và khe · 8 Dám đi · 9 Đi được · 10 Nhường các luồng khác · 11 Quyết định và cam kết · 12 Hành vi của các xe khác · 13 Ví dụ tính tay · 14 Tham số · 15 Giả định và giới hạn · Phụ lục A Công thức gộp · Phụ lục B Mô hình nằm ở đâu trong code, phần chưa làm · Tài liệu tham khảo.
 
-Ảnh trong tài liệu lấy từ `tai_lieu/hinh_quay_dau/`. Tiêu đề in trong ảnh đánh số theo bản vẽ gốc nên có thể khác số hình ở đây.
+Ảnh trong tài liệu lấy từ `docs/hinh_quay_dau/`. Tiêu đề in trong ảnh đánh số theo bản vẽ gốc nên có thể khác số hình ở đây.
 
 ---
 
@@ -244,7 +244,7 @@ Vì sao có ba mốc: $s_c$ phải sâu hơn vạch dừng (xe đã qua vạch t
 
 Ví dụ NE: $L_{vào} = 19{,}8 - 16{,}9 = 2{,}9$ m, $L_{ra} = 26{,}5 - 16{,}9 = 9{,}6$ m. Connector xe máy ($k = 0$, $r = 3{,}9$ m) dài $2{,}9 + 3{,}9\pi + 9{,}6 \approx 24{,}8$ m. Connector $k = 1$ ($r = 4{,}425$ m) dài $\approx 26{,}4$ m.
 
-![Hình 1a](tai_lieu/hinh_quay_dau/hinh01a_he_toa_do.png)
+![Hình 1a](hinh_quay_dau/hinh01a_he_toa_do.png)
 
 *Hình 1a. (a) Toàn cảnh ngã tư, xoay để nhánh NE nằm ngang, với tâm nút $O$ và hai trục $s$, $y$. (b) Nhánh NE: các mốc trên hai trục và ba đoạn của $\Gamma$.*
 
@@ -258,7 +258,7 @@ trong đó $N_s = 1$ cho xe máy ($R_{xm} = \frac{m+kW}{2} + (j + \frac12)W$), $
 
 Đường tâm không cắt dải phân cách: mọi điểm của cung có $s \le s_c < s_{nose}$; đoạn thẳng vào ở $y = y_i$, đoạn thẳng ra ở $y \le y_o$; mép trong của thân cách tâm cung $R - h > r$.
 
-![Hình 1b](tai_lieu/hinh_quay_dau/hinh01b_hinh_hoc.png)
+![Hình 1b](hinh_quay_dau/hinh01b_hinh_hoc.png)
 
 *Hình 1b. Làn ra gần nhất ở NE (dải phân cách rộng) và SE (hẹp). Đường xanh là xe máy trên connector $k = 0$, đường cam là ô tô, dải mờ là bề rộng thân. Mọi đường là cung đồng tâm.*
 
@@ -301,7 +301,7 @@ Xe máy còn bị chặn bởi $e \le n_{out} - 1$.
 | SE | 0, 1, 2, 3 | 6 (2, 4) |
 | NW | 0, 1, 2, 3 | 6 (2, 4); 7 (1, 6) |
 
-![Hình 2](tai_lieu/hinh_quay_dau/hinh02_chon_k_j.png)
+![Hình 2](hinh_quay_dau/hinh02_chon_k_j.png)
 
 *Hình 2. Bán kính tâm ô tô theo $k$, với ba vị trí xuất phát $j$. Điểm đặc là ô tô vừa connector, điểm rỗng là không vừa. Ngôi sao là cặp có $e = j + k$ nhỏ nhất trong các cặp đạt $R \ge 6{,}4$ m.*
 
@@ -309,7 +309,7 @@ Xe máy còn bị chặn bởi $e \le n_{out} - 1$.
 
 Mỗi giá trị $k$ được dùng ở mỗi nhánh là một connector tên `{nhánh}_{nhánh}_k{k}`, chung cho mọi loại xe: xe máy dùng $k = e$, ô tô dùng $k = e - j$. Tổng 23 connector: NE và SW dùng $k = 0$ đến $5$; SE dùng $k = 0$ đến $4$; NW dùng $k = 0$ đến $4$ và $6$. Mọi connector tính theo cùng công thức (1), (2).
 
-![Hình 12](tai_lieu/hinh_quay_dau/hinh12_lan_ra_ngau_nhien.png)
+![Hình 12](hinh_quay_dau/hinh12_lan_ra_ngau_nhien.png)
 
 *Hình 12. Các lựa chọn làn ra ở NE và NW với $q = 0{,}5$ (mục 4.3). $e$ là sublane ra tính từ dải phân cách, $j$ là vị trí xuất phát.*
 
@@ -325,7 +325,7 @@ $$\ell_{ra} = \ell_{conn},\qquad \ell_{vào} = \ell_{conn} + n_{in} - n_k \tag{7
 
 Ví dụ NE: ô tô ở $\ell_{conn} = 8$ thì ở $\ell_{vào} = 8 + 12 - 11 = 9$, chiếm sublane 9 và 10 của 12, cách dải phân cách $j = 1$. Tổng quát, sublane xuất phát $j$ tương ứng $\ell_{vào} = n_{in} - N_s - j$.
 
-![Hình 3](tai_lieu/hinh_quay_dau/hinh03_moi_noi.png)
+![Hình 3](hinh_quay_dau/hinh03_moi_noi.png)
 
 *Hình 3. Mối nối connector sang đường ra ở connector ô tô SE ($n_k = 4 = 8 - 4$): làn $\ell$ của connector nối thẳng sang làn $\ell$ của đường ra (mũi tên xanh). Ánh xạ căn theo dải phân cách đẩy sai sang làn $\ell + k$ (mũi tên cam đứt).*
 
@@ -344,7 +344,7 @@ Với mỗi $k$, bán kính tăng theo $j$, nên lấy $j = \min(2,\ n_k - 3)$; 
 
 Không nhánh nào đạt 11,6 m. Vì vậy xe nặng được chuyển sang **rẽ trái** (cùng hành lang và cùng pha đèn). Việc này bắt buộc về hình học chừng nào còn luật quay đầu từ làn trái. Với tỷ lệ xe nặng $p_H = 0{,}03$, tỷ lệ xe thực sự quay đầu là $p_U(1 - p_H) = 0{,}0667 \times 0{,}97 = 6{,}47$ %.
 
-![Hình 11](tai_lieu/hinh_quay_dau/hinh11_xe_nang.png)
+![Hình 11](hinh_quay_dau/hinh11_xe_nang.png)
 
 *Hình 11. Bán kính lớn nhất xe nặng đạt được khi xuất phát trong hành lang rẽ trái, xét mọi $k$. Không cột nào chạm đường 11,6 m.*
 
@@ -365,7 +365,7 @@ Cả bốn nhánh đều thoả. Hai đoạn thẳng ở hai đầu cách nhau �
 
 **Hai đường quay đầu cùng nhánh** $(j_1, e_1)$ và $(j_2, e_2)$: nếu $(j_1 - j_2)(e_1 - e_2) < 0$ thì chắc chắn cắt nhau (cùng lý do đường cong kín); nếu $e_1 = e_2$ thì nhập vào cùng một sublane ra; còn lại kiểm bằng vùng xung đột (mục 2.9). Hai đường quay đầu của hai nhánh khác nhau không có vùng chung.
 
-![Hình 10](tai_lieu/hinh_quay_dau/hinh10_cung_nhanh_SE.png)
+![Hình 10](hinh_quay_dau/hinh10_cung_nhanh_SE.png)
 
 *Hình 10. Ở SE, ô tô quay đầu (cam) xuất phát ở sublane 2 và 3 tính từ dải phân cách, nên cắt đường xe máy rẽ trái và đi thẳng ở các sublane trong cùng (dấu ×). Xe máy quay đầu (xanh ngọc) đi cung bên trong, không cắt ai cùng nhánh.*
 
@@ -454,7 +454,7 @@ $$v_m = \min\Big\{v_{mm},\ \frac{40}{3{,}6},\ \min_{x'} v_{cua}(x')\Big\} \tag{1
 
 với $x'$ chạy trên phần đường từ vị trí hiện tại tới cuối connector.
 
-![Hình 4](tai_lieu/hinh_quay_dau/hinh04_toc_do.png)
+![Hình 4](hinh_quay_dau/hinh04_toc_do.png)
 
 *Hình 4. Connector xe máy NE, $k = 0$: giới hạn tốc độ (xanh) giảm dần trước cua, nằm phẳng ở $\sqrt{3R}$ trên nửa vòng tròn, rồi tăng lại trên đoạn ra. Đường cam là tốc độ thực của một xe máy quay đầu trong mô phỏng.*
 
@@ -1240,8 +1240,8 @@ Mọi hàm ở bảng này nằm trong `python-simulation/simulation/python_simu
 
 ## Tài liệu tham khảo
 
-- Vu A. T., Shimizu T. (2010). *An analysis of the interactions between vehicle groups at intersections under mixed traffic flow conditions*. J. EASTS 8. [PDF](tai_lieu/Vu_Shimizu_2010_EASTS.pdf): logit chấp nhận khe (Bảng 1), nhóm xe, phản ứng của xe đi thẳng (Hình 6).
-- Sil G. và cs. (2018). *Merging process of U-turns at uncontrolled median openings under mixed traffic conditions*. Transport 33(2): 370 đến 379. [PDF](tai_lieu/Sil_2018_Transport_U-turn_merging.pdf): các kiểu nhập dòng khi quay đầu.
+- Vu A. T., Shimizu T. (2010). *An analysis of the interactions between vehicle groups at intersections under mixed traffic flow conditions*. J. EASTS 8. Logit chấp nhận khe (Bảng 1), nhóm xe, phản ứng của xe đi thẳng (Hình 6).
+- Sil G. và cs. (2018). *Merging process of U-turns at uncontrolled median openings under mixed traffic conditions*. Transport 33(2): 370 đến 379. Các kiểu nhập dòng khi quay đầu.
 - AASHTO (2011). *A Policy on Geometric Design of Highways and Streets (Green Book)*, Bảng 2-2b: bán kính quay tối thiểu của xe thiết kế P và SU.
 - SUMO: `NBRequest::setBlocking` (luồng quay đầu luôn là bên bị cấm); `jmTimegapMinor`; xe sót và `MSLink::blockedByFoe`.
 - Luật Trật tự, an toàn giao thông đường bộ số 36/2024/QH15, Điều 11 và Điều 15.

@@ -4,7 +4,7 @@ Cập nhật 01/12/2026, sau khi merge `main` (`b262917`) vào `feat/uturn-model
 Chạy toàn bộ test (`cd python-simulation && python -m pytest -q`): 2 fail (mục 4).
 Mục 1 là lý do một luật đang bị tắt. Mục 2 và 3 là trạng thái trước merge này, giữ để
 tra cứu: test ở mục 2 và test `EvasionTests` ở mục 3 nay đã qua. Việc sắp làm:
-`KE_HOACH_QUAY_DAU.md` ở gốc repo.
+`docs/KE_HOACH_QUAY_DAU.md`.
 
 ## 1. Luật "dịch ngang gắn với quãng tiến" đang tắt
 
@@ -78,7 +78,9 @@ Chưa tìm nguyên nhân.
 
 | Test | Kết quả | Test đòi |
 | --- | --- | --- |
-| `test_uturn_20261129.py::UiScenarioTests::test_no_uturner_stands_in_the_stream` | một xe quay đầu chắn dòng 26,4 s. Trước merge: dưới 5 s, nhưng 13 xe đứng ≥ 20 s trong nút | chắn dòng < 5 s, 0 xe đứng ≥ 20 s |
-| `test_uturn_20261129.py::SimulatorTests::test_uturners_filter_and_are_evaded` | 0 lần lách, 0 lần né. Trước merge: 0 lần lách, 3 lần né | cả hai > 0 |
+| `test_uturn_20261129.py::UiScenarioTests::test_no_uturner_stands_in_the_stream` | ô tô 565 quay đầu ở SE chắn xe rẽ trái cùng nhánh 26,4 s; 8 xe đứng ≥ 20 s. Trước merge: 1,6 s; 13 xe | chắn dòng < 5 s, 0 xe đứng ≥ 20 s |
+| `test_uturn_20261129.py::SimulatorTests::test_uturners_filter_and_are_evaded` | seed 3: 0 lần lách, 0 lần né. Trước merge: 0 và 3. Seed 1: 3 và 14 (trước merge: 1 và 6) | cả hai > 0 |
 
-Chưa tìm nguyên nhân. `main` không có hai test này.
+Test đầu: code sau merge chạy với dòng xe cũ (3 % xe nặng) chỉ chắn 1,6 s và có 1 xe đứng ≥ 20 s,
+nên 26,4 s lộ ra do dòng xe mới (1,5 %), không phải do merge làm hỏng code. Test sau dựa vào vài sự
+kiện hiếm ở một seed. `main` không có hai test này. Xem `docs/KE_HOACH_QUAY_DAU.md`, việc 1 và 6.
