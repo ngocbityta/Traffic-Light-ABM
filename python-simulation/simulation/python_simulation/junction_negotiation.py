@@ -84,6 +84,8 @@ class ZoneMap:
     ``half_width_a + half_width_b + lateral_margin``.
     """
 
+    CACHE_LIMIT = 200_000
+
     def __init__(self, sampler: Callable[[str], PathSample],
                  lateral_margin=0.2, split_gap=1.5):
         self.sampler = sampler
@@ -108,6 +110,12 @@ class ZoneMap:
             return ()
         key = (a, b) if a < b else (b, a)
         if key not in self._cache:
+            if len(self._cache) >= self.CACHE_LIMIT:
+                # Pure function of the two band ids: dropping entries only
+                # costs recomputation. Band ids are quantised, but their
+                # pairs still grew by ~60,000 per simulated 15 min.
+                self._cache.clear()
+                self._oriented.clear()
             self._cache[key] = self._compute(*key)
         zones = self._cache[key]
         zones = zones if key[0] == a else tuple(z.swapped() for z in zones)
@@ -1045,6 +1053,18 @@ class JunctionNegotiator:
                             # vehicle, which waits a moment if it must.
                             edges.append([g, c, [q.swapped() for q in seen_g], "weave"])
                             self.stats["weave"] += 1
+                            continue
+                        g_first = min(seen_g, key=lambda q: q.a_in)
+                        c_first = min(seen_g, key=lambda q: q.b_in)
+                        if (not self.can_stop(g, g_first.a_in) and
+                                self.can_stop(c, c_first.b_in)):
+                            # Already too close to stop before the zone (it
+                            # was clear when it came this far): it crosses
+                            # and the leftover, which still can, waits. The
+                            # rule above stopped a rider at 7.9 m/s 0.4 m
+                            # before the zone in one tick (01/12/2026 audit).
+                            edges.append([g, c, [q.swapped() for q in seen_g], "cannot_stop"])
+                            self.stats["cannot_stop"] += 1
                             continue
                         edges.append([c, g, seen_g, "clearing"])
                         self.clearing_holds[g.vid] = min(
@@ -2075,10 +2095,16 @@ class SimulatorAdapter:
         """
         sim = self.sim
         in_lanes = sim.roads[f"{arm}_in"]["num_lanes"]
-        shift = sim.roads[road]["num_lanes"] - in_lanes
         first, final = sim._through_corridor(in_lanes)
-        low = 0 if self.negotiator.p.through_rows_wide else max(0, first + shift)
-        return low, final + shift
+
+        def mapped(lane):
+            # Sublane of the connector the corridor sublane leads to (the
+            # continuous seam mapping, as ``_mapped_lane`` in safe mode).
+            shift = sim._continuous_seam_pose(f"{arm}_in", road, lane * 1.05)[1]
+            return int(round(shift / 1.05))
+
+        low = 0 if self.negotiator.p.through_rows_wide else max(0, mapped(first))
+        return low, mapped(final)
 
     def _spread_rows(self, road, queue, agents, by_vid, low, cars, high=None, four_only=False):
         """Riders waiting in the junction fill rows (lach dan hang).
@@ -2105,6 +2131,7 @@ class SimulatorAdapter:
             return
         # Vehicles of other movements that may still cross this connector.
         foes = [g for g in agents if g.corridor != road and (g.on_junction or not g.passive)]
+        corridor_agents = [g for g in agents if g.corridor == road]
         for ag in queue:
             v = by_vid[ag.vid]
             gap_engine = self.sim.four_wheel_gap
@@ -2178,12 +2205,16 @@ class SimulatorAdapter:
                 duration = (path.distance / max(0.5, v.speed) if path is not None
                             else v.lane_change_duration(hi - lo))
                 # The sideways path: no body of the queue alongside the rider
-                # (or closing on it) inside the swept band.
+                # (or closing on it) inside the swept band. Every vehicle of
+                # the corridor counts, also one still on the approach or of
+                # another type: a rider at 1 m/s moved over just ahead of one
+                # crossing the line at 6.8 m/s, which then stopped in one
+                # tick (01/12/2026 audit).
                 blocked = False
-                for g in queue:
+                for g in corridor_agents:
                     if g is ag:
                         continue
-                    other_lo, other_hi = g.connector_span
+                    other_lo, other_hi = g.connector_span or (g.connector_shift, g.connector_shift)
                     if (g.back < ag.front + max(0.0, ag.speed - g.speed) * duration and
                             g.front > ag.back - max(0.0, g.speed - ag.speed) * duration and
                             max(lo - other_hi, other_lo - hi) < ag.half_width + g.half_width + 0.1 and

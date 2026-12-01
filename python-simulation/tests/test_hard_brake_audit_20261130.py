@@ -92,3 +92,24 @@ def test_cut_tail_allows_easing_off_but_never_stopping():
     assert late > early
     # Rolling at evade_min_speed at the end: finite.
     assert late < 10.0 / adapter.negotiator.p.evade_min_speed + 6.0
+
+
+def test_road_guard_never_throws_a_body_alongside_backwards():
+    # 01/12/2026: a rider standing 5 cm beside a car (inside the 10 cm
+    # clearance, no contact) was moved 2.6 m back behind it.
+    sim = LeVanLuongSimulator(seed=1, flow_per_approach=0)
+    sim._create_vehicle("SW", "through", "car", 4, 30)
+    car = sim.vehicles[-1]
+    sim._create_vehicle("SW", "through", "motorbike", 3, 30)
+    bike = sim.vehicles[-1]
+    _place(car, 60.0, 4)
+    _place(bike, 59.4, 3, shift=car.current_lateral_shift - (0.85 + 0.35 + 0.05))
+    # Walking its bike over from sublane 2 (half-way through the change).
+    bike.lane_change_from = 2
+    bike.start_lateral_shift = 2 * 1.05
+    bike.target_lateral_shift = 3 * 1.05
+    bike.lane_change_progress = 0.4
+    start = {car.creation_id: car.position, bike.creation_id: bike.position}
+    sim._resolve_road_conflicts(start)
+    assert bike.position == 59.4
+    assert car.position == 60.0
