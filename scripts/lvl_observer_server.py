@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import math
 import sys
 import tempfile
 import threading
@@ -140,6 +141,7 @@ class Observer:
                         heavy_ratio=self.sim_kwargs["heavy_ratio"])
         self.seed = seed
         self.mode = mode
+        self._yaw = {}
         self.sim = LeVanLuongSimulator(seed=seed, demand_file=self._demand_path,
                                        train_mode=(mode == "train"),
                                        junction_model=self.junction_model,
@@ -158,7 +160,47 @@ class Observer:
                 vehicle.gap_path.pose(self.sim._geometry_roads[vehicle.road], vehicle.position))
         return [round(pose.x, 4), round(pose.y, 4), round(pose.tx, 6), round(pose.ty, 6)]
 
+    # Largest body yaw drawn relative to the path: motorcycles +-30 deg,
+    # cars +-0.3 rad (the simulator's heading cone, MOTO_HEADING_SLOPE).
+    YAW_LIMIT = {"motorbike": math.radians(30.0), "car": 0.3}
+
+    def _update_yaw(self):
+        """Body yaw relative to the path from the vehicle's actual motion.
+
+        The simulator places cars and motorbikes tangent to their path; the
+        observer turns the drawn body towards the direction it actually
+        moved since the last snapshot (world displacement against the path
+        tangent). A body that did not move keeps its yaw, so a vehicle
+        standing half-way through a lane change stays angled. Before, the
+        yaw came from the planned lane-change profile: a body whose sideways
+        move was held was drawn angled while it went straight on, and below
+        3 m/s a sideways move was drawn without any yaw.
+        """
+        sim = self.sim
+        previous = getattr(self, "_yaw", {})
+        current = {}
+        for v in sim.vehicles:
+            road, progress = sim._road_state(v)
+            pose = sim._geometry_roads[road].pose(progress, v.current_lateral_shift)
+            last = previous.get(v.creation_id)
+            yaw = 0.0 if last is None else last[2]
+            if last is not None:
+                dx, dy = pose.x - last[0], pose.y - last[1]
+                moved = math.hypot(dx, dy)
+                if moved > 0.02:
+                    forward = dx * pose.tx + dy * pose.ty
+                    left = dx * -pose.ty + dy * pose.tx
+                    yaw = math.atan2(left, max(forward, 0.0))
+                    limit = self.YAW_LIMIT.get(v.kind, 0.3)
+                    yaw = max(-limit, min(limit, yaw))
+                elif v.lane_change_progress >= 1.0 and not v.dynamic_lateral:
+                    yaw = 0.0
+            current[v.creation_id] = (pose.x, pose.y, yaw)
+        self._yaw = current
+        return {vid: entry[2] for vid, entry in current.items()}
+
     def state(self):
+        yaws = self._update_yaw()
         result = self.sim.snapshot()
         result["mode"] = self.mode
         result["junction_model"] = self.junction_model
@@ -209,6 +251,7 @@ class Observer:
                 "lane_change_progress": round(getattr(vehicle, "lane_change_progress", 1.0), 4),
                 "lateral_duration": round(getattr(vehicle, "lateral_duration", 0.8), 4),
                 "is_changing_lane": is_changing,
+                "yaw": round(yaws.get(vehicle.creation_id, 0.0), 4),
                 "turn_signal": turn_signal,
             })
         result["vehicles"] = vehicles

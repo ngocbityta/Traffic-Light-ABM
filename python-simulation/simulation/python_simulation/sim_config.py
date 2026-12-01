@@ -23,10 +23,12 @@ DEFAULT_CONFIG = {"junction_model": "negotiation", "yellow": 4.0,
                   # use (30/11/2026).
                   "left_keep_clear": True, "through_rows_wide": True,
                   "claim_withdraw": True,
-                  # Opt-in gap seeking of cars and rigid heavy vehicles
+                  # Gap seeking of cars (on) and rigid heavy vehicles (opt-in)
                   # (30/11/2026), see four_wheel_gap.py.
-                  "gap_seek_car": False, "gap_seek_heavy": False,
-                  "gap_seek_junction": False, "lateral_params": {}}
+                  "gap_seek_car": True, "gap_seek_heavy": False,
+                  "gap_seek_junction": False, "lateral_params": {},
+                  # Sideways moves inside a heading cone (30/11/2026).
+                  "heading_cone": True}
 # Signal control and observation zone (27/11/2026). Not in DEFAULT_CONFIG,
 # so configurations saved before keep their exact meaning; the simulator
 # defaults apply (legacy phase choice every 10 s, no zone counters).
@@ -50,7 +52,7 @@ def saved_driving_behavior(config):
                  "gap_seek", "left_rows", "through_rows", "group_claim",
                  "quick_lateral", "left_keep_clear", "through_rows_wide",
                  "claim_withdraw", "gap_seek_car", "gap_seek_heavy",
-                 "gap_seek_junction"):
+                 "gap_seek_junction", "heading_cone"):
         config.setdefault(name, False)
     return config
 

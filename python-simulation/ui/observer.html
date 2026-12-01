@@ -883,6 +883,7 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
     let lateral=currV.lateral_shift!=null?currV.lateral_shift:(Number(currV.lane||0)*SUBLANE_W);
     let speed=currV.speed||0;
     let lcProg=currV.lane_change_progress!=null?Number(currV.lane_change_progress):1.0;
+    let yaw=currV.yaw!=null?Number(currV.yaw):null;
     let world=null,interpTangent=null;
 
     const canInterpolate=snapshotDelta===1 && Boolean(prevV) &&
@@ -894,6 +895,7 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
      speed=prevV.speed + (currV.speed - prevV.speed)*alpha;
      const prevLc=prevV.lane_change_progress!=null?Number(prevV.lane_change_progress):lcProg;
      if(lcProg>=prevLc) lcProg=prevLc + (lcProg - prevLc)*alpha;
+     if(yaw!=null&&prevV.yaw!=null) yaw=Number(prevV.yaw)+(yaw-Number(prevV.yaw))*alpha;
     }else if(canInterpolate){
      const a=vehicleWorldPoint(prevV),b=vehicleWorldPoint(currV);
      if(a&&b)world=[a[0]+(b[0]-a[0])*alpha,a[1]+(b[1]-a[1])*alpha];
@@ -926,6 +928,7 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
      interp_lateral: lateral,
      interp_speed: speed,
      interp_lc_progress: lcProg,
+     interp_yaw: yaw,
      interp_world: world,
      interp_tangent: interpTangent,
      is_changing: isChanging
@@ -967,7 +970,10 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
    const braking=(v.interp_speed!=null?v.interp_speed:v.speed)<0.5;
 
    let steerAngle=0;
-   if(v.is_changing && v.lateral_duration && v.target_lateral_shift!=null && v.start_lateral_shift!=null){
+   if(v.interp_yaw!=null){
+    // Yaw from the vehicle's actual motion (server side, see _update_yaw).
+    steerAngle=v.interp_yaw;
+   }else if(v.is_changing && v.lateral_duration && v.target_lateral_shift!=null && v.start_lateral_shift!=null){
     const u=Math.max(0,Math.min(1.0,v.interp_lc_progress!=null?v.interp_lc_progress:(v.lane_change_progress||0)));
     const dy_du=6*u*(1-u)*(v.target_lateral_shift - v.start_lateral_shift);
     const vy=dy_du / Math.max(0.1, v.lateral_duration);

@@ -97,6 +97,17 @@ FIXED_GREEN_HDT = 45.0
 # standing and 1.1 s from 2 m/s. Behavioural assumption, not calibrated.
 MOTO_LATERAL_SPEED = 2.0
 MOTO_LATERAL_FLOOR = 0.6
+# Heading cone of optional sideways moves (``heading_cone``, 30/11/2026).
+# A vehicle moves sideways at most ``slope`` metres per metre it rolls
+# forward: motorcycles within +-30 deg (Trinh et al. 2018), cars and trucks
+# within +-0.3 rad (a crawling car at near full lock; Kanagaraj & Treiber
+# 2018 give 0.2 rad in flowing traffic). A standing rider may still walk
+# the bike sideways at MOTO_SHUFFLE_SPEED; a standing car does not move
+# sideways. Before, a standing rider slid one sublane in 1.8 s with its
+# body straight ("moonwalk"). Mandatory corridor merges are exempt.
+MOTO_HEADING_SLOPE = math.tan(math.radians(30.0))
+CAR_HEADING_SLOPE = math.tan(0.3)
+MOTO_SHUFFLE_SPEED = 0.5
 # Gap seeking in an approach queue (``gap_seek``, 28/11/2026). A slow or
 # standing motorbike held right behind a slow leader moves one or two
 # sublanes sideways when there is clearly more free road ahead there, on red
@@ -561,6 +572,7 @@ class LeVanLuongSimulator:
     gap_seek = False
     gap_seek_moves = 0
     quick_lateral = False
+    heading_cone = False
 
     def __setstate__(self, state):
         self.__dict__.update(state)
@@ -1258,8 +1270,8 @@ class LeVanLuongSimulator:
                  dynamic_filtering=True, reactive_startup=True, gap_seek=True,
                  left_rows=True, through_rows=True, group_claim=True,
                  quick_lateral=True, left_keep_clear=True, through_rows_wide=True,
-                 claim_withdraw=True, gap_seek_car=False, gap_seek_heavy=False,
-                 lateral_params=None, gap_seek_junction=False):
+                 claim_withdraw=True, gap_seek_car=True, gap_seek_heavy=False,
+                 lateral_params=None, gap_seek_junction=False, heading_cone=True):
         if yellow_rule not in ("law", "logit"):
             raise ValueError("yellow_rule must be 'law' or 'logit'")
         self.yellow_rule = yellow_rule
@@ -1272,11 +1284,13 @@ class LeVanLuongSimulator:
         for flag in (queue_anticipation, dynamic_filtering, reactive_startup,
                      gap_seek, left_rows, through_rows, group_claim, quick_lateral,
                      left_keep_clear, through_rows_wide, claim_withdraw,
-                     gap_seek_car, gap_seek_heavy, gap_seek_junction):
+                     gap_seek_car, gap_seek_heavy, gap_seek_junction, heading_cone):
             if not isinstance(flag, bool):
                 raise ValueError("Driving behavior switches must be booleans")
         # Quick lateral moves (29/11/2026, see MOTO_LATERAL_FLOOR).
         self.quick_lateral = mode == "safe" and quick_lateral
+        # Sideways moves inside a heading cone (see MOTO_HEADING_SLOPE).
+        self.heading_cone = mode == "safe" and heading_cone
         self.queue_anticipation = mode == "safe" and queue_anticipation
         self.dynamic_filtering = mode == "safe" and dynamic_filtering
         self.reactive_startup = mode == "safe" and reactive_startup
@@ -3409,9 +3423,10 @@ class LeVanLuongSimulator:
                     # frozen half-way at standstill straddles two corridors
                     # and deadlocks queues (13/11 liveness audit).
                     rate = max(floor, min(1.0, vehicle.speed / min_lc_speed))
-                    if (new_road == vehicle.in_road and
-                            (vehicle.merge_wait > 0.0 or
-                             vehicle.lane != self._route_target_lane(vehicle))):
+                    mandatory_merge = (new_road == vehicle.in_road and
+                                       (vehicle.merge_wait > 0.0 or
+                                        vehicle.lane != self._route_target_lane(vehicle)))
+                    if mandatory_merge:
                         # Mandatory corridor merges keep their full lateral rate.
                         rate = 1.0
                     u = min(1.0, vehicle.lane_change_progress +
@@ -3421,6 +3436,31 @@ class LeVanLuongSimulator:
                     bezier_u = 3.0 * u * u - 2.0 * u * u * u
                     next_shift = (vehicle.start_lateral_shift +
                         (vehicle.target_lateral_shift - vehicle.start_lateral_shift) * bezier_u)
+                    if (self.heading_cone and not mandatory_merge and
+                            vehicle.gap_path is None):
+                        # Sideways no faster than the heading cone allows for
+                        # the distance rolled this tick (MOTO_HEADING_SLOPE).
+                        rolled = max(0.0, vehicle.position -
+                                     starting_positions[vehicle.creation_id])
+                        allowed = (rolled * MOTO_HEADING_SLOPE + MOTO_SHUFFLE_SPEED * DT
+                                   if vehicle.occupied == 1 else rolled * CAR_HEADING_SLOPE)
+                        step = next_shift - vehicle.current_lateral_shift
+                        if abs(step) > allowed + 1e-12:
+                            span = vehicle.target_lateral_shift - vehicle.start_lateral_shift
+                            next_shift = vehicle.current_lateral_shift + math.copysign(allowed, step)
+                            # Progress matching the reduced offset (the Bezier
+                            # profile is monotone in u).
+                            share = ((next_shift - vehicle.start_lateral_shift) / span
+                                     if abs(span) > 1e-12 else 1.0)
+                            share = min(1.0, max(0.0, share))
+                            lo_u, hi_u = vehicle.lane_change_progress, u
+                            for _ in range(30):
+                                mid_u = (lo_u + hi_u) / 2.0
+                                if 3.0 * mid_u * mid_u - 2.0 * mid_u * mid_u * mid_u < share:
+                                    lo_u = mid_u
+                                else:
+                                    hi_u = mid_u
+                            u = hi_u
                     if vehicle.gap_path is not None and new_road == vehicle.gap_path.road:
                         u = vehicle.gap_path.progress(vehicle.position)
                         next_shift = vehicle.gap_path.shift(vehicle.position)

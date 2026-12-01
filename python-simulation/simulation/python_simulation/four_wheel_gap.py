@@ -18,14 +18,17 @@ except ImportError:
 class Profile:
     speed: float = 4.0
     reach: float = 60.0
-    leader_gap: float = 12.0
+    # 30/11/2026: a car decides while it still rolls up to the queue
+    # (15 m, was 12 m), and crawls out within the simulator's heading cone
+    # (0.3 rad, CAR_HEADING_SLOPE; was 0.2 rad, the flowing-traffic value).
+    leader_gap: float = 15.0
     gain: float = 2.0
     row_gain: float = 1.5
     cooldown: float = 3.0
     margin: float = 0.2
     lateral_speed: float = 0.6
     lateral_accel: float = 1.0
-    angle: float = 0.2
+    angle: float = 0.3
     radius: float = 6.0
     follower_brake: float = 2.0
 

@@ -52,11 +52,15 @@ def test_invalid_profile():
         with pytest.raises(ValueError): profiles(bad)
 
 
-def test_flags_are_off_and_old_configs_stay_off():
-    from python_simulation.sim_config import load_sim_config
-    assert not LeVanLuongSimulator(flow_per_approach=0).four_wheel_gap.enabled['car']
-    cfg=load_sim_config(config={'simulation_config':{}})
-    assert not cfg['gap_seek_car'] and not cfg['gap_seek_heavy']
+def test_car_on_heavy_off_and_old_configs_stay_off():
+    # 30/11/2026: cars seek gaps by default, heavy vehicles stay opt-in.
+    from python_simulation.sim_config import load_sim_config, saved_driving_behavior
+    sim=LeVanLuongSimulator(flow_per_approach=0)
+    assert sim.four_wheel_gap.enabled['car'] and not sim.four_wheel_gap.enabled['heavy']
+    cfg=load_sim_config(config={})
+    assert cfg['gap_seek_car'] and not cfg['gap_seek_heavy']
+    old=saved_driving_behavior({})
+    assert not old['gap_seek_car'] and not old['gap_seek_heavy'] and not old['heading_cone']
     sim=LeVanLuongSimulator(flow_per_approach=0,mode='gama_2025_6_4',gap_seek_car=True)
     assert not sim.four_wheel_gap.enabled['car']
 
@@ -211,7 +215,7 @@ def test_recorder_and_observer_export_actual_car_heading():
 
 
 def test_rejected_optional_paths_preserve_legacy_decisions():
-    baseline=LeVanLuongSimulator(seed=1)
+    baseline=LeVanLuongSimulator(seed=1,gap_seek_car=False)
     enabled=LeVanLuongSimulator(seed=1,gap_seek_car=True,gap_seek_heavy=True,gap_seek_junction=True)
     enabled.four_wheel_gap.candidate=lambda *args:None
     baseline.step(300);enabled.step(300)
