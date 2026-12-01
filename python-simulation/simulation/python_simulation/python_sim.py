@@ -77,16 +77,21 @@ TOKEN_STALL_COOLDOWN = 1.0
 # accepts the minimum physical gap (forced/courtesy merge, cf. SUMO
 # lcAssertive/impatience). Behavioural assumption, not calibrated.
 MERGE_PATIENCE = 8.0
-# Fixed signal plan (s of green per phase, yellow carved from its end; 90 s
-# cycle). LVL serves NE/SW (Le Van Luong), HDT serves NW/SE (Hoang Dao Thuy).
-# The HDT approaches are narrower (11-12 sublanes, 8-9 sublane connectors)
-# and discharge fewer vehicles per green second: with the old 50/40 plan at
-# 3,000 veh/h per approach the NW and SE queues kept growing while NE and SW
-# cleared. An even split balanced the four approaches best; more HDT green
-# than that moved the jam to NE and SW (30/11/2026, splits 50/40 to 40/50,
-# see reports/fixed_split_20261130). Before 30/11/2026: 50/40.
-FIXED_GREEN_LVL = 45.0
-FIXED_GREEN_HDT = 45.0
+# Fixed signal plan (s of green per phase, yellow carved from its end, then
+# an all-red interval; 96 s cycle). LVL serves NE/SW (Le Van Luong), HDT
+# serves NW/SE (Hoang Dao Thuy). The HDT approaches are narrower (11-12
+# sublanes, 8-9 sublane connectors) and discharge fewer vehicles per green
+# second: with the old 50/40 plan at 3,000 veh/h per approach the NW and SE
+# queues kept growing while NE and SW cleared (30/11/2026, splits 50/40 to
+# 40/50, see reports/fixed_split_20261130; then 45/45 without all-red).
+# 01/12/2026: 43/47 with 3 s all-red. Without an all-red, 12-17 vehicles of
+# the ending phase were still in the junction at each green onset and the
+# first vehicles of the new green stood at the line through 20-23 % of its
+# first 10 s (LVL); with 43/47/3: 6-8 vehicles, 3-10 %, mean delays of the
+# four approaches 30-32 s (3,000 veh/h, 1.5 % heavy, seeds 1-3, 900 s).
+FIXED_GREEN_LVL = 43.0
+FIXED_GREEN_HDT = 47.0
+FIXED_ALL_RED = 3.0
 
 # Quick lateral moves of motorbikes (``quick_lateral``, 29/11/2026). Below
 # MOTO_LATERAL_SPEED a motorbike's sideways move runs at
@@ -350,7 +355,10 @@ DEFAULT_VEHICLE_PARAMS = {
 # motorbikes, the remaining 15 % split like car : (truck + bus) in the same
 # counts (22.5 % : 4.9 %) gives 2.7 %. The counts are from another junction:
 # an assumption for Le Van Luong - Hoang Dao Thuy, to be replaced by counts.
-DEFAULT_HEAVY_RATIO = 0.03
+# 01/12/2026: halved to 1.5 % (mostly buses; trucks are restricted in the
+# inner city by day), at the user's request. Saved configurations that name
+# a share keep it.
+DEFAULT_HEAVY_RATIO = 0.015
 # Body widths (m) by number of occupied sublanes, used where only a lane
 # movement id ("<connector>@<lane>:<occupied>") is known.
 HALF_WIDTH_BY_OCCUPIED = {
@@ -1361,7 +1369,7 @@ class LeVanLuongSimulator:
 
     def __init__(self, seed=1, flow_per_approach=2400.0,
                  motorbike_ratio=.85, p_left=.2, p_right=.2,
-                 green_lvl=FIXED_GREEN_LVL, green_hdt=FIXED_GREEN_HDT, all_red=0.0,
+                 green_lvl=FIXED_GREEN_LVL, green_hdt=FIXED_GREEN_HDT, all_red=FIXED_ALL_RED,
                  roads_path=ROOT / "includes" / "roads.geojson",
                  demand_file=None, train_mode=False, mode="safe", yellow=4.0,
                  vehicle_params=None, startup_params=None,
@@ -2940,18 +2948,23 @@ class LeVanLuongSimulator:
                         # holds it until it is in its corridor.
                         stop_position = max(stop_position, min(
                             self._stop_position(vehicle), vehicle.position + vehicle.length))
-                        if (vehicle.merge_wait >= 3.0 * MERGE_PATIENCE and
-                                self._stop_position(vehicle) - vehicle.position <= 1.0):
-                            # Still not over at the stop line after this
-                            # long: it goes on from the sublanes it is in, as
-                            # a truck in a shared curb lane does. Standing
-                            # there it can neither steer (above) nor roll
-                            # (seed 42000306 x1.1 max pressure: 60 s on green,
-                            # right turners queued behind it).
-                            self._merge_given_up.add(vehicle.creation_id)
-                            self.merges_given_up += 1
-                            route_invalid = False
-                            stop_position = self._stop_position(vehicle)
+                    if ((vehicle.wheelbase > 0.0 or
+                            (self.heading_cone and vehicle.occupied > 1)) and
+                            vehicle.merge_wait >= 3.0 * MERGE_PATIENCE and
+                            self._stop_position(vehicle) - vehicle.position <= 1.0):
+                        # Still not over at the stop line after this
+                        # long: it goes on from the sublanes it is in, as
+                        # a truck in a shared curb lane does. Standing
+                        # there it can neither steer (above) nor roll
+                        # (seed 42000306 x1.1 max pressure: 60 s on green,
+                        # right turners queued behind it). Cars as well
+                        # since they steer only while rolling: one stood
+                        # half-way over at the NE line for 10 min, the
+                        # approach queue grew to 340 (01/12/2026).
+                        self._merge_given_up.add(vehicle.creation_id)
+                        self.merges_given_up += 1
+                        route_invalid = False
+                        stop_position = self._stop_position(vehicle)
             safe_committed = (committed and
                               (self.mode != "safe" or vehicle.junction_entry_token))
             entry_horizon = (max(28.0, vehicle.speed * vehicle.speed / (2.0 * max(1.0, vehicle.decel))
@@ -5749,7 +5762,7 @@ def main():
     parser.add_argument("--p-right", type=float, default=.2)
     parser.add_argument("--green-lvl", type=float, default=FIXED_GREEN_LVL)
     parser.add_argument("--green-hdt", type=float, default=FIXED_GREEN_HDT)
-    parser.add_argument("--all-red", type=float, default=0)
+    parser.add_argument("--all-red", type=float, default=FIXED_ALL_RED)
     parser.add_argument("--yellow", type=float, default=4.0,
                         help="yellow interval carved from the end of each green")
     parser.add_argument("--demand-file", type=Path, default=None,

@@ -85,9 +85,13 @@ class QuickLateralTests(unittest.TestCase):
         return math.inf
 
     def test_standing_rider_shifts_a_sublane_in_under_two_seconds(self):
+        # Since the heading cone (30/11/2026) a standing rider walks the
+        # bike over at MOTO_SHUFFLE_SPEED: one sublane in about 2.1 s.
+        from python_simulation.python_sim import MOTO_SHUFFLE_SPEED, SUBLANE_WIDTH
         quick, slow = self.lateral_time(True), self.lateral_time(False)
-        self.assertLessEqual(quick, 2.0)
+        self.assertLessEqual(quick, SUBLANE_WIDTH / MOTO_SHUFFLE_SPEED + DT)
         self.assertGreaterEqual(slow, 3.5)
+        self.assertLess(quick, slow)
 
     def test_a_rolling_held_through_rider_filters_at_once(self):
         helper = ThroughFilterTests()

@@ -15,7 +15,9 @@ from python_simulation.demand import generate_demand
 
 # The tick counts below were written for the 50/40 plan (default before
 # 30/11/2026, now 45/45); they test the signal mechanics, not the split.
-PLAN_50_40 = {"green_lvl": 50.0, "green_hdt": 40.0}
+# The plans these timings were written for: 50/40 (before 30/11/2026), no
+# all-red (before 01/12/2026).
+PLAN_50_40 = {"green_lvl": 50.0, "green_hdt": 40.0, "all_red": 0.0}
 
 class LeVanLuongTests(unittest.TestCase):
     def test_non_finite_simulation_parameters_are_rejected(self):
@@ -403,7 +405,7 @@ class LeVanLuongTests(unittest.TestCase):
 
     def test_training_clock_and_mobil_cooldown(self):
         # Transition without yellow under default all_red=0.0 (direct switch).
-        sim = LeVanLuongSimulator(flow_per_approach=0, train_mode=True, yellow=0.0)
+        sim = LeVanLuongSimulator(flow_per_approach=0, train_mode=True, yellow=0.0, all_red=0.0)
         sim._create_vehicle("NE", "through", False, 10, 40)
         sim.step(19)
         self.assertEqual(sim._route_target_lane(sim.vehicles[0]), sim.vehicles[0].lane)
@@ -423,7 +425,7 @@ class LeVanLuongTests(unittest.TestCase):
         self.assertEqual(sim.cycle, 100)
 
     def test_training_switch_shows_yellow_then_next_green(self):
-        sim = LeVanLuongSimulator(flow_per_approach=0, train_mode=True, yellow=3.0)
+        sim = LeVanLuongSimulator(flow_per_approach=0, train_mode=True, yellow=3.0, all_red=0.0)
         sim.step(50)
         self.assertTrue(sim.dqn_waiting_action)
         sim.set_action(2)
@@ -443,7 +445,7 @@ class LeVanLuongTests(unittest.TestCase):
         self.assertEqual(sim._signal(1 + int(round(86.8 / DT))), ("HDT", None))
         self.assertEqual(sim._signal(1 + int(round(87.2 / DT))), ("none", "HDT"))
         self.assertEqual(sim._signal(1 + int(round(90.2 / DT))), ("LVL", None))
-        legacy = LeVanLuongSimulator(flow_per_approach=0, yellow=0.0)
+        legacy = LeVanLuongSimulator(flow_per_approach=0, yellow=0.0, all_red=0.0)
         for cycle in range(1, 481):
             self.assertIsNone(legacy._signal(cycle)[1])
             self.assertIn(legacy._signal(cycle)[0], ("LVL", "HDT"))

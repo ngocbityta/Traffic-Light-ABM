@@ -3,11 +3,12 @@ import json
 from pathlib import Path
 
 DEFAULT_CONFIG = {"junction_model": "negotiation", "yellow": 4.0,
-                  "all_red": 0.0, "vehicle_params": {}, "startup_params": {},
+                  # 3 s all-red after each yellow (01/12/2026).
+                  "all_red": 3.0, "vehicle_params": {}, "startup_params": {},
                   "min_green": 10.0, "jam_timeout": 120.0,
                   "curve_lat_accel": 3.0, "curve_decel": 2.0, "max_decel": 7.5,
                   # Share of heavy vehicles (trucks, buses) in generated demand.
-                  "heavy_ratio": 0.03, "queue_anticipation": True,
+                  "heavy_ratio": 0.015, "queue_anticipation": True,
                   "dynamic_filtering": True, "reactive_startup": True,
                   # Riders fill the width instead of waiting in single file
                   # (28/11/2026): gap seeking in approach queues, rows of left
