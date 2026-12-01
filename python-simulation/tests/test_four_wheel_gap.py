@@ -190,9 +190,34 @@ def test_new_obstacle_pauses_path_and_release_allows_completion():
         if abs(v.position-old_pos)<1e-9:
             assert v.current_lateral_shift==pytest.approx(old_shift)
     assert v.lane_change_progress<1
+    target=v.target_lateral_shift
     sim.vehicles.remove(obstacle)
     for _ in range(120):sim.step(1)
-    assert sim.four_wheel_gap.counts[('car','completed')]==1
+    # Completed along the path, or (blocked half-way, 01/12/2026) as an
+    # ordinary lane change from where the body stood.
+    assert v.lane_change_progress==1.0
+    assert v.current_lateral_shift==pytest.approx(target)
+    assert (sim.four_wheel_gap.counts[('car','completed')]==1 or
+            sim.four_wheel_gap.counts[('car','execution_blocked')]>=1)
+
+
+def test_blocked_path_does_not_freeze_the_vehicle():
+    # A path blocked early (a standing body appears in the target band):
+    # the car steers back to its own band and rolls on, instead of standing
+    # behind the target band's body for good (01/12/2026 audit).
+    sim,v,lead=scene('car')
+    sim.step(5)
+    assert v.gap_path is not None
+    # A standing rider appears in the target band just ahead of the car.
+    sim._create_vehicle(v.arm,'through','motorbike',v.lane+1,30)
+    side=sim.vehicles[-1]
+    _place(side,v.position+3.5,v.lane+1)
+    side.desired=0.01
+    start=v.position
+    for _ in range(30): sim.step(1)
+    counts=sim.four_wheel_gap.counts
+    assert counts[('car','aborted')]+counts[('car','execution_blocked')]>=1
+    assert v.position>start+1.0
 
 
 def test_recorder_and_observer_export_actual_car_heading():

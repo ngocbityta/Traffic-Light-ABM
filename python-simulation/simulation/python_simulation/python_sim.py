@@ -108,6 +108,9 @@ MOTO_LATERAL_FLOOR = 0.6
 MOTO_HEADING_SLOPE = math.tan(math.radians(30.0))
 CAR_HEADING_SLOPE = math.tan(0.3)
 MOTO_SHUFFLE_SPEED = 0.5
+# A car standing this long early in its gap path, with more room in its own
+# band than in the target band, steers back (four_wheel_gap, 01/12/2026).
+GAP_PATH_ABORT_AFTER = 2.0
 # Gap seeking in an approach queue (``gap_seek``, 28/11/2026). A slow or
 # standing motorbike held right behind a slow leader moves one or two
 # sublanes sideways when there is clearly more free road ahead there, on red
@@ -3572,16 +3575,20 @@ class LeVanLuongSimulator:
                             lateral_blocked = True
                             break
                     if lateral_blocked and vehicle.gap_path is not None:
-                        for sub in self._footprint(vehicle):
-                            entries = lane_maps[new_road][sub]
-                            idx = bisect.bisect_left(entries, new_entry)
-                            if idx < len(entries) and entries[idx] == new_entry:
-                                entries.pop(idx)
-                        vehicle.position = starting_positions[vehicle.creation_id]
-                        corrected = (self._road_state(vehicle)[1], vehicle.creation_id, vehicle)
-                        for sub in self._footprint(vehicle):
-                            bisect.insort(lane_maps[new_road][sub], corrected)
-                        vehicle.speed = 0.0
+                        # The planned path is blocked half-way: hand the move
+                        # over to an ordinary lane change from where the body
+                        # is (it waits sideways and rolls on with the queue).
+                        # Before, the vehicle was put back and stopped every
+                        # tick while the path stayed active: a left-turning
+                        # car stood 16 m before the line for the whole green
+                        # with the left queue behind it (01/12/2026 audit,
+                        # seed 2 x0.9, NW).
+                        vehicle.gap_path = None
+                        vehicle.start_lateral_shift = vehicle.current_lateral_shift
+                        vehicle.lane_change_progress = 0.0
+                        vehicle.lateral_duration = vehicle.lane_change_duration(
+                            abs(vehicle.target_lateral_shift - vehicle.current_lateral_shift))
+                        self._axle_cache.clear()
                         self.four_wheel_gap.reject(vehicle, "execution_blocked")
                     if not lateral_blocked:
                         vehicle.lane_change_progress = u
@@ -4585,6 +4592,39 @@ class LeVanLuongSimulator:
         if vehicle.gap_path is not None and vehicle.lane_change_progress >= 1.0:
             vehicle.gap_path = None
             self.four_wheel_gap.counts[(vehicle.kind, "completed")] += 1
+        elif (vehicle.gap_path is not None and vehicle.speed < 0.1 and
+                vehicle.lane_change_from >= 0 and road == vehicle.in_road and
+                vehicle.time_since_lane_change >= GAP_PATH_ABORT_AFTER):
+            # A car standing early in its gap path (the body still mostly in
+            # its own band) because a body now holds the target band: when
+            # its own band offers more room, it steers back there. Its lateral
+            # move only progresses as it rolls, and it stood behind the target
+            # band's body for good (01/12/2026 audit).
+            origin_lane = vehicle.lane_change_from
+            origin = (origin_lane + (vehicle.occupied - 1) / 2.0) * SUBLANE_WIDTH
+            target = vehicle.target_lateral_shift
+            cur = vehicle.current_lateral_shift
+            if abs(cur - origin) < abs(cur - target):
+                target_gap = self._neighbors(vehicle, vehicle.lane, lane_maps)[1]
+                origin_gap = self._neighbors(vehicle, origin_lane, lane_maps)[1]
+                if origin_gap > target_gap + 1.0:
+                    entry = (progress, vehicle.creation_id, vehicle)
+                    for sub in self._footprint(vehicle):
+                        entries = lane_maps[road][sub]
+                        index = bisect.bisect_left(entries, entry)
+                        if index < len(entries) and entries[index] == entry:
+                            entries.pop(index)
+                    vehicle.lane, vehicle.lane_change_from = origin_lane, vehicle.lane
+                    for sub in self._footprint(vehicle):
+                        bisect.insort(lane_maps[road][sub], entry)
+                    vehicle.gap_path = None
+                    vehicle.start_lateral_shift = cur
+                    vehicle.target_lateral_shift = origin
+                    vehicle.lane_change_progress = 0.0
+                    vehicle.lateral_duration = vehicle.lane_change_duration(abs(origin - cur))
+                    vehicle.time_since_lane_change = 0.0
+                    self._axle_cache.clear()
+                    self.four_wheel_gap.counts[(vehicle.kind, "aborted")] += 1
         four_profile = (self.four_wheel_gap.profiles[vehicle.kind]
                         if self.four_wheel_gap.enabled.get(vehicle.kind, False) else None)
         # A moving through rider may occupy a safe partial lateral offset inside
