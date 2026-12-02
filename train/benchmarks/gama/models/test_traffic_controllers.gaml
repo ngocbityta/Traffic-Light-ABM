@@ -138,6 +138,15 @@ global {
 			(road_network != nil) and (length(ew_incoming_roads) = 2);
 		do log_assertion("Base-Model", "TC-BASE-01-Topology", topo_pass,
 			"20 roads, 16 intersections, 2 EW incoming segments and active graph");
+		list<string> arms <- ["SE", "NE", "NW", "SW"];
+		// Surveyed endpoints of the painted stop bars in doan_scenery.gaml.
+		list<point> bars <- [{1019.28,1021.55}, {1014.82,986.75},
+			{980.53,983.47}, {983.19,1019.04}];
+		loop i from: 0 to: 3 {
+			float error_m <- distance_to(network_nodes[arms[i] + "_IN"].location, bars[i]);
+			do log_assertion("Base-Model", "StopBar-" + arms[i], error_m < 0.01,
+				"Distance from incoming node to painted stop bar (m): " + error_m);
+		}
 		bool no_uturn <- empty(road where (each.road_kind = "uturn"));
 		do log_assertion("Base-Model", "EDGE-10-NoUturnLanes", no_uturn,
 			"U-turn lanes eliminated; synchronized layout has 0 U-turn roads");
@@ -200,6 +209,12 @@ global {
 			abs(renamed_ttc - first_ttc) < 0.0001, "Same following geometry gives the same TTC for either agent ordering (first=" + first_ttc + ", renamed=" + renamed_ttc + ", a_heading=" + a.heading + ", b_heading=" + b.heading + ")");
 		do log_assertion("Safety", "TTC-SeparateLanes", b.following_ttc(a) = 99.0,
 			"Passing on a separate parallel lane is not a rear-end TTC conflict");
+		ask a { location <- {8,0}; heading <- 0.0; current_lateral_shift <- 12.0; }
+		do log_assertion("Safety", "TTC-SublaneOffset", b.following_ttc(a) = 99.0,
+			"Vehicles 12 m apart laterally share the same driving-skill reference line");
+		ask b { current_lateral_shift <- 12.0; }
+		do log_assertion("Safety", "TTC-SameSublane", abs(b.following_ttc(a) - 0.8) < 0.0001,
+			"Equal lateral offsets preserve the same-lane TTC");
 	}
 
 	// Edge Case 1: Spawn Clearance Assertion

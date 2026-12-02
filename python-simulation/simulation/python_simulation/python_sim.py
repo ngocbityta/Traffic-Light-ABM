@@ -828,12 +828,9 @@ class LeVanLuongSimulator:
         while here < there:
             shift = self._continuous_seam_pose(order[here], order[here + 1], shift)[1]
             here += 1
-        if here > there:
-            # Backwards across a seam: invert the (affine) forward mapping.
-            prev, cur = order[there], order[here]
-            a = self._continuous_seam_pose(prev, cur, 0.0)[1]
-            b = self._continuous_seam_pose(prev, cur, 1.0)[1]
-            shift = (shift - a) / (b - a) if abs(b - a) > 1e-9 else shift
+        while here > there:
+            shift = self._inverse_seam_shift(order[here - 1], order[here], shift)
+            here -= 1
         return self._geometry_roads[target].pose(progress, shift)
 
     def _walk(self, vehicle, s0, distance, step=0.5):
@@ -1183,6 +1180,12 @@ class LeVanLuongSimulator:
         offset = dx * nx + dy * ny
         shift = new.num_lanes * SUBLANE_WIDTH - SUBLANE_WIDTH / 2.0 - offset
         return along, shift
+
+    def _inverse_seam_shift(self, old_road, next_road, next_shift):
+        """Recover the upstream shift at the same seam via its affine forward map."""
+        origin = self._continuous_seam_pose(old_road, next_road, 0.0)[1]
+        scale = self._continuous_seam_pose(old_road, next_road, 1.0)[1] - origin
+        return (next_shift - origin) / scale if abs(scale) > 1e-9 else next_shift
 
     @staticmethod
     def _through_corridor(lane_count):
@@ -5005,9 +5008,13 @@ class LeVanLuongSimulator:
                     # position so the next step can wait for the exit to clear.
                     if road.endswith("_out") and allowed < 0.0:
                         connector = vehicle.conn_road
-                        vehicle.lane = self._mapped_lane(
-                            vehicle, vehicle.lane, road, connector)
-                        shift = (vehicle.lane + (vehicle.occupied - 1) / 2.0) * SUBLANE_WIDTH
+                        shift = self._inverse_seam_shift(
+                            connector, road, vehicle.current_lateral_shift)
+                        half = (vehicle.occupied - 1) / 2.0
+                        last_lane = self.roads[connector]["num_lanes"] - vehicle.occupied
+                        shift = min(max(shift, half * SUBLANE_WIDTH),
+                                    (last_lane + half) * SUBLANE_WIDTH)
+                        vehicle.lane = int(round(shift / SUBLANE_WIDTH - half))
                         vehicle.road = connector
                         vehicle.current_lateral_shift = shift
                         vehicle.start_lateral_shift = shift

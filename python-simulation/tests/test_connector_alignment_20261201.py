@@ -6,6 +6,8 @@ crossed the junction beside the connector and entered the SE exit over
 its curb, and a body standing in sublane 0 of the exit beside them stopped
 them in one tick.
 """
+import pytest
+
 from python_simulation.python_sim import (
     ARMS, LeVanLuongSimulator, SUBLANE_WIDTH, turn_lane_bounds)
 
@@ -49,6 +51,30 @@ def test_mapped_sublane_matches_the_continuous_shift():
     assert abs(shift) < 0.05
     assert sim._mapped_lane(bike, 2, bike.in_road, conn) == 0
     assert sim._mapped_lane(bike, 7, bike.in_road, conn) == 5
+
+
+@pytest.mark.parametrize("arm", ARMS)
+@pytest.mark.parametrize("kind", ["motorbike", "car", "heavy"])
+def test_blocked_exit_rolls_back_to_the_same_connector_sublane(arm, kind):
+    sim = LeVanLuongSimulator(seed=1, flow_per_approach=0)
+    for _ in range(2):
+        sim._create_vehicle(arm, "left", kind, 0, 30)
+    follower, leader = sim.vehicles
+    # The centre is partway between sublanes as the follower crosses the seam.
+    shift = ((follower.occupied - 1) / 2 + 0.25) * SUBLANE_WIDTH
+    _, exit_shift = sim._continuous_seam_pose(follower.conn_road, follower.out_road, shift)
+    for vehicle, progress in ((follower, 0.1), (leader, 0.6)):
+        vehicle.road = vehicle.out_road
+        vehicle.position = vehicle.connector_end + progress
+        vehicle.current_lateral_shift = exit_shift
+        vehicle.lane = sim._mapped_lane(vehicle, 0, vehicle.conn_road, vehicle.out_road)
+    start = follower.connector_end - 0.2
+    sim._resolve_road_conflicts({follower.creation_id: start})
+    assert follower.road == follower.conn_road
+    assert follower.position == pytest.approx(start)
+    assert follower.lane == 0
+    assert follower.current_lateral_shift == pytest.approx(shift)
+    assert follower.target_lateral_shift == pytest.approx(shift)
 
 
 def test_nw_through_rider_from_the_curb_sublane_stays_on_the_exit():

@@ -205,6 +205,10 @@ class Agent:
     merge_s: float = -1.0
     path_scale: object = None
     scale_step: float = 0.5
+    # First point the vehicle must keep clear while waiting for its whole turn.
+    # An off-median U-turning car crosses its own arm's left-turn corridor
+    # immediately after the stop line, even when that corridor is empty.
+    uturn_wait_line: float = INF
 
     @property
     def back(self):
@@ -795,6 +799,8 @@ class JunctionNegotiator:
         # Z_1: first zone ahead among ALL items (MO_HINH 11.1), unfiltered.
         z1 = min((q.a_in for q, _ in items if not self.in_zone(m, q.a_in, q.a_out)),
                  default=INF)
+        if p.uturn_whole_path and m.front < m.uturn_wait_line:
+            z1 = min(z1, m.uturn_wait_line)
         for i, (q, f) in enumerate(items):
             if self.in_zone(m, q.a_in, q.a_out):
                 continue
@@ -1498,7 +1504,9 @@ class JunctionNegotiator:
             if not items:
                 ewt_store.pop(m.vid, None)
                 start_neighbours(m)
-                if m.on_junction and not m_uturn:
+                if m.on_junction and (not m_uturn or (
+                        self.p.uturn_whole_path and m.front >= m.uturn_wait_line
+                        and m.vid not in diverge_followers and not m.stalled)):
                     # A U-turner does not commit on seeing no foe, nor just
                     # for having rolled over the line (MO_HINH_QUAY_DAU.md
                     # section 11.5); other minors keep committing here.
@@ -1684,13 +1692,18 @@ class JunctionNegotiator:
                     if vid not in holding:
                         over[:] = [g for g in over if g is not m]
                 taken = [q for q, _ in items if self.in_zone(m, q.a_in, q.a_out)]
-                target = ahead[0].a_in - m.min_gap
+                wait_line = m.uturn_wait_line if m.front < m.uturn_wait_line else INF
+                target = min(ahead[0].a_in, wait_line) - m.min_gap
                 self.stats["uturn_whole_path_wait"] = self.stats.get(
                     "uturn_whole_path_wait", 0) + 1
             elif (m_uturn and self.p.uturn_whole_path and not commit_now and not led and
                     not kdk and
                     not math.isfinite(target) and m.on_junction and ahead and
-                    not self.can_stop(m, ahead[0].a_in, m.decel)):
+                    not self.can_stop(
+                        m,
+                        min(ahead[0].a_in,
+                            m.uturn_wait_line if m.front < m.uturn_wait_line else INF),
+                        m.decel)):
                 # The whole path is free this tick and it can no longer stop
                 # comfortably before its first zone (C_A of MO_HINH_QUAY_DAU.md
                 # section 11.5): it commits now, not only once its body is in
@@ -2739,6 +2752,8 @@ class SimulatorAdapter:
                        commit_time=self.commit.get(vid), passive=passive,
                        stalled=(v.speed < 0.5 and v.leading_distance < max(0.5, v.gap) + 1.5))
             if profile is not None:
+                if not ag.motorbike and v.uturn_exit > v.uturn_k:
+                    ag.uturn_wait_line = 0.0
                 # Merge point and path scale of a U-turner (MO_HINH 2.8, 7.2).
                 ag.merge_s = self._merge_point(base)
                 ag.path_scale = profile[1]
