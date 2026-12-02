@@ -40,3 +40,4 @@ cdef class Agent:
     cdef public double merge_s
     cdef public object path_scale
     cdef public double scale_step
+    cdef public double uturn_wait_line
