@@ -13,6 +13,13 @@ DEFAULT_CONFIG = {"junction_model": "negotiation", "yellow": 4.0,
                   # (28/11/2026): gap seeking in approach queues, rows of left
                   # turners and of through riders waiting in the junction.
                   "gap_seek": True, "left_rows": True, "through_rows": True,
+                  # Share of U-turns in generated demand (29/11/2026); the
+                  # GAMA backend and runs saved before it use 0.
+                  "p_uturn": 0.2 / 3,
+                  # Random U-turn exit lane (30/11/2026): ratio q of the
+                  # truncated geometric law over the feasible exit sublanes,
+                  # per vehicle type; 0 = always the nearest exit.
+                  "uturn_exit_q_moto": 0.5, "uturn_exit_q_car": 0.5,
                   # A left-turn group that holds the gap keeps it against
                   # through vehicles that can still brake; quicker lateral
                   # moves of slow motorbikes (29/11/2026).
@@ -54,6 +61,8 @@ def saved_driving_behavior(config):
                  "claim_withdraw", "gap_seek_car", "gap_seek_heavy",
                  "gap_seek_junction", "heading_cone"):
         config.setdefault(name, False)
+    # Runs saved before U-turns existed (29/11/2026) trained without them.
+    config.setdefault("p_uturn", 0.0)
     return config
 
 

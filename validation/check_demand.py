@@ -4,7 +4,7 @@
     uv run --no-project --python 3.12 --with "numpy<2" python validation/check_demand.py --negative-control
 
 Hai hàm được kiểm:
-  python  python_simulation.demand.generate_demand   (train LVL dùng, mã rẽ 0=trái 1=phải 2=thẳng)
+  python  python_simulation.demand.generate_demand   (train LVL dùng, mã rẽ 0=trái 1=phải 2=thẳng 3=quay đầu)
   gama    train.logic.demand.generate_demand(site="lvl")   (benchmark GAMA, mã rẽ 0=thẳng 1=trái 2=phải)
 
 Ghi validation/results/demand_check_report.md và .json.
@@ -28,7 +28,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "python-simulation" / "simulation"))
 
 from python_simulation import demand as pydemand  # noqa: E402
-from python_simulation.python_sim import (ARMS, DEFAULT_HEAVY_RATIO,  # noqa: E402
+from python_simulation.python_sim import (ARMS, DEFAULT_HEAVY_RATIO, DEFAULT_UTURN_RATIO,  # noqa: E402
                                           DEFAULT_VEHICLE_PARAMS, DT, VEHICLE_KINDS,
                                           LeVanLuongSimulator, road_lengths,
                                           turn_lane_bounds)
@@ -46,6 +46,7 @@ REPLAY_SEEDS = [12, 1001, 1002]
 REPLAY_HORIZON = 300
 SIGMA = 5.0
 FLOW, MOTO, P_LEFT, P_RIGHT, HEAVY = 2400.0, 0.85, 0.2, 0.2, DEFAULT_HEAVY_RATIO
+P_UTURN = DEFAULT_UTURN_RATIO
 # numpy<2 has no wheel for Python 3.14 (it would be built from source); demand code does not use numpy.
 CROSS_VERSIONS = {"3.10": "numpy<2", "3.11": "numpy<2", "3.14": "numpy"}
 
@@ -82,8 +83,8 @@ def spec_for(impl):
     if impl == "python":
         return {"p_arrival": FLOW / 3600 * DT, "cycle_min": 1, "cycle_max": HORIZON,
                 "kinds": {0: MOTO, 1: 1 - MOTO - HEAVY, 2: HEAVY},
-                "turns": {0: P_LEFT, 1: P_RIGHT, 2: 1 - P_LEFT - P_RIGHT},
-                "turn_names": {0: "trái", 1: "phải", 2: "thẳng"},
+                "turns": {0: P_LEFT, 1: P_RIGHT, 2: 1 - P_LEFT - P_RIGHT - P_UTURN, 3: P_UTURN},
+                "turn_names": {0: "trái", 1: "phải", 2: "thẳng", 3: "quay đầu"},
                 "speeds": {code: (DEFAULT_VEHICLE_PARAMS[k]["speed_mean"], DEFAULT_VEHICLE_PARAMS[k]["speed_sd"])
                            for code, k in enumerate(VEHICLE_KINDS)},
                 "kind_names": {0: "xe máy", 1: "ô tô", 2: "xe nặng"}}
@@ -177,7 +178,7 @@ def lane_checks(impl, data):
         lanes = roads[f"{arm}_in"]["num_lanes"]
         occupied = pydemand.OCCUPIED[VEHICLE_KINDS[kind]]
         lo, hi = ((0, lanes - occupied) if turn == 2 else
-                  turn_lane_bounds(lanes, occupied, ("left", "right", "through")[turn]))
+                  turn_lane_bounds(lanes, occupied, ("left", "right", "through", "uturn")[turn]))
         bad += not lo <= lane <= hi
         used[(arm, kind, turn)].add(lane)
     return [check("làn nằm trong giới hạn của hướng rẽ và loại xe", 0, bad, ok=bad == 0,
@@ -344,7 +345,7 @@ def write_report(res):
         "## 2. Tham số sinh", "",
         f"- Python: flow {FLOW:g} xe/h mỗi nhánh, DT {DT} s ⇒ p = {FLOW / 3600 * DT:.4f} mỗi tick mỗi nhánh; "
         f"xe máy {MOTO}, xe nặng {HEAVY}, ô tô {1 - MOTO - HEAVY:.2f}; trái {P_LEFT}, phải {P_RIGHT}; "
-        "mã rẽ 0=trái 1=phải 2=thẳng; cycle bắt đầu từ 1.",
+        "mã rẽ 0=trái 1=phải 2=thẳng 3=quay đầu; cycle bắt đầu từ 1.",
         f"- GAMA (site lvl): p = {FLOW / 3600 * 0.1:.4f} mỗi bước 0,1 s mỗi nhánh (cùng 2400 xe/h); "
         "xe máy 0.85 / ô tô 0.15; mã rẽ 0=thẳng 1=trái 2=phải (theo `collision_avoidance.gaml:481`); "
         "cycle bắt đầu từ 0; làn luôn 0.", "",
@@ -361,7 +362,7 @@ def write_report(res):
         "| `motorbike_ratio` | Tỷ lệ xe máy trong số xe sinh ra | 0,85 |",
         "| `heavy_ratio` | Tỷ lệ xe nặng (xe tải, xe buýt) | 0,03 |",
         "| ô tô | Phần còn lại: 1 − 0,85 − 0,03 | 0,12 |",
-        "| `p_left`, `p_right` | Xác suất mỗi xe rẽ trái, rẽ phải; còn lại đi thẳng | 0,2 và 0,2 (thẳng 0,6) |",
+        "| `p_left`, `p_right`, `p_uturn` | Xác suất mỗi xe rẽ trái, rẽ phải, quay đầu; còn lại đi thẳng | 0,2; 0,2 và 0,067 (thẳng 0,533) |",
         "| mã loại xe | Cột 3 của CSV: 0 xe máy, 1 ô tô, 2 xe nặng | |",
         "| mã hướng rẽ | Cột 5 của CSV. Python: 0 trái, 1 phải, 2 thẳng. GAMA: 0 thẳng, 1 trái, 2 phải | |",
         "| tốc độ | Cột 4 của CSV, km/h, bốc từ phân phối chuẩn gauss(μ, σ), tối thiểu 1 km/h | xe máy 40 ± 5, ô tô 50 ± 5, xe nặng 50 ± 2,5 |",
