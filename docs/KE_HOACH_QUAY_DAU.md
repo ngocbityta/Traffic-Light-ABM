@@ -1,6 +1,7 @@
 # Kế hoạch: lách, dàn hàng, bám xe và đi theo nhóm cho xe quay đầu
 
 Ghi ngày 01/12/2026, sau khi merge `main` (`b262917`) vào `feat/uturn-model`.
+Bổ sung 03/12/2026 từ một ảnh chụp UI: mục 1a và hai ý trong "Việc nhỏ kèm theo".
 Chưa làm việc nào dưới đây. Mô hình: `MO_HINH_QUAY_DAU.md`. Lỗi đã biết: `python-simulation/LOI_DA_BIET.md`.
 
 Ký hiệu: `SIM` = `python-simulation/simulation/python_simulation/python_sim.py`,
@@ -10,7 +11,7 @@ Ký hiệu: `SIM` = `python-simulation/simulation/python_simulation/python_sim.p
 
 | # | Việc | Độ khó |
 | --- | --- | --- |
-| 1 | Ô tô quay đầu ở SE chắn xe rẽ trái cùng nhánh 26,4 s | vừa |
+| 1 | Ô tô quay đầu ở SE chắn xe rẽ trái cùng nhánh 26,4 s; cả xe thứ hai đứng ở vạch (1a) | vừa |
 | 2 | Bám xe giữa hai connector khác nhau | vừa |
 | 3 | Dàn hàng ở vạch dừng (xe máy) | dễ |
 | 4 | Đi theo nhóm theo nhánh | vừa |
@@ -38,6 +39,39 @@ Bám xe trên cùng connector đã tốt (phanh tối đa 2,7 m/s² với xe má
 - Hướng sửa, chưa thử: ô tô quay đầu chờ **trước** vùng cắt rẽ trái cùng nhánh đầu tiên, kể cả khi vùng đang trống, trừ
   khi đi được hết đường. Rủi ro: giảm số ô tô quay đầu qua được mỗi pha.
 - Xong khi: chắn dòng < 5 s ở nhiều seed. Mốc 0 xe đứng ≥ 20 s còn vướng xe rẽ trái NW, phải xét riêng.
+
+#### 1a. Bổ sung 03/12/2026: ảnh UI, hàng sát dải phân cách NW và SE dài hết nhánh
+
+Ảnh chụp lúc NW, SE đèn vàng. Hàng ở dải sublane rẽ trái (sát dải phân cách) của NW và SE dài gần hết nhánh
+(khoảng 125 m), gồm ô tô, xe máy một cột và 4–5 xe buýt ở SE. Các sublane còn lại vẫn chạy. NE, SW bình thường.
+Đây là dạng dồn hàng của việc 1: ô tô quay đầu không chỉ chắn rẽ trái lúc đứng trong nút, mà còn chắn từ trước vạch dừng.
+
+Đo trên kịch bản của UI (3.000 xe/h mỗi nhánh, cấu hình mặc định, kế hoạch cố định 43/47):
+
+- **Seed 1, lần vết SE.** Ô tô quay đầu 565 (`SE_SE_k4`, sublane 8–9) tới vạch lúc pha HDT sắp hết. Nó đứng 7,0 m
+  trước vạch (tính từ tâm xe) suốt đèn đỏ. Sang xanh nó còn chờ thêm 8 s trước vạch (`minor_wait`, luật cả đường), vào
+  connector được 4,5 m rồi đứng 26 s. Ô tô quay đầu 575 bám nó (`seam_follow`) và đứng ở vạch suốt phần còn lại của pha.
+  Cả hai chỉ quay đầu được khi đèn vàng cắt dòng đi thẳng từ NW. Từ lúc 575 đứng ở vạch tới hết pha xanh, hàng sát
+  dải phân cách SE dài 32–35 m và trong nút chỉ có 0–1 xe rẽ trái SE. Sau pha, hàng dài 48 m.
+- **Seed 3, NW.** Hàng sát dải phân cách lúc NW đèn vàng dài dần 22 → 33 → 45 → 39 m (t = 536–806 s). Ở hai lần đầu,
+  một ô tô quay đầu đứng 25–27 s trên `NW_NW_k4`. Ở lần thứ hai, ba xe rẽ trái đầu hàng đứng ở vạch 22–25 s. Sau đó
+  hàng tự xả.
+- **Đối chứng, seed 1, `p_uturn = 0`.** Hàng sát dải phân cách NW, SE lúc đèn vàng dài 0 m ở 29/32 lần đo. Lần dài nhất
+  53 m, xả hết ở pha sau.
+- Chưa dựng lại đúng cảnh trong ảnh. Seed 1, 2, 3 chạy 1.436 s (UI chỉ sinh demand cho 8.000 tick = 1.600 s), và lần nào
+  hàng cũng tự xả. Cần seed, lưu lượng và thời điểm của lần chạy trong ảnh. Chỉ cần chụp ô thông tin của UI.
+- Trong sim, thân xe không chồng nhau lần nào ở seed 1–3 (kiểm mỗi 25 tick). Các thân chồng nhau trong ảnh là lỗi vẽ,
+  xem "Việc nhỏ kèm theo".
+
+Thêm vào việc 1:
+
+- Hướng sửa phải tính cả ô tô quay đầu **thứ hai**. Xe này đứng ở vạch, trên sublane 8–9 của SE, nên chắn xe rẽ trái
+  dù chưa vào nút. Chỉ dời điểm chờ của xe đầu thì không đủ. Hai cách, chưa thử:
+  - không cho ô tô quay đầu thứ hai lên vạch khi xe trước còn chờ trong nút;
+  - cho xe rẽ trái đứng sau ô tô quay đầu vượt lên bằng sublane 10–11.
+- Chưa rõ vì sao 565 đứng cách vạch 7,0 m suốt đèn đỏ. Điểm dừng theo `_stop_position` cho ô tô vào khoảng 2,75–3,95 m.
+- Thêm vào "Xong khi": hàng sát dải phân cách NW, SE lúc đèn vàng không dài thêm qua 3 chu kỳ liên tiếp, ở seed 1–3,
+  trong 1.436 s.
 
 ### 2. Bám xe giữa hai connector khác nhau
 
@@ -137,6 +171,14 @@ Bản thử làm tăng phanh gấp và mới đo 2 seed: không bê nguyên vào
 - **Góc thân xe trên cua** (`_update_yaw`, code của Khai Tran). Xe ôm cua không lách vẫn bị vẽ lệch. Trung vị ở
   1 tick mỗi snapshot: quay đầu SE, NW 6–9° (tối đa 11°) với xe máy; rẽ phải 2,6°; rẽ trái 1,6°. Ở 5 tick, xe máy quay đầu ở
   SE, NW chạm giới hạn 30°. Đã chốt dùng `interp_yaw` của `main`; nên báo Khai Tran trước khi sửa.
+  - Thêm 03/12/2026, chưa đo: ảnh UI có ô tô vẽ xoay chéo giữa hàng NW, chồng lên xe đứng cạnh, trong khi thân xe trong
+    sim không chồng nhau (mục 1a). Cùng hàm: xe đứng yên giữ nguyên góc cũ, nên ô tô dừng giữa lúc dịch ngang vẫn được vẽ
+    lệch tới 0,3 rad. Góc thân ô tô 4,5 m khi đó chìa ra khoảng 0,7 m, trong khi khe ngang trong sim chỉ 0,1 m.
+- **Xe vẽ chồng nhau ở đầu nhánh** (UI, không riêng quay đầu). `roadPosition` trong `python-simulation/ui/observer.html`
+  kẹp `progress` vào `[0, total]`. Khi đầu đường còn xe, `_create_vehicle` trong `SIM` đặt xe mới ở vị trí âm (vòng
+  `position = min(...)` rồi `_clear_entry_position`). Mọi xe ở vị trí âm bị vẽ chồng lên nhau ở đầu nhánh, khớp với
+  hai ô tô chồng nhau ở đầu NW trong ảnh. Không cần hàng dài mới gặp: seed 2 có 1–2 xe ở vị trí âm ở SW, SE (3/64 lần đo).
+  Hướng sửa: không vẽ xe có `progress < 0`, ghi số xe đang chờ vào cạnh tên nhánh.
 - `MO_HINH_QUAY_DAU.md` còn ghi tỷ lệ xe nặng 0,03; mặc định mới là 0,015.
 - `scripts/measure_junction_negotiation.py` và `scripts/trace_gama_2025.py` dựng tên connector bằng `{arm}_{to_arm}`. Script đầu bỏ sót xe quay đầu; script sau chỉ cho GAMA, không có quay đầu.
 - `scripts/test_lvl_observer_ui.py::...::test_controls_with_mocked_dom_canvas_and_api` rớt ở cả hai nhánh trước merge và sau merge, cùng một lỗi.
