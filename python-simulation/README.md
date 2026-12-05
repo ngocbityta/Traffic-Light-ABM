@@ -320,7 +320,7 @@ Kiểm thử: `tests/test_heavy_vehicles_20261116.py`.
 
 Hướng đi thứ tư: quay đầu trong nút. Mã hướng trong file demand (cột thứ năm):
 0 trái, 1 phải, 2 thẳng, 3 quay đầu. Công thức, nguồn và giả định xem
-`docs/MO_HINH_QUAY_DAU.md`. Vị trí từng công thức trong code và phần
+`docs/QUAY_DAU.md` (bản chi tiết cũ: `git show 4064635:docs/MO_HINH_QUAY_DAU.md`). Vị trí từng công thức trong code và phần
 chưa làm ghi ở phụ lục B.
 
 - **Tỷ lệ:** `p_uturn=0.2/3` ≈ 0,067, bằng 1/3 tỷ lệ rẽ trái (`DEFAULT_UTURN_RATIO`, khóa `p_uturn` của
@@ -374,7 +374,7 @@ chưa làm ghi ở phụ lục B.
   không còn dừng êm được trước vùng đầu tiên, hoặc khi thân đã nằm trong một vùng có
   đối thủ **khác nhánh**; trừ khi đang bám sau xe rẽ trái cùng nhánh. Lý do: nhích từng vùng làm xe
   đứng giữa dòng đi thẳng (nút SE khoá 30–50 s ở 3000 xe/h).
-- **Chấp nhận khe** (30/11, `uturn_gap_v2`, `MO_HINH_QUAY_DAU.md` mục 7–11): với xe
+- **Chấp nhận khe** (30/11, `uturn_gap_v2`, `QUAY_DAU.md` mục 3; chi tiết ở bản cũ `MO_HINH_QUAY_DAU.md` mục 7–11): với xe
   đi thẳng, xe quay đầu đi khi **dám đi** và **đi được**, xét lại mỗi tick.
   - Dám đi: logit Vu & Shimizu (2010) của xe rẽ trái (giả định) trên khe dư nhỏ nhất
     của cả đường, so với một số ngẫu nhiên riêng của mỗi người lái.

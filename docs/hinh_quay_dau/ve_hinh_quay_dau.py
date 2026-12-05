@@ -1,4 +1,4 @@
-"""Hình minh họa cho MO_HINH_QUAY_DAU.md, vẽ từ hình học và số liệu thật của mô phỏng.
+"""Hình minh họa cho QUAY_DAU.md (và bản cũ MO_HINH_QUAY_DAU.md trong git), vẽ từ hình học và số liệu thật của mô phỏng.
 
 uv run --no-project --with matplotlib --with numpy --with pyproj --with shapely python ve_hinh_quay_dau.py
 """

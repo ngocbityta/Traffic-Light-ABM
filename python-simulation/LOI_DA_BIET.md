@@ -4,14 +4,14 @@ Cập nhật 01/12/2026, sau khi merge `main` (`b262917`) vào `feat/uturn-model
 Chạy toàn bộ test (`cd python-simulation && python -m pytest -q`): 2 fail (mục 4).
 Mục 1 là lý do một luật đang bị tắt. Mục 2 và 3 là trạng thái trước merge này, giữ để
 tra cứu: test ở mục 2 và test `EvasionTests` ở mục 3 nay đã qua. Việc sắp làm:
-`docs/KE_HOACH_QUAY_DAU.md`.
+`docs/QUAY_DAU.md` mục 9.
 
 ## 1. Luật "dịch ngang gắn với quãng tiến" đang tắt
 
 **Hiện trạng.** Cờ `LATERAL_FORWARD_TIE = False` trong
 `simulation/python_simulation/python_sim.py`. Dịch ngang chạy như nhánh `main`:
 theo thời gian, kể cả khi xe đứng, chỉ bị chặn nếu sắp đè lên xe khác. Luật được
-thêm ngày 29/11 (`MO_HINH_QUAY_DAU.md`, mục 3.3) chỉ chạy khi bật cờ.
+thêm ngày 29/11 (`MO_HINH_QUAY_DAU.md` bản cũ trong git, mục 3.3) chỉ chạy khi bật cờ.
 
 **Lỗi khi bật.** 6 test của `main` fail:
 
@@ -83,4 +83,4 @@ Chưa tìm nguyên nhân.
 
 Test đầu: code sau merge chạy với dòng xe cũ (3 % xe nặng) chỉ chắn 1,6 s và có 1 xe đứng ≥ 20 s,
 nên 26,4 s lộ ra do dòng xe mới (1,5 %), không phải do merge làm hỏng code. Test sau dựa vào vài sự
-kiện hiếm ở một seed. `main` không có hai test này. Xem `docs/KE_HOACH_QUAY_DAU.md`, việc 1 và 6.
+kiện hiếm ở một seed. `main` không có hai test này. Xem `docs/QUAY_DAU.md` mục 9 (kế hoạch cũ: `git show 4064635:docs/KE_HOACH_QUAY_DAU.md`, việc 1 và 6).
