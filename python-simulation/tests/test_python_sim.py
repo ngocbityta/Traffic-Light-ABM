@@ -2,6 +2,7 @@
 
 import unittest
 import csv
+import types
 import tempfile
 from pathlib import Path
 import math
@@ -30,9 +31,11 @@ class LeVanLuongTests(unittest.TestCase):
 
     def test_geometry_and_empty_network_phase(self):
         roads = road_lengths()
-        # 4 approaches, 4 exits, 12 connectors and 23 U-turn connectors (one
-        # per arm and exit offset k, 30/11/2026).
-        self.assertEqual(len(roads), 43)
+        # 4 approaches, 4 exits, 12 connectors, 23 U-turn connectors (one
+        # per arm and exit offset k, 30/11/2026) and 8 swing connectors that
+        # only a retargeted U-turner uses (04/12/2026).
+        self.assertEqual(len(roads), 51)
+        self.assertEqual(sum(1 for r in roads.values() if r.get("swing")), 8)
         self.assertEqual({roads[f"{arm}_in"]["kind"] for arm in ("NE", "SE", "SW", "NW")},
                          {"approach"})
         # Fixed plan without yellow under default all_red=0.0 (50 s LVL, 40 s HDT).
@@ -289,12 +292,20 @@ class LeVanLuongTests(unittest.TestCase):
         self.assertAlmostEqual(vehicle.speed,
                                crossing_speed + new_acceleration * remaining)
         # Progress is measured on the connector's reference line; the
-        # vehicle's own sublane path is ``scale`` times as long.
-        scale = sim._curve_profile("NE_SW", vehicle.seam_shift)[1][0]
+        # vehicle's own sublane path is ``scale`` times as long. With
+        # ``curve_kinematics_fix`` that scale is integrated over the distance
+        # of the step (not the scale of the first interval alone), so it is
+        # asked of the simulator's own ``_path_scale`` at the seam.
+        new_distance = (crossing_speed * remaining +
+                        0.5 * new_acceleration * remaining ** 2)
+        at_seam = types.SimpleNamespace(
+            conn_road=vehicle.conn_road, approach_end=vehicle.approach_end,
+            connector_end=vehicle.connector_end, current_lateral_shift=vehicle.seam_shift,
+            position=vehicle.approach_end + vehicle.seam_progress, speed=vehicle.speed)
+        scale = sim._path_scale(at_seam, new_distance)
         self.assertAlmostEqual(vehicle.position,
                                vehicle.approach_end + vehicle.seam_progress +
-                               (crossing_speed * remaining +
-                                0.5 * new_acceleration * remaining ** 2) / scale)
+                               new_distance / scale)
 
     def test_blocked_follower_speed_matches_capped_displacement(self):
         sim = LeVanLuongSimulator(flow_per_approach=0)

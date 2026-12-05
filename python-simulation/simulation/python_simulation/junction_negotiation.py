@@ -54,6 +54,9 @@ CLAIM_FOE_SPEED = 2.0
 # movement id -> corridor (pure function of the string; read ~10^4 times a tick)
 _CORRIDORS: dict[str, str] = {}
 INF = math.inf
+# Counters of the claims of a creeping U-turner (``uturn_creep_claim``), undone
+# with the claims when it holds instead.
+_CLAIM_STATS = ("uturn_claim", "uturn_claim_right", "uturn_claim_held")
 
 
 @dataclass(frozen=True)
@@ -209,6 +212,15 @@ class Agent:
     # An off-median U-turning car crosses its own arm's left-turn corridor
     # immediately after the stop line, even when that corridor is empty.
     uturn_wait_line: float = INF
+    # The signal of the arm is plain green: not yellow (a "go" decision of the
+    # yellow phase) and not all-red. Read by the creeping U-turner that claims
+    # the lane (``NegotiationParams.uturn_creep_claim``, 05/12/2026) only.
+    clean_green: bool = True
+    # Seconds of green left, yellow not counted (``SimulatorAdapter`` reads
+    # ``sim._green_remaining()``); inf when unknown. Read by the creeping
+    # U-turner (``uturn_creep_claim``, 05/12/2026): it does not move past its
+    # stop line unless the green lasts for the whole turn.
+    green_left: float = INF
 
     @property
     def back(self):
@@ -396,6 +408,79 @@ class NegotiationParams:
     uturn_gap_v2: bool = True
     uturn_safe_decel: float = 3.0
     uturn_ewt_max: float = 40.0
+    # U-turn phase 2, creeping (04/12/2026, MO_HINH_QUAY_DAU.md 11.3 and
+    # docs/KE_HOACH_QUAY_DAU.md item 1). Instead of the stop-line wait line and
+    # the whole-path rule (which kept off-median cars at the line through whole
+    # green phases), a U-turner may hold only before the same-arm left-turn
+    # corridor or with its tail clear of it (front >= H1 = left_end + length +
+    # ``uturn_hold_margin``). It goes when it can take every zone up to H1, takes
+    # the zones beyond zone by zone, and after standing ``uturn_force_after``
+    # seconds at its hold point forces the through vehicles that can still
+    # brake (lan dong). False: the rule before 04/12/2026, bit for bit.
+    uturn_creep: bool = True
+    uturn_hold_margin: float = 0.3
+    uturn_force_after: float = 3.0
+    # Experimental, off (not part of the spec): the patience rule also gives
+    # way to a right turner that has not committed and can still brake.
+    uturn_force_right: bool = False
+    # Experimental, off: the early commit (C_A) also fires once the front of a
+    # creeping U-turner is past the start of the left-turn corridor, where it
+    # may not stand, not only when it can no longer stop comfortably.
+    uturn_commit_entry: bool = False
+    # U-turn target lane (04/12/2026, MO_HINH_QUAY_DAU.md 4.5). A U-turner that
+    # stands at its first hold point (``can_hold``) on green and has been held
+    # ``uturn_retarget_after`` seconds since it got there or since its last
+    # retarget asks the simulator for the next option nearer the median with the
+    # same start lane (``SimulatorAdapter`` applies it, ``stats["uturn_retarget"]``
+    # counts it). Needs ``uturn_creep``. False: the creeping rule alone, bit for bit.
+    # Default False since 04/12/2026: with it on the swing connectors share the
+    # left-turn corridor and the 7,180-tick probes got worse.
+    uturn_retarget: bool = False
+    uturn_retarget_after: float = 2.0
+    # U-turner that creeps into the box and claims the lane (05/12/2026, user
+    # request "nhich dan va xin lan", cf. the cooperative merging of Hidas 2005:
+    # the merging driver asks, the other one yields if the deceleration it
+    # needs is acceptable). Needs ``uturn_creep``. While its arm is plain green
+    # (or once it is past its stop line) a U-turner no longer waits before the
+    # same-arm left-turn corridor for the whole segment (all-or-nothing up to
+    # H1, ``uturn_hold_margin``, ``uturn_force_after``): it takes the zones
+    # one by one and stops ``min_gap`` before the first one it cannot take.
+    # A zone blocked by the gap model (``gap``/``unsafe``) of a through vehicle
+    # of the main stream, or by a right turner that has not committed, becomes
+    # "forced" (the foe is given a stop point before the zone, the reverse-claim
+    # machinery of the left turners) as soon as the front of the U-turner is
+    # within ``uturn_claim_distance`` metres of it (of the first zone of the
+    # run of zones it cannot clear one by one, ``_claim_origin``) and the foe
+    # can still stop at ``logit_force_decel_share`` of its emergency
+    # deceleration. Never claimed:
+    # left turners, clearing or leftover vehicles, committed vehicles, other
+    # minors, vehicles that cannot stop. While a zone ahead is blocked (decided,
+    # not merely "approach") or taken by a claim, the speed of the U-turner is
+    # capped at ``uturn_creep_speed`` m/s (``creep_caps``, read by the
+    # simulator). False: the creeping rule of 04/12/2026, bit for bit.
+    uturn_creep_claim: bool = False
+    uturn_creep_speed: float = 1.0
+    uturn_claim_distance: float = 2.0
+    # Creeping into the same-arm left-turn corridor (05/12/2026, part of
+    # ``uturn_creep_claim``). True: a U-turner enters a zone of that corridor
+    # whenever the zone's verdict is "ok" (a claim counts), zone by zone.
+    # False: it holds before the corridor (``_left_span``: its start minus
+    # ``min_gap``, or the stop line when the corridor starts there) unless
+    # every zone ahead of it can be taken now, so it goes through in one move.
+    uturn_creep_into_left: bool = True
+    # A left-turning motorbike that stands before (or just past) its stop line
+    # with a standing or creeping U-turner of its arm in a zone of its path
+    # does not wait for it (05/12/2026, part of ``uturn_creep_claim``; it does
+    # nothing without it): it moves one or two sublanes sideways, inside the
+    # left-turn corridor of its approach, to the nearest sublane that is free
+    # of other bodies and whose left-turn path meets no zone with the body of
+    # that U-turner (``SimulatorAdapter._left_shift``). Once per rider and
+    # U-turner. Cars and heavy vehicles wait. False: today's behavior, bit for bit.
+    # OFF by default (05/12/2026): on 4 seeds of 7180 ticks it made things worse
+    # than the combined mode without it (passed 18201 vs 18355, long box stands
+    # 146 vs 89, hard brakes 654 vs 564, worst left-block 58 s vs 26 s on seed 5
+    # for 50 shifts), so it is an option: ``negotiation_params={"uturn_left_shift": True}``.
+    uturn_left_shift: bool = False
 
     def __setstate__(self, state):
         # Older workers used the unbounded left queue and fixed through lanes.
@@ -410,6 +495,18 @@ class NegotiationParams:
         self.__dict__.setdefault("claim_withdraw_after", -1.0)
         self.__dict__.setdefault("claim_clear_check", False)
         self.__dict__.setdefault("through_rows_wide", False)
+        self.__dict__.setdefault("uturn_creep", False)
+        self.__dict__.setdefault("uturn_hold_margin", 0.3)
+        self.__dict__.setdefault("uturn_force_after", 3.0)
+        self.__dict__.setdefault("uturn_force_right", False)
+        self.__dict__.setdefault("uturn_commit_entry", False)
+        self.__dict__.setdefault("uturn_retarget", False)
+        self.__dict__.setdefault("uturn_retarget_after", 2.0)
+        self.__dict__.setdefault("uturn_creep_claim", False)
+        self.__dict__.setdefault("uturn_creep_speed", 1.0)
+        self.__dict__.setdefault("uturn_claim_distance", 2.0)
+        self.__dict__.setdefault("uturn_creep_into_left", True)
+        self.__dict__.setdefault("uturn_left_shift", False)
 
 
 def travel_time(distance, v0, accel, vmax):
@@ -533,6 +630,22 @@ class JunctionNegotiator:
         # the value used by the last ``_uturn_path`` call.
         self._uturn_ewt: dict[str, float] = {}
         self._uturn_ewt_now = None
+        # Creeping U-turns (04/12/2026): ``left_bands(arm)`` returns the movement
+        # ids (sublane bands, motorbike and car) of the same-arm left-turn
+        # corridor; set by SimulatorAdapter. None: no corridor is known, every
+        # U-turner then creeps zone by zone from the start (no segment).
+        self.left_bands: Callable[[str], Iterable[str]] | None = None
+        self._left_spans: dict[tuple[str, str], tuple[float, float] | None] = {}
+        # U-turners (vids) that ask for their next, nearer target this tick
+        # (``NegotiationParams.uturn_retarget``); read by SimulatorAdapter.
+        self.retarget_requests: set[str] = set()
+        # Speed caps (m/s) of the U-turners that creep this tick, {vid: cap}
+        # (``NegotiationParams.uturn_creep_claim``); read by SimulatorAdapter.
+        self.creep_caps: dict[str, float] = {}
+        # Claims a creeping U-turner holds (05/12/2026): (U-turner vid, foe vid)
+        # pairs it claimed and keeps until its tail has cleared the zone, the
+        # foe is in the zone, or it loses its green before the line.
+        self._uturn_claims: set[tuple[str, str]] = set()
 
     # ------------------------------------------------------------ helpers
     @cython.annotation_typing(True)
@@ -786,7 +899,94 @@ class JunctionNegotiator:
             last_back = min(last_back, g.back)
         return f.front - last_back
 
-    def _uturn_path(self, m: Agent, items, leader, first_over, agents):
+    def _left_span(self, m: Agent):
+        """(first, last) coordinate on the path of ``m`` of the zones it shares
+        with the paths of the same-arm left-turn corridor, or None (04/12/2026,
+        MO_HINH_QUAY_DAU.md 11.3).
+
+        STATIC: every sublane of the corridor, motorbike and car bands, whether
+        or not a left turner is there now, so the hold positions of a U-turner
+        do not depend on who happens to be waiting. ``last`` is ``left_end``:
+        a body whose back is past it is clear of the corridor. Cached per
+        movement id (a pure function of the geometry)."""
+        cache = self.__dict__.setdefault("_left_spans", {})
+        key = (m.arm, m.movement)
+        span = cache.get(key, False)
+        if span is False:
+            bands = getattr(self, "left_bands", None)
+            lo, hi = INF, -INF
+            for band in (bands(m.arm) if bands is not None else ()):
+                for z in self.zones.zones(m.movement, band):
+                    lo, hi = min(lo, z.a_in), max(hi, z.a_out)
+            span = cache[key] = (lo, hi) if hi > -INF else None
+        return span
+
+    @staticmethod
+    def _claim_origin(m, q, ahead):
+        """Where the run of zones that ends at ``q`` begins (coordinate on the
+        path of ``m``), for the claim distance of ``uturn_creep_claim``
+        (05/12/2026). Zone ``z`` ahead belongs to the run when ``m`` cannot
+        clear it before it stands ``min_gap`` before the next zone: it would
+        stand inside ``z`` (the rule of ``claim_clear_check``), so it holds
+        its wait point before the first zone of the run, and that is where it
+        asks for the lane. A single zone is its own run: ``q.a_in``."""
+        start = q.a_in
+        reach = m.length + m.min_gap
+        moved = True
+        while moved:
+            moved = False
+            for z in ahead:
+                if z.a_in < start and z.a_out + reach > start:
+                    start = z.a_in
+                    moved = True
+        return start
+
+    def _holds_claim(self, m, f, q, held):
+        """The claim of ``m`` on ``f`` that it holds from an earlier tick still
+        stands on zone ``q`` (``uturn_creep_claim``, 05/12/2026): until the foe
+        is in the zone, or can no longer stop even at its emergency
+        deceleration. (The claim ends elsewhere when the tail of ``m`` has
+        cleared the zone: the zone is then no longer in ``items``.)"""
+        return ((m.vid, f.vid) in held and not self.in_zone(f, q.b_in, q.b_out) and
+                self.can_stop(f, q.b_in))
+
+    def _claims(self, m, f, q, mode, in_path, ahead, asking, plain_green):
+        """May ``m`` claim zone ``q`` from ``f`` now (new claim, 05/12/2026)?
+
+        A through vehicle blocked by the gap model alone (``mode`` gap or
+        unsafe, in the U-turn path) and within ``uturn_claim_distance`` of the
+        first zone of its run: the foe can still stop at
+        ``logit_force_decel_share`` of its emergency deceleration. A right
+        turner that has not committed (``uturn_yield``): while ``m`` is at the
+        head on plain green (``asking``) it can stop at its comfortable
+        deceleration, from any distance; on a yellow "go" the first rule
+        applies to it. Never a foe in the zone."""
+        if self.in_zone(f, q.b_in, q.b_out):
+            return False
+        p = self.p
+        if mode in ("gap", "unsafe"):
+            return (in_path and
+                    self._claim_origin(m, q, ahead) - m.front <= p.uturn_claim_distance and
+                    self.can_stop(f, q.b_in, p.logit_force_decel_share * f.max_decel))
+        if mode == "uturn_yield" and f.turn == "right" and f.commit_time is None:
+            if plain_green:
+                return asking and self.can_stop(f, q.b_in, f.decel)
+            return (self._claim_origin(m, q, ahead) - m.front <= p.uturn_claim_distance and
+                    self.can_stop(f, q.b_in, p.logit_force_decel_share * f.max_decel))
+        return False
+
+    def _uturn_clear_time(self, m):
+        """Conservative time for ``m`` to clear its whole U-turn path from its
+        state: the path left plus its own length, accelerating at its accel up
+        to its curve cap (``desired``). 0 without a path table."""
+        scale = m.path_scale
+        if scale is None:
+            return 0.0
+        end = (len(scale) - 1) * m.scale_step
+        return travel_time(self.path_distance(m, end) + m.length, m.speed,
+                           m.accel, m.desired)
+
+    def _uturn_path(self, m: Agent, items, leader, first_over, agents, z_hold=INF):
         """Verdicts of U-turner ``m`` for the main-stream foes (group C of
         MO_HINH_QUAY_DAU.md section 6) among ``items``: {index in items:
         (verdict, mode)}. Pairs of other groups are left to ``zone_verdict``.
@@ -799,7 +999,12 @@ class JunctionNegotiator:
         # Z_1: first zone ahead among ALL items (MO_HINH 11.1), unfiltered.
         z1 = min((q.a_in for q, _ in items if not self.in_zone(m, q.a_in, q.a_out)),
                  default=INF)
-        if p.uturn_whole_path and m.front < m.uturn_wait_line:
+        if z_hold < INF:
+            # Creeping U-turn that can still hold before the corridor: the
+            # first point it keeps clear is the start of the same-arm left-turn
+            # corridor (it decides there, as it did at the wait line).
+            z1 = min(z1, z_hold)
+        elif p.uturn_whole_path and not p.uturn_creep and m.front < m.uturn_wait_line:
             z1 = min(z1, m.uturn_wait_line)
         for i, (q, f) in enumerate(items):
             if self.in_zone(m, q.a_in, q.a_out):
@@ -1191,6 +1396,10 @@ class JunctionNegotiator:
         agents = list(agents)
         stop = {ag.vid: (INF, 0.0) for ag in agents}
         live = {ag.vid for ag in agents}
+        self.retarget_requests = set()
+        self.creep_caps = {}
+        held_claims = self.__dict__.setdefault("_uturn_claims", set())
+        held_now = set()
         self._accepted = {k for k in self._accepted if k[0] in live and k[1] in live}
         self._seen_gaps = {k for k in self._seen_gaps if k[0] in live and k[1] in live}
         self._conceded = {k for k in self._conceded if k[0] in live and k[1] in live}
@@ -1423,6 +1632,16 @@ class JunctionNegotiator:
                 self._hard_held.setdefault(second.vid, []).append(first)
         active = [ag for ag in agents if not ag.passive and ag.vid not in pending_ids]
         diverge_followers = {d.second for d in decisions if d.reason == "diverge"}
+        # A U-turner does not wait for a foe that stands behind it on a diverging
+        # path (04/12/2026, ``uturn_retarget``): the foe cannot pass it, and
+        # the two wait for each other for good (a left turner behind a car that
+        # retargeted to a swing connector, whose arc crosses the left turn
+        # deeper in the junction: seed 1, car 1112 at NW stood 270 s).
+        diverge_behind = {}
+        if self.p.uturn_retarget:
+            for d in decisions:
+                if d.reason == "diverge":
+                    diverge_behind.setdefault(d.first, set()).add(d.second)
         first_over = {}   # foe vid -> minors that go ahead of it this tick
         claimed = []      # (minor, zones on its path it may enter this tick)
         # Riders that actually stopped at the opposing stream form a front
@@ -1466,8 +1685,36 @@ class JunctionNegotiator:
             items = []  # (zone on m's path, foe)
             m_corridor, m_arm, m_movement = m.corridor, m.arm, m.movement
             m_uturn = m.turn == "uturn"
+            # Creeping U-turn (04/12/2026): holds only before the same-arm
+            # left-turn corridor or with its tail clear of it, goes when the
+            # segment up to H1 is free, forces after ``uturn_force_after`` s
+            # (MO_HINH_QUAY_DAU.md 11.3; replaces the wait line and the
+            # whole-path rule below).
+            creep = m_uturn and self.p.uturn_creep
+            # Creeping and claiming (05/12/2026, ``uturn_creep_claim``): no
+            # segment and no hold point, zone by zone along the whole path;
+            # on while its arm is plain green or once it is inside the box.
+            claim_on = (creep and self.p.uturn_creep_claim and
+                        ((m.arm_green and m.clean_green) or m.on_junction))
+            # Plain green (not a yellow "go"): the early, gentle yield of
+            # right turners and the green left for the whole turn count only
+            # then. ``asking``: at the head, within the claim distance of the
+            # stop line or past it.
+            plain_green = claim_on and m.arm_green and m.clean_green
+            asking = plain_green and m.front >= -self.p.uturn_claim_distance
+            # D1: it does not move past its stop line unless the green lasts
+            # for the whole turn (path left plus its own length, accelerating
+            # at its accel up to its curve cap; the yellow is not counted).
+            # Only while it can still stop at its comfortable deceleration.
+            line_hold = (plain_green and not m.on_junction and m.green_left < INF and
+                         m.front < 0.0 and m.speed * m.speed / (2.0 * max(m.decel, 0.1))
+                         <= -m.front + 0.05 and
+                         m.green_left < self._uturn_clear_time(m))
+            claims_on = claim_on and not line_hold
+            wait_line = INF if creep else m.uturn_wait_line
+            behind = diverge_behind.get(m.vid, ()) if m_uturn else ()
             for f in active + [c for c, _ in claimed]:
-                if f is m or f.corridor == m_corridor:
+                if f is m or f.corridor == m_corridor or f.vid in behind:
                     continue
                 # Same approach: car following, except where a U-turn path
                 # crosses another path of its arm (a car U-turning from
@@ -1504,8 +1751,14 @@ class JunctionNegotiator:
             if not items:
                 ewt_store.pop(m.vid, None)
                 start_neighbours(m)
+                if line_hold:
+                    # D1 with nothing in the way: it still waits at the line.
+                    self.stats["uturn_green_hold"] = self.stats.get("uturn_green_hold", 0) + 1
+                    self.stats["minor_wait"] += 1
+                    stop[m.vid] = (min(0.0, stop[m.vid][0]), 0.0)
+                    continue
                 if m.on_junction and (not m_uturn or (
-                        self.p.uturn_whole_path and m.front >= m.uturn_wait_line
+                        self.p.uturn_whole_path and m.front >= wait_line
                         and m.vid not in diverge_followers and not m.stalled)):
                     # A U-turner does not commit on seeing no foe, nor just
                     # for having rolled over the line (MO_HINH_QUAY_DAU.md
@@ -1528,7 +1781,10 @@ class JunctionNegotiator:
                     leader = g
                 if m.turn != "left":
                     break
-            target, taken, blocker = INF, [], None
+            target, taken, blocker = (0.0 if line_hold else INF), [], None
+            if line_hold:
+                self.stats["uturn_green_hold"] = self.stats.get("uturn_green_hold", 0) + 1
+            cand_pairs = set()
             # A U-turn goes only when it can take every zone still ahead of
             # it (all-or-nothing, see below): remember what this pass adds so
             # it can be undone.
@@ -1544,10 +1800,64 @@ class JunctionNegotiator:
             # is not an edge ``_break_cycles`` can see (seed 2: the SE box
             # locked for 2 min, 29/11/2026).
             led = m.vid in diverge_followers
-            commit_now = m_uturn and self.p.uturn_whole_path and entered and not led
+            commit_now = (m_uturn and (self.p.uturn_whole_path or creep) and entered and
+                          not led)
             ahead = [q for q, _ in items if not self.in_zone(m, q.a_in, q.a_out)]
-            all_or_nothing = (m_uturn and self.p.uturn_whole_path and not commit_now and
-                              bool(ahead) and self.can_stop(m, ahead[0].a_in))
+            # Creeping U-turn (04/12/2026): the corridor of the same-arm left
+            # turns ends at ``left_end``; the first hold position past it is
+            # H1 = left_end + length + margin (front coordinate), the other one
+            # lies before the first corridor zone (``hold``). The segment is
+            # every zone ahead that starts before H1. A U-turner that can still
+            # stop before the corridor goes only if it can take the whole
+            # segment (all-or-nothing up to H1, not to the end of the path);
+            # past that point it may not stop between the corridor and H1
+            # either, so a blocked segment zone no longer holds it (it goes,
+            # the foe yields if it can). Zones beyond H1 are taken one by one
+            # like a left turner's. No corridor (median-side motorbikes): it
+            # creeps zone by zone from the start.
+            into_left = self.p.uturn_creep_into_left
+            span = (self._left_span(m) if creep and not claim_on else None)
+            # D2: not creeping into the same-arm left-turn corridor
+            # (``uturn_creep_into_left`` False): it holds before it, at
+            # ``d2_hold``, unless every zone ahead can be taken now.
+            d2_hold = INF
+            if claims_on and not into_left:
+                corridor_span = self._left_span(m)
+                if corridor_span is not None:
+                    hp = corridor_span[0] - m.min_gap
+                    hp = hp if hp > 0.0 else 0.0
+                    if (m.front <= hp + 0.05 and m.speed * m.speed /
+                            (2.0 * max(m.decel, 0.1)) <= hp - m.front + 0.05):
+                        d2_hold = hp
+            hold, h1 = INF, -INF   # h1 = -inf: no segment
+            seg_ahead, can_hold, creep_go, force_now = [], False, False, False
+            if span is not None:
+                hold = span[0]
+                h1 = span[1] + m.length + self.p.uturn_hold_margin
+                seg_ahead = [q for q in ahead if q.a_in - m.min_gap < h1]
+                can_hold = bool(seg_ahead) and self.can_stop(
+                    m, min(ahead[0].a_in, hold))
+                creep_go = bool(seg_ahead) and not can_hold and not commit_now
+                # R4, lan dong: standing at its hold point on green for
+                # ``uturn_force_after`` s (``hold_time``: seconds held at low
+                # speed by a conflict, a counter the adapter keeps), a U-turner
+                # forces the through vehicles that can still brake.
+                at_hold = (can_hold and m.arm_green and m.speed < 0.5 and
+                           not m.stalled and
+                           min(ahead[0].a_in, hold) - m.min_gap - m.front
+                           <= 1.5 + m.min_gap)
+                force_now = at_hold and m.hold_time >= self.p.uturn_force_after
+                # Retarget (04/12/2026): held at hold point 1 on green for
+                # ``uturn_retarget_after`` s and still on its approach road (a
+                # candidate: ``decide`` keeps it only if it is held this tick).
+                if (self.p.uturn_retarget and at_hold and m.road.endswith("_in") and
+                        m.hold_time >= self.p.uturn_retarget_after):
+                    self.retarget_requests.add(m.vid)
+            if creep:
+                all_or_nothing = not commit_now and can_hold
+            else:
+                all_or_nothing = (m_uturn and self.p.uturn_whole_path and not commit_now and
+                                  bool(ahead) and self.can_stop(m, ahead[0].a_in))
             if commit_now:
                 # Its body is in a zone of another arm (C_B, MO_HINH_QUAY_DAU.md
                 # section 11.5) and it is not following a diverging leader: from
@@ -1559,18 +1869,64 @@ class JunctionNegotiator:
                 self.stats["uturn_committed"] = self.stats.get("uturn_committed", 0) + 1
             n_edges0, n_forced0 = len(edges), len(self.forced_events)
             stats0 = (self.stats["forced"], self.stats["group"])
+            claim_stats0 = {k: self.stats[k] for k in _CLAIM_STATS if k in self.stats}
             rev_claims = []
             # Verdicts of the main-stream foes of a U-turner (MO_HINH 6-11);
             # the other pairs go through ``zone_verdict``.
             self._uturn_ewt_now = None
-            path = (self._uturn_path(m, items, leader, first_over, agents)
+            path = (self._uturn_path(m, items, leader, first_over, agents,
+                                     hold if can_hold else INF)
                     if m_uturn and uturn_v2 and self.p.gap_model == "logit" else {})
-            blocked_any = kdk = False
+            blocked_any = kdk = patience = undone = False
+            claim_keys, held_keys = set(), set()
+            decided_block, claim_used = False, False
             for idx, (q, f) in enumerate(items):
                 if q.a_in >= target:
                     break
                 verdict, mode = path.get(idx) or self.zone_verdict(
                     m, f, q, leader, first_over)
+                in_segment = q.a_in - m.min_gap < h1
+                if (force_now and in_segment and verdict == "block" and
+                        ((mode in ("gap", "unsafe") and idx in path) or
+                         (mode == "uturn_yield" and f.turn == "right" and
+                          self.p.uturn_force_right and f.commit_time is None)) and
+                        not self.in_zone(f, q.b_in, q.b_out) and
+                        self.can_stop(f, q.b_in,
+                                      self.p.logit_force_decel_share * f.max_decel)):
+                    # A through vehicle of the main stream that blocks by the gap
+                    # model alone (R4); never a left turner of its arm, another
+                    # minor, a committed or clearing vehicle (MO_HINH 12.1-12.2:
+                    # the held vehicle stops or evades). ``uturn_force_right``
+                    # (experimental, off) adds a right turner that has not
+                    # committed.
+                    verdict, mode, patience = "ok", "forced", True
+                elif claims_on and verdict == "block" and (
+                        self._holds_claim(m, f, q, held_claims) or
+                        self._claims(m, f, q, mode, idx in path, ahead, asking, plain_green)):
+                    # Claim (05/12/2026): the creep itself is the request, no
+                    # hold-time wait and no hold point. A through vehicle of
+                    # the main stream blocked by the gap model alone (within
+                    # ``uturn_claim_distance`` of the zone, and the foe can
+                    # still stop at ``logit_force_decel_share`` of its
+                    # emergency deceleration), or a right turner that has not
+                    # committed (early and gentle: m at the head asks, the
+                    # right turner can stop at its comfortable deceleration)
+                    # gets a stop point before the zone (the reverse claim
+                    # below), or evades. Never a left turner of any arm,
+                    # another minor, a committed, clearing or leftover
+                    # vehicle, nor one that cannot stop. A claim holds: while
+                    # the pair keeps it (``_uturn_claims``) the verdict stays
+                    # "forced" whatever m's speed or distance, so the car does
+                    # not stutter.
+                    held = (m.vid, f.vid) in held_claims
+                    verdict, mode = "ok", "forced"
+                    claim_keys.add((id(q), f.vid))
+                    if held:
+                        held_keys.add((id(q), f.vid))
+                    cand_pairs.add((m.vid, f.vid))
+                elif (claims_on and (m.vid, f.vid) in held_claims and verdict == "ok" and
+                        not self.in_zone(f, q.b_in, q.b_out)):
+                    cand_pairs.add((m.vid, f.vid))
                 if verdict != "ok":
                     blocked_any = True
                 if verdict != "ok" and mode == "clearing":
@@ -1586,9 +1942,20 @@ class JunctionNegotiator:
                     else:
                         taken.append(q)
                     continue
-                if not self.can_stop(m, q.a_in) and (
+                if (creep_go and in_segment and f.turn == "through" and f.arm_green and
+                        f.commit_time is None and not self.in_zone(f, q.b_in, q.b_out)):
+                    # Past its last hold position: it may not stand between the
+                    # corridor and H1, so it goes on if a through vehicle of the
+                    # main stream can brake for it (as forced left turners do)
+                    # or it gets there first. Any other foe: as before.
+                    go = (self.can_stop(f, q.b_in, self.p.logit_force_decel_share *
+                                        f.max_decel) or
+                          self.arrival(m, q.a_in) < self.arrival(f, q.b_in))
+                else:
+                    go = not self.can_stop(m, q.a_in) and (
                         self.can_stop(f, q.b_in) or
-                        self.arrival(m, q.a_in) < self.arrival(f, q.b_in)):
+                        self.arrival(m, q.a_in) < self.arrival(f, q.b_in))
+                if go:
                     # Too close to stop: it goes, the foe must yield if it can.
                     # That is not GO on the whole path, so it is no C_A
                     # (MO_HINH 11.5, formula 51).
@@ -1598,6 +1965,7 @@ class JunctionNegotiator:
                     taken.append(q)
                     continue
                 target = min(target, q.a_in - m.min_gap)
+                decided_block = decided_block or mode != "approach"
                 if (blocker is None and m.turn == "left" and m.on_junction and
                         m.speed < 0.5 and f.turn == "through" and f.arm_green and
                         q.kind == "cross" and target - m.front <= 1.0):
@@ -1621,11 +1989,18 @@ class JunctionNegotiator:
                 # A minor already stopped against a downstream wait point
                 # cannot clear earlier zones: withdraw ahead/forced/group
                 # claims that pin foes behind that stop.
-                for q, f, _ in rev_claims:
+                keep = []
+                for q, f, mode in rev_claims:
+                    if q.a_in - m.min_gap < h1:
+                        # Creeping U-turn: standing in the segment is the point
+                        # (R3), the held vehicle stops or evades.
+                        keep.append((q, f, mode))
+                        continue
                     target = min(target, q.a_in - m.min_gap)
+                    decided_block = True
                     blocker = blocker or f
                     minor_waits.append((f, m))
-                rev_claims = []
+                rev_claims = keep
             if (math.isfinite(target) and rev_claims and withdraw_after >= 0.0 and
                     self.p.claim_clear_check):
                 # Nor does a minor force its way into a zone it cannot leave
@@ -1640,9 +2015,11 @@ class JunctionNegotiator:
                     changed = False
                     for q, f, mode in rev_claims:
                         if (mode == "forced" and q.a_out + m.length + m.min_gap > target and
+                                q.a_in - m.min_gap >= h1 and
                                 not self.in_zone(m, q.a_in, q.a_out) and
                                 self.can_stop(m, q.a_in)):
                             target = min(target, q.a_in - m.min_gap)
+                            decided_block = True
                             blocker = blocker or f
                             kept = []
                             for c in rev_claims:
@@ -1667,9 +2044,28 @@ class JunctionNegotiator:
                 if mode in ("forced", "group"):
                     self.stats[mode] += 1
                     self.forced_events.append((now, m.vid))
+                    if claim_keys and (id(q), f.vid) in claim_keys:
+                        if (id(q), f.vid) in held_keys:
+                            # A claim held from an earlier tick: no new
+                            # request, no creep cap.
+                            self.stats["uturn_claim_held"] = (
+                                self.stats.get("uturn_claim_held", 0) + 1)
+                        else:
+                            claim_used = True
+                            self.stats["uturn_claim"] = self.stats.get("uturn_claim", 0) + 1
+                            if f.turn == "right":
+                                self.stats["uturn_claim_right"] = (
+                                    self.stats.get("uturn_claim_right", 0) + 1)
                 taken.append(q)
-            if all_or_nothing and math.isfinite(target):
-                # Wait for the whole path (29/11/2026). A U-turn crosses a
+            granted = list(rev_claims) if cand_pairs else ()
+            # D2: before the same-arm left-turn corridor with a blocked zone
+            # ahead it holds there instead of creeping in (nothing is claimed).
+            d2_wait = d2_hold < INF and math.isfinite(target) and target > d2_hold
+            if d2_wait or (all_or_nothing and math.isfinite(target) and
+                           (not creep or target < h1)):
+                # Wait for the whole path (29/11/2026); under ``uturn_creep``
+                # (04/12/2026) for the whole segment up to H1: ``target < h1``
+                # means a segment zone is blocked. A U-turn crosses a
                 # whole opposing stream (a car on SE/NW all of it): creeping
                 # zone by zone like a left-turning motorbike left it standing
                 # in the middle of that stream, holding the vehicles behind it
@@ -1687,30 +2083,51 @@ class JunctionNegotiator:
                 edges.extend(kept)
                 del self.forced_events[n_forced0:]
                 self.stats["forced"], self.stats["group"] = stats0
+                for k in _CLAIM_STATS:
+                    if k in claim_stats0:
+                        self.stats[k] = claim_stats0[k]
+                    else:
+                        self.stats.pop(k, None)
+                claim_used = False
                 holding = {e[1].vid for e in kept}
                 for vid, over in first_over.items():
                     if vid not in holding:
                         over[:] = [g for g in over if g is not m]
                 taken = [q for q, _ in items if self.in_zone(m, q.a_in, q.a_out)]
-                wait_line = m.uturn_wait_line if m.front < m.uturn_wait_line else INF
-                target = min(ahead[0].a_in, wait_line) - m.min_gap
-                self.stats["uturn_whole_path_wait"] = self.stats.get(
-                    "uturn_whole_path_wait", 0) + 1
-            elif (m_uturn and self.p.uturn_whole_path and not commit_now and not led and
-                    not kdk and
+                if d2_wait:
+                    target = d2_hold
+                    self.stats["uturn_corridor_hold"] = self.stats.get(
+                        "uturn_corridor_hold", 0) + 1
+                else:
+                    hold_ahead = (hold if creep else wait_line) if m.front < (
+                        hold if creep else wait_line) else INF
+                    target = min(ahead[0].a_in, hold_ahead) - m.min_gap
+                    self.stats["uturn_whole_path_wait"] = self.stats.get(
+                        "uturn_whole_path_wait", 0) + 1
+                undone = True
+                granted = ()
+            elif (m_uturn and (self.p.uturn_whole_path or creep) and not commit_now and
+                    not led and not kdk and
                     not math.isfinite(target) and m.on_junction and ahead and
-                    not self.can_stop(
+                    (not self.can_stop(
                         m,
                         min(ahead[0].a_in,
-                            m.uturn_wait_line if m.front < m.uturn_wait_line else INF),
-                        m.decel)):
+                            (hold if creep else wait_line) if m.front < (
+                                hold if creep else wait_line) else INF),
+                        m.decel) or (self.p.uturn_commit_entry and span is not None and
+                                     m.front >= hold))):
                 # The whole path is free this tick and it can no longer stop
                 # comfortably before its first zone (C_A of MO_HINH_QUAY_DAU.md
                 # section 11.5): it commits now, not only once its body is in
                 # a zone of another arm. A foe appearing later at a further
                 # zone would otherwise stop it in the middle of the stream.
+                # ``uturn_commit_entry`` (experimental): also once its front is
+                # past the start of the left-turn corridor, where it may not stand.
                 commits.add(m.vid)
                 self.stats["uturn_committed"] = self.stats.get("uturn_committed", 0) + 1
+            if patience and not undone:
+                # The patience rule let it through this tick (diagnostics).
+                self.stats["uturn_patience"] = self.stats.get("uturn_patience", 0) + 1
             if m_uturn and uturn_v2:
                 # EWT is frozen on the tick the answer turns to "go" and
                 # released when it turns to "wait" (MO_HINH 8.2).
@@ -1718,16 +2135,26 @@ class JunctionNegotiator:
                     ewt_store[m.vid] = self._uturn_ewt_now
                 else:
                     ewt_store.pop(m.vid, None)
+            if claim_on and (claim_used or (decided_block and math.isfinite(target))):
+                # Creeping: a zone ahead is blocked (it stops before it) or it
+                # takes one by a claim this tick (``uturn_creep_speed``).
+                self.creep_caps[m.vid] = self.p.uturn_creep_speed
+            for q, f, mode in granted:
+                # The claims that survived this tick are held on the next one.
+                if (m.vid, f.vid) in cand_pairs:
+                    held_now.add((m.vid, f.vid))
             claimed.append((m, taken))
             if math.isfinite(target):
                 self.stats["minor_wait"] += 1
                 if target < stop[m.vid][0]:
                     stop[m.vid] = (target, 0.0)
-                decisions.append(PairDecision(blocker.vid, m.vid, None, "minor_wait"))
+                if blocker is not None:
+                    decisions.append(PairDecision(blocker.vid, m.vid, None, "minor_wait"))
             else:
                 self.stats["minor_gap"] += 1
 
         self._prev_claimers = claimers
+        self._uturn_claims = held_now
         self._release_blocked_minor_claims(edges, minor_waits, stop, agents, body_blocks)
         self._break_cycles(edges, body_blocks)
 
@@ -1845,6 +2272,11 @@ class JunctionNegotiator:
             if e[3] in ("in_zone", "both_in_zone", "clearing", "cannot_stop")
         }
         self.last_decisions = decisions
+        if self.retarget_requests:
+            # Only a U-turner that is held this very tick: one whose zones just
+            # cleared goes (its hold clock still runs while it is slow).
+            self.retarget_requests = {vid for vid in self.retarget_requests
+                                      if stop[vid][0] < INF}
         return stop, commits
 
     def _keep_left_clear(self, agents, pending, edges, edge_targets, stop,
@@ -2215,6 +2647,8 @@ class SimulatorAdapter:
         self.zone_map = _SimulatorZoneMap(self._sample, lateral_margin=lateral_margin)
         self.negotiator = JunctionNegotiator(self.zone_map, params)
         self.negotiator.seed = int(getattr(sim, "seed", 0))
+        self.negotiator.left_bands = self.left_corridor_bands
+        self._left_bands_cache: dict[str, tuple[str, ...]] = {}
         self.wait: dict[int, float] = {}
         self.hold: dict[int, float] = {}
         self.commit: dict[int, float] = {}
@@ -2255,6 +2689,17 @@ class SimulatorAdapter:
         # through rows, 28/11/2026); ``filter_moves`` counts every move.
         self.evade_gap_events_uturn = {"moto": 0, "car": 0, "heavy": 0}
         self.evade_events_uturn: list[tuple] = []
+        # Left-turning motorbikes that ride around a standing or creeping
+        # U-turner of their arm (05/12/2026, ``uturn_creep_claim``): gap events
+        # (first time seen) and manoeuvres, kept apart as well.
+        self.evade_gap_events_left_uturn = 0
+        self.evade_events_left_uturn: list[tuple] = []
+        # Left-turning motorbikes that move to a free sublane beside a standing
+        # U-turner of their arm (05/12/2026, ``uturn_left_shift``): the pairs
+        # (rider, U-turner) already served, and the moves, as
+        # (time, rider id, U-turner id, sublanes, metres before the line).
+        self._left_shift_seen: set[tuple[str, str]] = set()
+        self.left_shift_events: list[tuple] = []
         self.filter_moves_uturn = 0
         self.filter_moves_through = 0
 
@@ -2273,6 +2718,37 @@ class SimulatorAdapter:
         s = np.linspace(0.0, road.length, n)
         pts = np.array([(p.x, p.y) for p in (road.pose(float(x), shift) for x in s)])
         return PathSample(pts, s, half_width, road.length)
+
+    def left_corridor_bands(self, arm):
+        """Movement ids (sublane bands) of the same-arm left-turn corridor of
+        ``arm``: every sublane, for a motorbike and for a car body, as
+        ``_band_path`` would name the band of a vehicle that drives it. The
+        negotiator takes the end of the U-turn's shared zones with them
+        (``JunctionNegotiator._left_span``, 04/12/2026). The bands of heavy
+        (rigid) left turners are not included: the span is defined by the
+        motorbike and car bands."""
+        cache = self._left_bands_cache
+        if arm not in cache:
+            sim = self.sim
+            bands = []
+            for road_id, road in sim.roads.items():
+                if (road.get("kind") != "connector" or road.get("turn") != "left" or
+                        road.get("arm") != arm):
+                    continue
+                for kind in ("motorbike", "car"):
+                    occupied = sim._occupied[kind]
+                    width = sim.vehicle_params[kind]["width"]
+                    length = sim.vehicle_params[kind]["length"]
+                    for lane in range(max(0, road["num_lanes"] - occupied + 1)):
+                        shift = (lane + (occupied - 1) / 2.0) * 1.05
+                        half = width / 2.0
+                        if occupied > 1:
+                            half += self._sweep(road_id, shift, length, self.sweep_car)
+                        else:
+                            half += self.sweep_moto
+                        bands.append(self._band_id(road_id, shift, shift, half))
+            cache[arm] = tuple(bands)
+        return cache[arm]
 
     def _merge_point(self, road):
         """Coordinate s_M on connector ``road`` of the first point from which
@@ -2677,6 +3153,12 @@ class SimulatorAdapter:
                     and not (sim._green_for(v) if hasattr(sim, "_green_for") else sim._arm_is_green(v.arm))):
                 v.junction_entry_token = False
         live = set()
+        claim_switch = self.negotiator.p.uturn_creep_claim
+        green_left = INF
+        if claim_switch:
+            # Seconds of green left, yellow not counted (D1, 05/12/2026).
+            left = sim._green_remaining()
+            green_left = INF if left is None else left
         for v in sim.vehicles:
             road, _ = sim._road_state(v)
             base = v.conn_road
@@ -2751,8 +3233,16 @@ class SimulatorAdapter:
                        wait_time=self.wait[vid], road=road, hold_time=self.hold[vid],
                        commit_time=self.commit.get(vid), passive=passive,
                        stalled=(v.speed < 0.5 and v.leading_distance < max(0.5, v.gap) + 1.5))
+            if claim_switch and v.maneuver == "uturn":
+                # Plain green only (not yellow, not all-red): the creeping
+                # U-turner claims the lane on green, not on a yellow "go".
+                ag.clean_green = bool(sim._arm_is_green(v.arm) and not sim.yellow_phase)
+                ag.green_left = green_left
             if profile is not None:
-                if not ag.motorbike and v.uturn_exit > v.uturn_k:
+                if (not ag.motorbike and v.uturn_exit > v.uturn_k and
+                        not self.negotiator.p.uturn_creep):
+                    # The wait line of 02/12/2026 is replaced by the creeping
+                    # rule (``uturn_creep``, 04/12/2026): neither set nor used.
                     ag.uturn_wait_line = 0.0
                 # Merge point and path scale of a U-turner (MO_HINH 2.8, 7.2).
                 ag.merge_s = self._merge_point(base)
@@ -2846,6 +3336,12 @@ class SimulatorAdapter:
                 if lid in live and lid != int(ag.vid):
                     extra_waits.append((ag.vid, str(lid)))
         stop, commits = self.negotiator.decide(agents, now, tuple(extra_waits))
+        if claim_switch:
+            # Creeping U-turners (05/12/2026, ``uturn_creep_claim``): their
+            # speed cap for this tick, by creation id (read by ``_idm``).
+            caps = self.negotiator.creep_caps
+            sim._creep_caps = ({by_vid[vid].creation_id: cap for vid, cap in caps.items()
+                                if vid in by_vid} if caps else {})
         # A seam follower is longitudinal traffic, not a crossing foe. The
         # negotiator's fixed seam stop can appear only after its leader enters
         # the connector, forcing an impossible one-tick stop. Follow the
@@ -3017,7 +3513,34 @@ class SimulatorAdapter:
             self._filter(agents, by_vid, stop, dt)
         if self.negotiator.p.evade:
             self._evade(agents, by_vid, stop, now)
+        if claim_switch and self.negotiator.p.uturn_left_shift:
+            self._left_shift(agents, by_vid, now)
+        if self.negotiator.retarget_requests:
+            self._retarget(by_vid)
         return stop
+
+    def _retarget(self, by_vid):
+        """Apply the retarget requests of this tick (04/12/2026, MO_HINH 4.5).
+
+        The rule lives here, not in the simulator: the negotiator knows the
+        hold point (``can_hold``) and the adapter keeps the hold clock. The
+        simulator only knows the ladder of options (``_retarget_uturn``) and
+        updates the route of the vehicle. The hold clock restarts, so the next
+        retarget (and the forcing of ``uturn_force_after``) counts from now.
+        The negotiator recomputes zones and the corridor span of the new band
+        next tick from ``conn_road`` (``_band_path``)."""
+        stats = self.negotiator.stats
+        for vid in sorted(self.negotiator.retarget_requests, key=int):
+            v = by_vid.get(vid)
+            if v is None:
+                continue
+            option = self.sim._retarget_uturn(v)
+            if option is None:
+                continue
+            self.hold[v.creation_id] = 0.0
+            stats["uturn_retarget"] = stats.get("uturn_retarget", 0) + 1
+            key = f"uturn_retarget_to_{option['road']}"
+            stats[key] = stats.get(key, 0) + 1
 
     # ------------------------------------------------------------ filtering
     def _filter(self, agents, by_vid, stop, dt):
@@ -3272,6 +3795,15 @@ class SimulatorAdapter:
         for g in agents:
             if g.turn == "through":
                 bunches.setdefault(g.corridor, []).append(g)
+        # Left-turning motorbikes held by a standing or creeping U-turner of
+        # their arm (05/12/2026, ``uturn_creep_claim``) ride around it the same
+        # way: behind its tail or in front of its nose. Their group leaders
+        # are the front vehicles of the bunches of left turners per connector.
+        left_riders = bool(p.uturn_creep_claim)
+        if left_riders:
+            for g in agents:
+                if g.turn == "left":
+                    bunches.setdefault(("left", g.corridor), []).append(g)
         for members in bunches.values():
             members.sort(key=lambda g: -g.front)
             min_back = math.inf
@@ -3280,8 +3812,9 @@ class SimulatorAdapter:
                     leaders.add(g.vid)
                 min_back = min(min_back, g.back)
         for ag in agents:
-            if (ag.turn != "through" or not ag.on_junction or ag.vid not in holders or
-                    ag.vid not in leaders):
+            left_rider = (left_riders and ag.turn == "left" and ag.motorbike)
+            if ((ag.turn != "through" and not left_rider) or not ag.on_junction or
+                    ag.vid not in holders or ag.vid not in leaders):
                 continue
             v = by_vid[ag.vid]
             road = v.conn_road
@@ -3293,8 +3826,14 @@ class SimulatorAdapter:
                 continue
             if s_stop - ag.front > v.speed * v.speed / (2.0 * max(v.decel, 0.1)) + 2.0 * v.speed + 3.0:
                 continue  # not affected yet
-            mains = [ag_by_vid[f] for f in holders[ag.vid]
-                     if f in ag_by_vid and ag_by_vid[f].turn in ("left", "uturn")]
+            if left_rider:
+                mains = [ag_by_vid[f] for f in holders[ag.vid]
+                         if f in ag_by_vid and ag_by_vid[f].turn == "uturn" and
+                         ag_by_vid[f].arm == ag.arm and
+                         ag_by_vid[f].speed < p.uturn_creep_speed]
+            else:
+                mains = [ag_by_vid[f] for f in holders[ag.vid]
+                         if f in ag_by_vid and ag_by_vid[f].turn in ("left", "uturn")]
             if not mains:
                 continue
             main = min(mains, key=lambda g: abs(g.front))
@@ -3302,8 +3841,11 @@ class SimulatorAdapter:
             key = (ag.vid, main.vid)
             if key not in self._evade_seen:
                 self._evade_seen.add(key)
-                (self.evade_gap_events_uturn if uturn_main else self.evade_gap_events)[
-                    "moto" if ag.motorbike else v.kind] += 1
+                if left_rider:
+                    self.evade_gap_events_left_uturn += 1
+                else:
+                    (self.evade_gap_events_uturn if uturn_main else self.evade_gap_events)[
+                        "moto" if ag.motorbike else v.kind] += 1
             if ag.motorbike:
                 p_cut, p_front = p.evade_cut_moto, p.evade_front_moto
             elif v.kind == "car":
@@ -3400,10 +3942,186 @@ class SimulatorAdapter:
             if kind == "run_in_front_forced":
                 self.negotiator._conceded.add((main.vid, ag.vid))
                 kind = "run_in_front"
+            if left_rider:
+                stats = self.negotiator.stats
+                stats["uturn_left_evade"] = stats.get("uturn_left_evade", 0) + 1
+                stats[f"uturn_left_evade_{kind}"] = stats.get(f"uturn_left_evade_{kind}", 0) + 1
+                self.evade_events_left_uturn.append((now, v.creation_id, kind, True, k))
+                continue
             self.negotiator.stats[kind] = self.negotiator.stats.get(kind, 0) + 1
             (self.evade_events_uturn if uturn_main else self.evade_events).append(
                 (now, v.creation_id, kind, v.occupied == 1, k))
 
+    # ------------------------------------------------- left riders: shift
+    # Seconds since the last lateral move of the rider (the gap seeking of the
+    # approach uses the same).
+    LEFT_SHIFT_COOLDOWN = 0.8
+    # A rider already on its connector still shifts while its centre is within
+    # this many metres of the stop line ("just past it").
+    LEFT_SHIFT_PAST_LINE = 5.0
+
+    def _side_of(self, g, m):
+        """+1 when the path of the U-turner ``m`` starts to the left of the
+        heading of the rider ``g``, -1 when it starts to the right, 0 when it
+        starts within 0.3 m of it (or the pose is unknown). Sublane indices grow
+        to the left. The start of the path, at the stop line, not the body: a
+        U-turner ahead on its curve says nothing about the side it holds."""
+        if g.xy is None or g.heading is None:
+            return 0
+        x0, y0 = self.zone_map.sample(m.movement).points[0]
+        cross = g.heading[0] * (y0 - g.xy[1]) - g.heading[1] * (x0 - g.xy[0])
+        return 1 if cross > 0.3 else (-1 if cross < -0.3 else 0)
+
+    def _body_in_zone(self, m, movement, front):
+        """The body of ``m`` is in a zone of ``movement`` that a vehicle with its
+        front at ``front`` has not reached yet (the test of the left-block
+        metric of the probes)."""
+        for z in self.zone_map.zones(m.movement, movement):
+            if m.front > z.a_in and m.front - m.length < z.a_out and front < z.b_in:
+                return True
+        return False
+
+    def _side_clear(self, v, shifts, duration):
+        """No body on the road of ``v`` is in the way of its sideways move over
+        the lateral positions ``shifts`` (the sublane centres it passes, the
+        last one its target): a body is in the way when it is close in the road
+        direction (two standing bodies need the smaller jam gap less 5 cm, moving
+        ones one metre, less the closing in ``duration``) and its lateral extent, widened by the
+        half widths and the clearance, covers one of them (the check ``_move``
+        makes at every tick of a lateral move; the sublane the rider leaves is
+        not checked, so the queue in front of and behind it does not count)."""
+        sim = self.sim
+        half = sim._half_width(v)
+        for o in sim.vehicles:
+            if o is v or o.road != v.road:
+                continue
+            ahead = o.position - v.position
+            sep = abs(ahead) - (o.length + v.length) / 2.0
+            closing = max(0.0, (v.speed - o.speed) if ahead > 0.0 else (o.speed - v.speed))
+            if v.speed < 0.5 and o.speed < 0.5:
+                # Two standing bodies: the smaller jam gap less 5 cm, as the
+                # impatient lane changes of ``_choose_lane`` accept.
+                need = min(v.gap, o.gap) - 0.05
+            else:
+                need = max(1.0, v.gap, o.gap)
+            if sep - closing * duration >= need:
+                continue
+            o_lo = min(o.current_lateral_shift, o.target_lateral_shift)
+            o_hi = max(o.current_lateral_shift, o.target_lateral_shift)
+            reach = half + sim._half_width(o) + 0.1
+            if any(max(t - o_hi, o_lo - t, 0.0) < reach for t in shifts):
+                return False
+        return True
+
+    def _left_shift(self, agents, by_vid, now):
+        """A standing left motorbike rides around a standing U-turner
+        (``uturn_left_shift``, 05/12/2026).
+
+        Who: a motorbike that turns left, on its approach (before its stop line
+        or with its nose just over it) or on its connector within
+        ``LEFT_SHIFT_PAST_LINE`` m of the line, slower than 0.5 m/s, with a
+        same-arm U-turner slower than ``uturn_creep_speed`` in a zone of its
+        left-turn path (``_body_in_zone``). It need not be the one that holds
+        it: of the 50 such episodes of seed 1 (probes of 05/12/2026) 35 were
+        held by the U-turner and 15 by the vehicle ahead, and 49 began on the
+        approach, 0.5 to 11 m before the line.
+        Where to: the nearest sublane (+-1, then +-2; the side away from the
+        U-turner first) that is inside the left-turn corridor of the approach
+        (``LeVanLuongSimulator._left_corridor``, which is what
+        ``_route_target_lane`` uses; on the connector the approach sublane it
+        leads back to), is free of other bodies (``_side_clear``) and whose
+        left-turn path, followed through the seam like that of any approach
+        vehicle (``_band_path``), meets no zone with the body of any U-turner
+        that blocks the rider now.
+        How: the lateral machinery of the simulator (target shift, Bezier
+        progress, heading cone and the walk of a standing rider, the sweep
+        check of ``_move``); the movement and the connector of the rider follow
+        its new sublane as they do for every vehicle. Once per rider and
+        blocking U-turner, after ``LEFT_SHIFT_COOLDOWN``. Cars and heavy
+        vehicles wait. Why here: the zones, the bodies of the U-turners and the
+        counters are the negotiator's; ``_filter`` and ``_evade`` work on the
+        connector only and not for the "diverge" zones that hold these riders
+        (the ``left_rider`` branch of ``_evade`` never fires), and the approach
+        lane changes of ``_choose_lane`` know nothing of zones."""
+        sim = self.sim
+        p = self.negotiator.p
+        seen = self.__dict__.setdefault("_left_shift_seen", set())
+        live = {ag.vid for ag in agents}
+        if seen:
+            self._left_shift_seen = seen = {k for k in seen if k[0] in live}
+        uturners = [m for m in agents if m.turn == "uturn" and m.on_junction and
+                    m.speed < p.uturn_creep_speed]
+        if not uturners:
+            return
+        given_up = getattr(sim, "_merge_given_up", ())
+        for g in agents:
+            if g.turn != "left" or not g.motorbike or g.speed >= 0.5:
+                continue
+            v = by_vid[g.vid]
+            on_conn = v.road == v.conn_road
+            if ((v.road != v.in_road and
+                 not (on_conn and v.position - v.approach_end <= self.LEFT_SHIFT_PAST_LINE)) or
+                    v.lane_change_progress < 1.0 or
+                    v.time_since_lane_change < self.LEFT_SHIFT_COOLDOWN or
+                    v.creation_id in given_up):
+                continue
+            blockers = [m for m in uturners
+                        if m.arm == g.arm and self._body_in_zone(m, g.movement, g.front)]
+            if not blockers or all((g.vid, m.vid) in seen for m in blockers):
+                continue
+            fresh = next(m for m in blockers if (g.vid, m.vid) not in seen)
+            order = (1, -1, 2, -2) if self._side_of(g, fresh) < 0 else (-1, 1, -2, 2)
+            n_lanes = sim.roads[v.road]["num_lanes"]
+            first, last = sim._left_corridor(sim.roads[v.in_road]["num_lanes"], v.occupied)
+            base = v.conn_road
+            half = self._body_half(v, base, 0.0)
+            best = None
+            for k in order:
+                lane = v.lane + k
+                if not 0 <= lane <= n_lanes - v.occupied:
+                    continue
+                target = (lane + (v.occupied - 1) / 2.0) * 1.05
+                if on_conn:
+                    # The approach sublane the connector sublane comes from.
+                    shift_in = sim._inverse_seam_shift(v.in_road, base, target)
+                    approach_lane = int(round(shift_in / 1.05 - (v.occupied - 1) / 2.0))
+                else:
+                    approach_lane = lane
+                if not first <= approach_lane <= last:
+                    continue
+                duration = v.lane_change_duration(abs(target - v.current_lateral_shift))
+                step = 1 if k > 0 else -1
+                passed = [(v.lane + j * step + (v.occupied - 1) / 2.0) * 1.05
+                          for j in range(1, abs(k) + 1)]
+                if not self._side_clear(v, passed, duration):
+                    continue
+                shift = target if on_conn else sim._continuous_seam_pose(v.in_road, base, target)[1]
+                alt = self._band_id(base, shift, shift, half)
+                if any(self._body_in_zone(m, alt, g.front) for m in blockers):
+                    continue
+                best = (lane, target, duration, k)
+                break
+            if best is None:
+                continue
+            lane, target, duration, k = best
+            v.lane_change_from = v.lane
+            v.lane = lane
+            v.start_lateral_shift = v.current_lateral_shift
+            v.target_lateral_shift = target
+            v.lane_change_progress = 0.0
+            v.time_since_lane_change = 0.0
+            v.lateral_duration = duration
+            for m in blockers:
+                seen.add((g.vid, m.vid))
+            stats = self.negotiator.stats
+            stats["uturn_left_shift"] = stats.get("uturn_left_shift", 0) + 1
+            key = f"uturn_left_shift_k{k:+d}"
+            stats[key] = stats.get(key, 0) + 1
+            if on_conn:
+                stats["uturn_left_shift_conn"] = stats.get("uturn_left_shift_conn", 0) + 1
+            self.__dict__.setdefault("left_shift_events", []).append(
+                (now, v.creation_id, fresh.vid, k,
+                 round(v.approach_end - v.position - v.length / 2.0, 2)))
 
 if __package__:
     from ._native import load_if_built

@@ -30,12 +30,59 @@ DEFAULT_CONFIG = {"junction_model": "negotiation", "yellow": 4.0,
                   # use (30/11/2026).
                   "left_keep_clear": True, "through_rows_wide": True,
                   "claim_withdraw": True,
+                  # U-turn phase 2 creeps between hold positions and encroaches
+                  # on the opposing stream after a short wait (04/12/2026);
+                  # runs saved before it keep the wait line and whole-path rule.
+                  "uturn_creep": True,
+                  # A U-turner held at its first hold point on green moves to
+                  # the next exit option nearer the median (cars: swing
+                  # connectors) and steers back to its wanted lane after the
+                  # turn (04/12/2026); runs saved before it do not retarget.
+                  # Off by default (04/12/2026): it made the probes worse.
+                  "uturn_retarget": False,
+                  # A U-turner takes the zones one by one on green, creeps at
+                  # 1 m/s towards the first blocked one and claims the lane
+                  # from a through vehicle or right turner that can still stop
+                  # (05/12/2026). On by default since 05/12/2026 (the owner's
+                  # choice, 7,180-tick probes, seeds 1, 3, 5, 6 at 3,000 veh/h,
+                  # against the forcing of right turners on the same code:
+                  # 18,355 vehicles passed against 18,334, worst U-turner stand
+                  # on the green stop line 27 against 67 s, long box stands 89
+                  # against 121; left turners held 5 s or more by a standing
+                  # U-turner 38 against 18, hard brakes 564 against 488).
+                  # The option that lets a standing left motorbike ride around a
+                  # standing U-turner (``NegotiationParams.uturn_left_shift``)
+                  # is off: the probes made it worse.
+                  # Runs saved before it keep the old behavior
+                  # (``saved_driving_behavior``).
+                  "uturn_creep_claim": True,
                   # Gap seeking of cars (on) and rigid heavy vehicles (opt-in)
                   # (30/11/2026), see four_wheel_gap.py.
                   "gap_seek_car": True, "gap_seek_heavy": False,
                   "gap_seek_junction": False, "lateral_params": {},
                   # Sideways moves inside a heading cone (30/11/2026).
-                  "heading_cone": True}
+                  "heading_cone": True,
+                  # Curve kinematics (04/12/2026): path scale of a connector
+                  # without the [0.5, 1.6] clamp (U-turners ran up to 3x their
+                  # speed), speed cap of U-turn and right-turn connectors from
+                  # the local curvature; runs saved before it keep the old
+                  # behavior.
+                  "curve_kinematics_fix": True,
+                  # Only a standing rider walks the bike sideways (04/12/2026).
+                  # Off by default: the shuffle at every speed matches the
+                  # turning of slow riders in field data.
+                  "moto_shuffle_standing_only": False,
+                  # A vehicle that stands before its stop line when the yellow
+                  # starts stays there (05/12/2026). Off: a rider or U-turner
+                  # that waits at the line on green and clears on the yellow is
+                  # observed behavior; the narrow fix is ``yellow_go_lapse``.
+                  "yellow_standing_stop": False,
+                  # A "go" of the yellow lapses at the opposing green: a vehicle
+                  # past its stop point whose nose is still before the line,
+                  # held through the yellow, used to cross in the other green
+                  # (car #215, seed 1, tick 1808); runs saved before it keep
+                  # the old behavior (05/12/2026).
+                  "yellow_go_lapse": True}
 # Signal control and observation zone (27/11/2026). Not in DEFAULT_CONFIG,
 # so configurations saved before keep their exact meaning; the simulator
 # defaults apply (legacy phase choice every 10 s, no zone counters).
@@ -59,7 +106,10 @@ def saved_driving_behavior(config):
                  "gap_seek", "left_rows", "through_rows", "group_claim",
                  "quick_lateral", "left_keep_clear", "through_rows_wide",
                  "claim_withdraw", "gap_seek_car", "gap_seek_heavy",
-                 "gap_seek_junction", "heading_cone"):
+                 "gap_seek_junction", "heading_cone", "uturn_creep",
+                 "uturn_retarget", "uturn_creep_claim", "curve_kinematics_fix",
+                 "moto_shuffle_standing_only", "yellow_standing_stop",
+                 "yellow_go_lapse"):
         config.setdefault(name, False)
     # Runs saved before U-turns existed (29/11/2026) trained without them.
     config.setdefault("p_uturn", 0.0)

@@ -1487,7 +1487,7 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
   const type=v.kind==='heavy'?'Xe nặng':v.is_car?'Ô tô':'Xe máy';
   let roadName=road?.name||v.road||'đường —';
   if(road&&road.kind==='connector'){
-   const turn=road.turn==='left'?'rẽ trái':road.turn==='right'?'rẽ phải':'đi thẳng';
+   const turn=road.turn==='left'?'rẽ trái':road.turn==='right'?'rẽ phải':road.turn==='uturn'?'quay đầu':'đi thẳng';
    roadName=`ngã tư ${road.arm} → ${road.to_arm} (${turn})`;
   }
   let base=`${type} #${v.id??'—'} · ${roadName} · làn ${v.lane??'—'}/${road?.num_lanes||12} · tốc độ ${speed==null?'—':format(speed.toFixed(1))}${speed==null?'':' km/h'}`;

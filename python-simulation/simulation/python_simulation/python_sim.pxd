@@ -60,6 +60,7 @@ cdef class Vehicle:
     cdef public bint dynamic_lateral
     cdef public long uturn_exit
     cdef public long uturn_k
+    cdef public long uturn_want
     cdef public object in_road
     cdef public object conn_road
     cdef public object out_road

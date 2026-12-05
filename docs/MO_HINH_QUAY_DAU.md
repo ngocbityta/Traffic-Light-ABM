@@ -14,6 +14,8 @@ Tài liệu mô tả hình học, chuyển động và logic quyết định c�
 - **Xe:** xe máy, ô tô, xe nặng (xe tải, xe buýt). Xe nặng không quay đầu được (mục 2.6) và được chuyển sang rẽ trái.
 - **Chế độ:** chỉ chế độ `safe` của mô phỏng Python. Ở chế độ GAMA, mô hình GAML không có quay đầu: $p_U = 0$ và dòng demand có mã quay đầu bị từ chối.
 - **Trạng thái (30/11/2026):** toàn bộ mô hình đã có trong code (`junction_negotiation.py`, tham số `uturn_gap_v2 = True`). Phần chưa làm nằm ở Phụ lục B. Đặt `uturn_gap_v2 = False` thì xe quay đầu dùng lại luật chấp nhận khe cũ.
+- **Cập nhật 04/12/2026:** luật cả đường được thay bằng luật đoạn và lấn dòng (mục 11.3, công tắc `uturn_creep`, mặc định bật). Đây là phần đàm phán của giai đoạn 2. Xe vẫn đi trên cung đồng tâm cố định; việc lách dần sang làn muốn khi đang quay chưa làm.
+- **Đổi hướng 04/12/2026:** làn đích động và ôm cua rộng (mục 4.5, công tắc `uturn_retarget`) đã cài nhưng đặt mặc định **tắt**, vì bật lên thì kết quả kém hơn. Chủ dự án chốt bỏ cung tròn cố định ở giai đoạn 2, chuyển sang **quay đầu theo động học**: mỗi tick xe tự chọn độ cong trong giới hạn $|\kappa| \le \min(1/R_{min},\ \omega_{max}/v,\ a_{lat}/v^2)$ và tốc độ bẻ lái giới hạn (cách tính ở `GIOI_HAN_QUAY_DAU.md`). Mô hình mới viết ở `MO_HINH_QUAY_DAU_DONG_HOC.md` (đang viết, chưa có trong code). Cho tới khi mô hình mới được cài, mục 2, 4.5 và 11 vẫn mô tả đúng code hiện tại. Thứ tự làm ở `KE_HOACH_QUAY_DAU.md`, mục "Thứ tự mới".
 
 ---
 
@@ -127,7 +129,7 @@ Quy ước chung:
 | $d$, $d_u$, $d_f$, $d_{acc}$ | quãng đường cần đi (nói chung; của xe quay đầu; của đối thủ) và quãng tăng tốc tới trần | m | công thức (25) tới (27) | |
 | $\Delta v$ | hiệu tốc độ: xe đi sau trừ xe đi trước | m/s | công thức (40) | |
 | $v_b$ | tốc độ xuất phát khi tính thời gian | m/s | $\min(v,\ v_m)$ | |
-| $\chi(x)$ | số mét thật cho mỗi mét toạ độ tại $x$ | | $\approx R/r$ trên cung, 1 nơi khác; chặn $[0{,}5;\ 1{,}6]$ | `_path_scale` |
+| $\chi(x)$ | số mét thật cho mỗi mét toạ độ tại $x$ | | $\approx R/r$ trên cung, 1 nơi khác; chặn $[0{,}5;\ 16]$ (trước 04/12/2026: $[0{,}5;\ 1{,}6]$) | `_path_scale` |
 | $\mathcal D(x_1, x_2)$ | quãng đường thật giữa hai toạ độ | m | $\int \chi\,dx$, mục 7.2 | |
 | $v_u$ | tốc độ của xe quay đầu khi tới $M$ | m/s | công thức (26) | |
 | $t_u$ | lúc của tôi: thời điểm xe quay đầu tới một mốc (mục 7.2) | s | công thức (26) | |
@@ -431,7 +433,31 @@ Chuyển động tròn có gia tốc hướng tâm $v^2/R$. Giữ nó không qu�
 
 $$v \le v_{cua} = \min\Big\{\frac{40}{3{,}6},\ \sqrt{a_{lat}R}\Big\} \tag{12}$$
 
-trong đó $a_{lat} = 3$ m/s² (xe nặng 1,5 m/s²) và $R$ là bán kính đường tâm xe (công thức 3). Trong code, $R$ được ước lượng tại mỗi điểm bằng $\mathrm{span}/\mathrm{turn}$ trên cửa sổ $\pm 4$ m dọc đường (độ dài cung chia góc quay), nên số trong mô phỏng lệch dưới 4 % so với $\sqrt{a_{lat}R}$.
+trong đó $a_{lat} = 3$ m/s² (xe nặng 1,5 m/s²) và $R$ là bán kính đường tâm xe (công thức 3). Trong code, $R$ được ước lượng tại mỗi điểm bằng $\mathrm{span}/\mathrm{turn}$ trên cửa sổ $\pm 4$ m dọc đường (độ dài cung chia góc quay).
+
+*Sai lệch đo lại 04/12/2026, đã sửa sau công tắc `curve_kinematics_fix` (mặc định bật).* Câu cũ "lệch dưới 4 %" chỉ đúng với cung dài hơn cửa sổ. Ba lỗi:
+
+1. Cung ngắn hơn 8 m (xe máy $k = 0$ ở SE, NW, dài khoảng 5,8 m): cửa sổ ôm cả đoạn thẳng, ra $R \approx 2{,}55$ m thay vì 1,86 m, trần 2,77 m/s thay vì 2,36 m/s. Đoạn chữ S của connector ôm cua: quẹo trái và quẹo phải triệt tiêu, trần cao gấp 1,3–1,5 lần.
+2. Hệ số quãng $\chi$ (mục 7.2) bị chặn trong $[0{,}5;\ 1{,}6]$. Trên cung quay đầu, $\chi$ thật bằng $R/r_{ref}$ lớn hơn 1,6: ô tô SE 1,93, NW 2,23, xe máy lách ra sublane 2 ở SE 3,02. Xe vì thế đi nhanh hơn chính tốc độ của nó ×1,21, ×1,39, ×1,89.
+3. Xe máy đang chạy vẫn được trượt ngang thêm 0,5 m/s (dành cho xe đứng yên), nên vượt nón hướng 30°.
+
+Đo trên seed 1, 1.500 tick: xe máy quay đầu có gia tốc ngang p95 5,6 m/s², tốc độ quay p95 101°/s; ô tô quay đầu gia tốc ngang lớn nhất 4,7 m/s².
+
+**Đã sửa thế nào.**
+
+- Lỗi 1: connector quay đầu và rẽ phải lấy trần theo độ cong tại chỗ (góc đổi trên một dây cung), cộng lề 3 % cho gợn của đường gấp khúc. Rẽ trái và đi thẳng giữ cửa sổ $\pm 4$ m.
+- Lỗi 2: $\chi$ là tỉ số thật của từng đoạn 0,5 m, chặn trong $[0{,}5;\ 16]$ (sàn 0,5 giữ lại cho đường lệch vượt tâm cung). Mỗi tick tích phân $\chi$ trên các đoạn xe đi qua.
+- Lỗi 3: **không bật mặc định** (công tắc riêng `moto_shuffle_standing_only`, mặc định tắt). Luật cũ (nón 30° cộng 0,5 m/s) thực ra là nón phụ thuộc tốc độ, $\arctan(\tan 30° + 0{,}5/v)$: 47° ở 1 m/s, 34° ở 5 m/s. Điều này khớp số đo AMIT (xe máy chậm quay với $R \approx 1{,}3$ m, tới 66°/s; `GIOI_HAN_QUAY_DAU.md` 3.5). Bỏ luật cũ thì vỡ một test an toàn (thân quét vào xe khác) mà không cải thiện số liệu.
+
+**Kết quả** (kịch bản UI, 7.180 tick, seed 1, 3, 5, 6):
+
+- Gia tốc ngang p95 của xe quay đầu: 5,9 → 2,95 m/s².
+- Rẽ phải: gia tốc ngang p95 3,4 → 2,6 m/s², tốc độ trung bình giảm 17–19 %.
+- Xe qua nút, trung bình 4 seed: 4.525 → 4.440 (−1,9 %); phanh gấp 124 → 160.
+
+Lý do chính: xe quay đầu nay chạy đúng tốc độ thật nên nằm trong nút lâu hơn; trước đây chúng chạy nhanh hơn tới 1,9 lần. Tắt công tắc thì kết quả giống bản trước từng bit.
+
+**Còn lại.** Đường gấp khúc của connector trong `roads.geojson` có góc gãy khoảng 10°. Đo độ cong theo vị trí thì thấy các góc gãy này như bán kính khoảng 1 m, nên trần rẽ phải hơi chặt. Rẽ trái chưa sửa vì lý do này: áp trần mới thì tốc độ giảm 33 %. Cách sửa gốc là làm mịn hình học connector (sinh thêm điểm trên cung ở `build_layout.py`).
 
 Để xe phanh kịp trước cua, trần được lan ngược về phía trước: tại điểm $x$ trên đường, cách điểm kế tiếp $x + \Delta s$ một đoạn $\Delta s$ (khoảng cách giữa hai điểm mẫu liền nhau, 0,5 m):
 
@@ -527,6 +553,63 @@ $$U_i = \frac{\mathrm{splitmix64}(\text{hạt giống},\ \text{mã xe})}{2^{64}}
 trong đó splitmix64 là hàm băm 64 bit: $z \leftarrow x + \mathtt{0x9E3779B97F4A7C15}$; $z \leftarrow (z \oplus (z \gg 30)) \cdot \mathtt{0xBF58476D1CE4E5B9}$; $z \leftarrow (z \oplus (z \gg 27)) \cdot \mathtt{0x94D049BB133111EB}$; kết quả $z \oplus (z \gg 31)$ (mọi phép nhân modulo $2^{64}$), $x = (\text{hạt giống} \times \mathtt{0x9E3779B97F4A7C15} + \text{mã xe}) \bmod 2^{64}$. Yêu cầu duy nhất với hàm băm: hai mã xe liên tiếp cho $U_i$ không tương quan (đo với splitmix64: $|r| < 0{,}02$; với crc32, hai mã liên tiếp cho tương quan 0,3 đến 0,9 nên không dùng). $U_i$ cố định suốt đời xe vì người lái có sẵn ngưỡng của riêng mình (mục 8.3).
 
 ---
+
+### 4.5. Làn đích động và ôm cua rộng (cài 04/12/2026, công tắc `uturn_retarget`, mặc định tắt)
+
+*Trạng thái.* Đã cài đủ: 8 connector ôm cua hẹp 2 sublane (`{arm}_{arm}_k{k}_s{Δ}`, thuộc tính `swing`, `j0`), bậc thang lựa chọn theo làn xuất phát, đổi làn đích ở chỗ chờ 1, lách về làn muốn ở giai đoạn 3. Bật lên thì kết quả kém hơn bước 1 ở mọi seed đã đo (seed 1: số xe qua nút 4.528 còn 3.972, đứng ở vạch lâu nhất 59 s thành 323 s). Lý do: đường ôm cua đi chung hành lang rẽ trái 18–24 m nên luật đoạn (11.3) thành luật cả đường; xe đổi đường xong đứng ở đầu connector nhường xe rẽ trái. Phần này sẽ được thay bằng mô hình động học (mục 0).
+
+Mỗi xe quay đầu có hai làn:
+
+- **Làn muốn** $e^*$: rút lúc sinh xe như ở mục 4.2. Đây là làn xe muốn đi sau khi quay xong.
+- **Làn đích** $\hat e$: làn xe nhắm tới trong lúc quay. Ban đầu $\hat e = e^*$.
+
+**Dịch làn đích khi bị tắc.** Khi cả hai điều kiện sau đúng, $\hat e$ lùi một bậc về phía dải phân cách, sang làn ra khả thi gần nhất kế tiếp, rồi bộ đếm bắt đầu lại:
+
+- xe đứng ở chỗ chờ 1 (mục 11.3) lúc đèn xanh;
+- xe bị chặn quá $t_d = 2$ s.
+
+$\hat e$ không lùi quá làn ra gần nhất. Xe chỉ đổi làn đích khi chưa vào connector; đã vào cung thì làn đích chốt lại.
+
+Ra gần dải phân cách giúp ba việc:
+
+- đường ngắn hơn;
+- cắt qua ít làn đi thẳng hơn;
+- tránh chỗ xe rẽ phải nhập vào các làn sát lề.
+
+**Ôm cua rộng (ô tô).** Một vòng quay 180° chỉ đánh lái một phía, với bán kính $\ge R_P$, chiếm bề ngang ít nhất $2R_P$, dù đường có tròn đều hay không:
+
+$$\Delta = \int_0^{\pi} R(\theta)\sin\theta\, d\theta \ \ge\ R_P \int_0^{\pi} \sin\theta\, d\theta = 2R_P$$
+
+Vì vậy, muốn ra gần dải phân cách hơn thì vòng quay phải **bắt đầu xa dải phân cách hơn**.
+
+Ô tô vẫn đứng ở **làn cũ** $j_0$ (đúng luật quay đầu từ làn trái) và **mở cua sang phải trong nút**. Qua vạch, xe đi thẳng một đoạn $d$, vừa đi vừa lệch sang phải $\Delta$ sublane theo đường cong chữ S, rồi quay trái theo cung của connector $k$ ở sublane $j' = j_0 + \Delta$. Xe ra ở làn $e = j' + k$.
+
+Đoạn S lệch $\Delta W$ theo $B(\sigma)$ của (17) có độ cong lớn nhất $6\Delta W/d^2$. Để độ cong này không vượt $1/R_P$:
+
+$$d \ \ge\ \sqrt{6\,\Delta W R_P} \tag{22a}$$
+
+Như vậy $d \ge 6{,}4$ m khi $\Delta = 1$ và $d \ge 9{,}0$ m khi $\Delta = 2$. Vì đoạn S chiếm chỗ đó, cung quay nằm sâu hơn vào nút một đoạn $d$ so với connector thường.
+
+Ô tô mở cua tối đa $\Delta \le 2$. Từ làn cũ $j_0 = 2$:
+
+| Nhánh | Làn ra hiện có, $e$ $(j, k)$ | Thêm khi mở cua | $R$ |
+| --- | --- | --- | --- |
+| SE | 6 (2, 4) | 5 ($\Delta = 1$, $k = 2$); 4 ($\Delta = 2$, $k = 0$) | 6,5 m |
+| NW | 6 (2, 4); 7 (1, 6) | 5 ($\Delta = 1$, $k = 2$); 4 ($\Delta = 2$, $k = 0$) | 6,55 m |
+| NE, SW | 2 đến 5 | xe ở $j_0 = 0$ ra được làn 2 ($\Delta = 1$, $k = 1$); không có làn nào dưới 2 | |
+
+Mỗi cặp $(k, \Delta)$ là một connector riêng, `{nhánh}_{nhánh}_k{k}_s{Δ}`. Đổi làn đích **không bao giờ đổi làn xuất phát**: xe vẫn đứng nguyên ở vạch, chỉ đổi connector sẽ đi.
+
+Lúc lệch phải, thân xe cắt ngang trước xe cùng nhánh ở làn kế bên. Các cặp này là vùng xung đột bình thường, và xe quay đầu nhường như một luồng phụ.
+
+Xe máy không có bán kính tối thiểu, nên chỉ cần đổi sang connector có $k$ nhỏ hơn, vẫn $j = 0$, không mở cua.
+
+**Giai đoạn 3.** Quay xong, xe đi theo làn bình thường trên đường ra và lách dần về làn muốn $e^*$ bằng luật đổi làn chung, không ép.
+
+**Chưa thiết kế:**
+
+- lách dần ra ngoài ngay trên cung;
+- mở cua quá 2 sublane.
 
 ## 5. Luồng hành trình
 
@@ -641,7 +724,7 @@ trong đó $v_b \ge 0$, $v_m$ lấy không nhỏ hơn $\max(v_b, 0{,}1)$ m/s; $\
 
 ### 7.2. Lúc của tôi, $t_u$
 
-**Quãng đường thật.** Toạ độ $x$ đo theo mép trái $\Gamma$, còn xe chạy trên cung bán kính lớn hơn. Gọi $\chi(x)$ là số mét xe thật sự đi cho mỗi mét toạ độ (trên cung xấp xỉ $R/r$; trên đường thẳng và trước vạch dừng bằng 1; code chặn trong $[0{,}5;\ 1{,}6]$). Quãng thật giữa hai toạ độ $x_1 < x_2$ là
+**Quãng đường thật.** Toạ độ $x$ đo theo mép trái $\Gamma$, còn xe chạy trên cung bán kính lớn hơn. Gọi $\chi(x)$ là số mét xe thật sự đi cho mỗi mét toạ độ (trên cung xấp xỉ $R/r$; trên đường thẳng và trước vạch dừng bằng 1; code chặn trong $[0{,}5;\ 16]$, trước 04/12/2026 là $[0{,}5;\ 1{,}6]$). Quãng thật giữa hai toạ độ $x_1 < x_2$ là
 
 $$\mathcal D(x_1, x_2) = \int_{x_1}^{x_2} \chi(x)\,dx$$
 
@@ -865,7 +948,7 @@ Nếu $u$ phải chờ nhưng đã không còn dừng kịp trước vùng ($\ne
 
 ### 11.1. Các điểm mốc
 
-- **$Z_1$:** vùng đầu tiên phía trước trên đường đi (thân chưa vào), trong số mọi vùng có đối thủ, kể cả luồng phụ, xe không tới và xe mà tôi đi sau được; chỉ bỏ vùng kề bên. Điểm quyết định (45), điểm chờ (46), KDK (50) và $C_A$ (51) dùng cùng một $Z_1$: nếu bỏ bớt vùng đầu, xe sẽ chạy vào vùng đó rồi dừng giữa dòng, trái với luật cả đường (11.3).
+- **$Z_1$:** vùng đầu tiên phía trước trên đường đi (thân chưa vào), trong số mọi vùng có đối thủ, kể cả luồng phụ, xe không tới và xe mà tôi đi sau được; chỉ bỏ vùng kề bên. Điểm quyết định (45), điểm chờ (46), KDK (50) và $C_A$ (51) dùng cùng một $Z_1$: nếu bỏ bớt vùng đầu, xe sẽ chạy vào vùng đó rồi dừng giữa dòng, trái với luật đoạn (11.3). Khi xe còn dừng được trước hành lang rẽ trái, $Z_1$ không xa hơn đầu hành lang $h_0$.
 - **Điểm quyết định:** xe phải quyết khi đầu xe cách $a_{in,1}$ không quá $d_q$, quãng phanh êm cộng khoảng hở tối thiểu cộng một biên:
 
 $$d_q = \frac{v^2}{2\max(b,\,0{,}1)} + s_g + d_m \tag{45}$$
@@ -885,11 +968,121 @@ Khi còn cách $Z_1$ hơn $d_q$ xe chưa quyết, cứ chạy tiếp. Riêng v�
 
 Điều kiện 2 nghĩa là: chưa quyết gì, không bắt $f$ phanh, xe tiếp tục hỏi lại ở tick sau. $TG_{far}$ là **chọn**.
 
-### 11.3. Luật cả đường
+### 11.3. Luật đoạn và lấn dòng
 
-Xe quay đầu chỉ đi khi nhận được **mọi** vùng còn ở phía trước (all-or-nothing). Nếu chỉ cần một vùng chưa qua thì xe không nhận vùng nào phía trước và chờ ở $x_w$; riêng vùng mà thân xe đang nằm trong thì vẫn giữ. Lý do: xe quay đầu băng qua cả một dòng đi thẳng ngược chiều; nếu nhích từng vùng như xe rẽ trái, nó sẽ đứng giữa dòng, giữ các xe phía sau, và chính các xe nó chờ lại giữ nó, khoá nút.
+Từ 04/12/2026 (công tắc `uturn_creep`, mặc định bật). Ý chính: xe quay đầu **không được đứng chắn lối rẽ trái cùng nhánh**, nhưng **được đứng lấn vào dòng đi thẳng ngược chiều**.
+
+**Hành lang rẽ trái.** Đó là mọi vùng giữa đường quay đầu và connector rẽ trái cùng nhánh, lấy trên mọi sublane, cả thân xe máy lẫn ô tô, dù lúc đó có xe rẽ trái hay không (cố định theo hình học). Trên đường quay đầu, hành lang chiếm đoạn $[h_0,\ \ell]$:
+
+- $h_0$ là đầu vùng đầu tiên; ở nút này $h_0 = 0$, tức vạch dừng.
+- $\ell$ (`left_end`) là cuối vùng cuối cùng.
+
+**Chỗ được đứng chờ.** Chỉ có hai chỗ:
+
+- **Chỗ chờ 1:** trước hành lang, đầu xe ở $h_0 - s_g$.
+- **Chỗ chờ 2:** đuôi xe đã ra khỏi hành lang, tức đầu xe ở xa hơn
+
+$$H_1 = \ell + L_u + m_h \tag{46a}$$
+
+  với $L_u$ là chiều dài xe và $m_h = 0{,}3$ m (`uturn_hold_margin`).
+
+Xe không bao giờ dừng với đầu xe nằm giữa $h_0$ và $H_1$, vì ở đó thân xe chắn xe rẽ trái.
+
+**Đoạn.** Đó là mọi vùng phía trước có $a_{in} - s_g < H_1$, tức những vùng xe phải đi qua để tới chỗ chờ 2.
+
+| Ô tô, connector | $\ell$ (m) | $H_1$ (m) |
+| --- | --- | --- |
+| SE k4, NW k4 | 6,8 | 11,6 |
+| NW k6 | 8,0 | 12,8 |
+| NE k1 / k3 / k4 / k5 | 8,5 / 8,9 / 9,5 / 9,9 | 13,3 / 13,7 / 14,3 / 14,7 |
+| SW k1 / k3 / k4 / k5 | 9,5 / 9,9 / 10,5 / 10,9 | 14,3 / 14,7 / 15,3 / 15,7 |
+
+Ở SE và NW, đường ô tô dài khoảng 13,5 m, nên đoạn gần như là cả đường.
+
+Xe máy cũng có đoạn, vì đường của nó chung một vùng tách (`diverge`) với hành lang: 3,8–4,8 m ở SE và NW, 6,4–8,4 m ở NE và SW. Nếu một đường không có hành lang ($\ell$ không xác định), xe nhích từng vùng ngay từ đầu.
+
+**Luật.** Mỗi tick, xe quay đầu chưa cam kết làm như sau:
+
+1. **Trước hành lang, còn dừng được ở chỗ chờ 1:** xe chỉ đi khi nhận được **mọi vùng của đoạn**. Đây là all-or-nothing tới $H_1$, không phải tới cuối đường. Nếu không nhận được, xe chờ ở chỗ chờ 1.
+2. **Đã quá chỗ chờ 1 (không dừng kịp trước hành lang):** xe không được đứng trong đoạn. Vì vậy, nếu một vùng của đoạn bị một xe đi thẳng luồng chính chặn, xe quay đầu vẫn đi khi xe đó phanh được với $0{,}6\,b_{max,f}$, hoặc khi xe quay đầu tới vùng trước. Với các đối thủ khác, xe xét như cũ.
+3. **Vùng sau $H_1$:** xe nhận từng vùng một, như xe rẽ trái, và dừng trước vùng đầu tiên bị chặn. Khi đó đuôi xe đã ra khỏi hành lang và đầu xe lấn vào dòng ngược chiều ("lấn dòng"). Xe đi thẳng bị chặn thì dừng hoặc né (mục 12.1, 12.2).
+4. **Giữ quyền:** vùng của đoạn mà xe cố ý đứng trong thì không bị rút lại (bỏ qua `claim_clear_check` và việc rút khi kẹt), vì đứng ở đó là mục đích.
+
+**Lấn dòng khi chờ lâu.** Khi cả năm điều kiện sau cùng đúng, xe quay đầu được ép xe đi thẳng:
+
+- xe quay đầu đứng ở chỗ chờ 1;
+- đèn nhánh đang xanh;
+- xe đã bị giữ ít nhất $t_{nh} = 3$ s (`uturn_force_after`, đếm bằng `hold_time`);
+- xe đi thẳng luồng chính chặn một vùng của đoạn chỉ vì khe (mode `gap` hoặc `unsafe`);
+- xe đi thẳng đó chưa ở trong vùng và còn phanh được với $0{,}6\,b_{max,f}$.
+
+Khi đó cặp này được tính là "ép" (`forced`): xe quay đầu đi, xe đi thẳng nhận điểm dừng. Luật này giống luật ép của xe rẽ trái (`logit_force_decel_share`).
+
+Xe quay đầu không bao giờ ép xe rẽ trái cùng nhánh, luồng phụ khác, xe đã cam kết hay xe sót pha.
+
+**Luật cũ** (`uturn_creep = False`, kết quả giống hệt trước 04/12/2026): xe chỉ đi khi nhận được **mọi** vùng tới cuối đường (luật cả đường). Từ 02/12/2026, ô tô quay ra làn ngoài còn phải chờ trước vạch dừng (`uturn_wait_line`). Trong kịch bản UI, luật này làm ô tô đứng ở vạch tới 306 s và hàng chờ phía dải phân cách dài tới 250 m. Lý do ban đầu của luật cả đường là để xe không đứng giữa dòng và khoá nút. Luật đoạn giữ lý do đó cho hành lang rẽ trái, nhưng cho xe đứng lấn vào dòng đi thẳng.
 
 Xe được xét lại **từ đầu ở mỗi tick**: không nhớ khe đã nhận ở tick trước (chỉ $EWT$ được chốt, mục 8.2, và $U_i$ cố định). Xe quay đầu được xét **sau mọi luồng phụ khác** trong lượt xét luồng phụ; không có luồng phụ nào phải chờ một xe quay đầu chưa cam kết.
+
+**Nhích và xin làn** (05/12/2026, công tắc `uturn_creep_claim`, chỉ có tác dụng khi `uturn_creep` bật). Bản đầu ở ngay dưới đây; bản sửa (vòng 3–4) ở đoạn "Bản gộp" cuối mục này. Bản sửa là **mặc định từ 05/12/2026**.
+
+Vì sao cần: trên observer (seed 1), ô tô #215 quay đầu ở SE (`SE_SE_k4`) đứng trước vạch 276 s, 35 xe kẹt sau nó. Nó chờ chủ yếu xe rẽ phải từ SW (đa số rẽ phải lúc đỏ) nhập vào làn sát lề của SE_out. Đó đúng là chỗ ô tô phải ra ($e = 6$ vì $R_P = 6{,}4$ m). Đường quay đầu ở SE chỉ dài khoảng 13,5 m: vùng rẽ trái của NE bắt đầu ở 5,8 m, vùng đi thẳng của NW ở 7,7 m, vùng nhập của xe rẽ phải từ SW ở 9,2 m, trong khi $H_1 = 11{,}6$ m. Vì vậy cả đường là một đoạn, và luật đoạn giữ xe ở vạch.
+
+Luật, áp dụng khi đèn nhánh đang xanh thật (không vàng, không đỏ toàn phần) hoặc khi xe đã qua vạch:
+
+1. **Bỏ đoạn all-or-nothing.** Xe nhận từng vùng một trên cả đường. Gặp vùng bị chặn, xe tiến tới $a_{in} - s_g$ của vùng đó, không đứng ở vạch. Hành lang rẽ trái là **động**: xe chỉ vào vùng rẽ trái khi vùng đó đang trống. Xe không bao giờ xin xe rẽ trái, nhưng đã đứng trong vùng thì xe rẽ trái tới sau phải chờ nó.
+2. **Xin làn** (theo kiểu nhập làn hợp tác của Hidas 2005). Khi đầu xe cách vùng bị chặn không quá $d_{xin} = 2$ m (`uturn_claim_distance`), vùng đó thành "ép" (`forced`) nếu cả ba điều sau đúng:
+   - xe kia là xe đi thẳng luồng chính bị chặn chỉ vì khe (`gap`, `unsafe`), hoặc xe rẽ phải chưa cam kết;
+   - xe kia chưa ở trong vùng;
+   - xe kia còn phanh được với $0{,}6\,b_{max,f}$.
+
+   Khoảng cách tính tới đầu chuỗi vùng chồng nhau (`_claim_origin`), không tính tới $a_{in}$ của từng vùng: đo tới $a_{in}$ thì `claim_clear_check` giữ #215 cách vùng nhập 2,9 m và nó đứng 32 s. Không chờ 3 s như luật ép cũ: chính việc nhích là lời xin. Xe không bao giờ xin: xe rẽ trái, xe sót pha, xe đã cam kết, luồng phụ khác, xe không phanh kịp.
+3. **Tốc độ nhích.** Khi còn vùng phía trước bị chặn, hoặc chỉ đi được nhờ xin trong tick này, tốc độ xe bị chặn ở $v_{cr} = 1$ m/s (`uturn_creep_speed`, đặt qua `creep_caps` và `_creep_caps` của bộ mô phỏng). Đường trống thì xe chạy bình thường.
+4. **Giữ nút trống.** `clearing_holds` của xe quay đầu chỉ đóng xe trên cùng connector, nên không chặn xe đi thẳng phía sau nó. Không cần sửa.
+
+Hai số $v_{cr} = 1$ m/s và $d_{xin} = 2$ m là **chọn**, chưa có số đo. Test: `tests/test_uturn_creep_claim_20261205.py` (33 test). Tắt công tắc thì seed 1 giống hệt bản trước.
+
+Kết quả (7.180 tick, seed 1 / 3 / 5 / 6). "Hiện tại" là mặc định sau `curve_kinematics_fix`; "ép rẽ phải" là `uturn_force_right` bật, không có nhích:
+
+| Chỉ số | Hiện tại | Ép rẽ phải | Nhích + xin |
+| --- | --- | --- | --- |
+| Xe qua nút | 4.458 / 4.599 / 4.417 / 4.285 | 4.571 / 4.653 / 4.559 / 4.549 | 4.573 / 4.646 / 4.605 / 4.575 |
+| Hàng SE lớn nhất (m) | 255 / 84 / 185 / 219 | 50 / 50 / 47 / 70 | 47 / 50 / 43 / 67 |
+| Xe chờ ngoài nhánh | 145 / 29 / 38 / 85 | 2 / 1 / 4 / 1 | 2 / 1 / 4 / 1 |
+| Xe quay đầu đứng ở vạch lúc xanh, lâu nhất (s) | 121 / 89 / 130 / 105 | 22 / 36 / 22 / 51 | 27 / 31 / 26 / 42 |
+| Xe rẽ trái bị chặn ≥ 5 s (số lần) | 7 / 2 / 6 / 2 | 1 / 6 / 1 / 12 | 13 / 15 / 9 / 16 |
+| Xe đứng ≥ 20 s trong nút | 48 / 9 / 28 / 24 | 3 / 27 / 19 / 26 | 60 / 44 / 48 / 52 |
+| Phanh gấp | 292 / 143 / 106 / 97 | 110 / 103 / 130 / 126 | 135 / 194 / 157 / 192 |
+
+Kẹt xe, chồng thân, guard không gỡ được: 0 ở mọi lần chạy. Xe #215 (seed 1) với công tắc bật: đứng tổng 64 s thay vì 277 s; lúc xanh 17 s thay vì 132 s; xe kẹt sau nó nhiều nhất 9 thay vì 36.
+
+Nhận xét: gần hết lợi ích đến từ việc xe rẽ phải lúc đỏ phải nhường. Nhích thêm cho số xe qua gần bằng "ép rẽ phải" (trung bình +17 xe) nhưng xe rẽ trái bị chặn ≥ 5 s nhiều gấp 2,7 lần và xe đứng lâu trong nút gấp 2,7 lần. Lý do: xe quay đầu đứng trong vùng rẽ trái cùng nhánh, và nhiều khi bị kẹt lại trong nút lúc hết pha (seed 3, xe 1767 đứng trong nút 19 s, pha xanh hết sau 4 s; chưa chẩn đoán xong). Cách sửa đã nghĩ, chưa làm: không đứng trong vùng cắt của xe rẽ trái cùng nhánh (hành lang tĩnh $K$ của `MO_HINH_QUAY_DAU_DONG_HOC.md` 5.3), và không nhích khi pha xanh còn quá ít để đi hết.
+
+**Bản gộp** (vòng 3–4, 05/12/2026; chủ dự án chọn làm mặc định). Vẫn dưới `uturn_creep_claim`, bản đầu được sửa như sau:
+
+1. **Xe rẽ phải nhường sớm và êm.** Khi xe quay đầu ở đầu hàng lúc đèn xanh thật (mũi cách vạch không quá $d_{xin}$ hoặc đã qua vạch), nó xin xe rẽ phải chưa cam kết, ở bất kỳ khoảng cách nào, miễn xe đó dừng kịp trước vùng với **phanh thoải mái của chính nó** ($b_f$ = 3,0 m/s² ô tô và xe máy, 2,7 xe lớn). Xe cần phanh mạnh hơn thì được đi trước. Luật cũ $0{,}6\,b_{max,f}$ chỉ còn dùng khi xe quay đầu đi nhờ quyết định "đi" lúc vàng. Xe đi thẳng vẫn theo luật xin cũ. Đo trên seed 1 và 3 (533 tick bị xin): 95 % số tick phanh không quá 2,9 / 2,6 m/s²; 11 tick trên 4,5 m/s², do IDM phanh sát điểm dừng. Xe rẽ phải không bị xin cũng có những tick như vậy, nên chưa sửa.
+2. **Đã xin thì giữ** (`_holds_claim`). Lời xin còn hiệu lực ở các tick sau cho tới khi đuôi xe quay đầu ra khỏi vùng, xe kia vào vùng, xe kia không còn dừng kịp kể cả với phanh khẩn cấp, hoặc xe quay đầu mất đèn xanh trước vạch. Vùng chỉ đi được nhờ lời xin đang giữ thì không giới hạn tốc độ $v_{cr}$. Hết nhích giật cục: #215 từ khoảng 5 s giật cục còn 3 lần.
+3. **Không nhích muộn.** Xe không qua vạch nếu thời gian xanh còn lại (`Agent.green_left`, từ bộ đếm ngược) ngắn hơn thời gian ước lượng để đi hết đường quay đầu cộng chiều dài xe (`_uturn_clear_time`, không tính đèn vàng).
+4. **Hành lang rẽ trái vẫn động** (`uturn_creep_into_left`, mặc định bật). Bản "dừng trước hành lang rẽ trái" (tắt công tắc này) tệ nhất: 4 seed có 3 lần gỡ kẹt, xe đứng ≥ 20 s trong nút 265 lần, rẽ trái bị chặn lâu nhất 108,6 s.
+
+Kết quả (7.180 tick, tổng 4 seed 1 / 3 / 5 / 6, cùng code có `yellow_go_lapse`; "ép rẽ phải" là `uturn_force_right` không nhích):
+
+| Chỉ số | Ép rẽ phải | Bản gộp (mặc định) |
+| --- | --- | --- |
+| Xe qua nút | 18.334 | 18.355 |
+| Xe quay đầu đứng ở vạch lúc xanh, lâu nhất từng seed (s) | 29 / 36 / 25 / 67 | 22 / 21 / 19 / 27 |
+| Hàng SE lớn nhất từng seed (m) | 56 / 50 / 48 / 75 | 48 / 50 / 34 / 50 |
+| Xe đứng ≥ 20 s trong nút | 121 | 89 |
+| Xe rẽ trái bị chặn ≥ 5 s (số lần) | 18 | 38 |
+| Phanh gấp | 488 | 564 |
+
+Kẹt xe, chồng thân, guard không gỡ được: 0. Chủ dự án chấp nhận đổi rẽ trái bị chặn nhiều hơn để xe quay đầu chờ ngắn hơn và ít xe đứng lâu trong nút hơn.
+
+**Xe máy rẽ trái lách** (`uturn_left_shift`, có sẵn, **mặc định tắt**). Đo trên seed 1 và 5: 49/50 và 44/46 lần xe rẽ trái bị chặn ≥ 2 s xảy ra khi xe còn trước vạch, đang đứng, ở vùng `diverge` (đoạn đầu chung của đường quay đầu và đường rẽ trái); khoảng 70 % là xe máy. Luật lách của xe đi thẳng (`_evade`) cần xe đã vào nút và chạy ≥ 1 m/s, nên không bao giờ áp dụng được cho các xe này (0 lần trên 4 seed). Luật mới cho xe máy đang đứng dịch 1–2 làn con sang làn trống mà đường rẽ trái từ đó không vướng thân xe quay đầu. Nó chạy 50 lần trên 4 seed nhưng làm kết quả xấu đi: xe qua 18.201, xe đứng ≥ 20 s trong nút 146, phanh gấp 654, rẽ trái bị chặn ≥ 5 s chỉ giảm từ 38 xuống 34. Lý do (seed 5): xe quay đầu còn nhích tiếp nên làn mới cũng gặp nó ở vùng sau, và bộ đàm phán còn giữ xe máy cho các vùng mà xe quay đầu đã xin. Hành lang rẽ trái chỉ rộng 3 làn con và rất đông. Muốn dùng phải xét cả đường xe quay đầu sẽ đi, không chỉ chỗ thân nó đang đứng.
+
+**Lỗi đèn vàng** (`yellow_go_lapse`, mặc định bật). #215 nhích qua điểm dừng 0,84 m, mũi vẫn trước vạch. Xe qua điểm dừng được coi là đã cam kết nên giữ quyết định "đi" lúc vàng và token, rồi qua vạch khi nhánh kia đã xanh (tick 1804). Sửa: ở tick đầu của pha xanh bên kia, xe còn giữ "đi", đã qua điểm dừng nhưng mũi chưa qua vạch và còn dừng kịp, thì mất token và dừng tại chỗ. Xe vượt vạch lúc đỏ (không tính rẽ phải): seed 1 từ 6 còn 0, seed 3 từ 8 còn 0. Luật thô hơn `yellow_standing_stop` (xe đứng yên lúc vàng thì phải dừng) để tắt, vì nó bỏ cả hành vi có thật là xe quay đầu chờ ở vạch rồi đi khi luồng ngược dừng lúc vàng: trên seed 1, lượt quay đầu ở SE giảm từ 59 còn 34.
+
+Test: `tests/test_uturn_round3_20261205.py`, `tests/test_uturn_left_shift_20261205.py`. Các test tình huống UI của chế độ cũ giờ ghi rõ `uturn_creep_claim=False`, và có thêm bản cho chế độ mặc định. Test `test_no_uturner_stands_in_the_stream` vẫn hỏng như trước (xe 199, 333, 346: xe rẽ trái và xe đi thẳng giữ nhau, không có xe quay đầu). Với bản gộp có 6 cặp như vậy trong 1.500 tick, cũng không có xe quay đầu; đây là lỗi riêng cần xem sau.
 
 ### 11.4. Quyết định đi hay chờ
 
@@ -909,7 +1102,7 @@ $$\mathrm{GO} = \bigwedge_{(z,f) \in \mathcal F_{ph}} \mathrm{OK}_{ph}(z, f)\ \w
 
 $$\text{ĐI} = \mathrm{GO}\ \vee\ \mathrm{KDK},\qquad \mathrm{KDK} = \neg\,CS\big(v_u;\ b_e,\ a_{in,1} - s_g - x_u\big) \tag{50}$$
 
-trong đó $\mathrm{KDK}$ là "không dừng kịp" trước $Z_1$ (mục 10.4): xe đã quá gần để dừng thì đi, các đối thủ phải nhường nếu còn phanh được. Hợp các tập $\mathcal F_{ch}$ và $\mathcal F_{ph}$ chạy trên **mọi** vùng phía trước (luật cả đường). Nếu $\neg\,\text{ĐI}$ thì xe chờ ở $x_w$.
+trong đó $\mathrm{KDK}$ là "không dừng kịp" trước $Z_1$ (mục 10.4): xe đã quá gần để dừng thì đi, các đối thủ phải nhường nếu còn phanh được. Hợp các tập $\mathcal F_{ch}$ và $\mathcal F_{ph}$ chạy trên **mọi vùng của đoạn**; vùng sau $H_1$ xét từng vùng (11.3). Nếu $\neg\,\text{ĐI}$ thì xe chờ ở chỗ chờ 1, hoặc trước vùng bị chặn đầu tiên sau $H_1$.
 
 ### 11.5. Cam kết
 
@@ -951,10 +1144,11 @@ mỗi tick Δt = 0,2 s, với xe quay đầu u đang trong nút hoặc sắp và
 8.  tính OK_ph cho từng đối thủ luồng phụ / cam kết / sót pha.   (mục 10)
 9.  GO <- mọi OK_ph và OK_ch đúng và DAM;                        (49)
     KDK <- không dừng kịp trước Z_1.                             (50)
-10. nếu GO hoặc KDK:  nhận mọi vùng phía trước;
+10. nếu GO hoặc KDK:  nhận mọi vùng của đoạn, rồi từng vùng sau H_1 tới vùng bị chặn đầu tiên;  (11.3)
         nếu không bám và (C_A hoặc C_B): kappa <- 1.                 (51)
         xe đi thẳng nhận điểm dừng trước đầu vùng (12.1).
-    ngược lại: dừng u ở x_w; thả EWT đã chốt (nếu có); w tăng.
+    ngược lại: dừng u ở chỗ chờ 1 (trước hành lang rẽ trái); thả EWT đã chốt (nếu có); w tăng.
+    chờ ở chỗ chờ 1 lúc xanh >= t_nh: ép xe đi thẳng còn phanh được (lấn dòng, 11.3).
 11. chạy IDM với điểm dừng (nếu có); dịch ngang nếu cần.         (mục 3)
 ```
 
@@ -1084,6 +1278,8 @@ Cột "loại": **đo** là lấy từ số đo (nguồn ghi ở cột cuối); 
 | Bán kính quay tối thiểu của xe nặng | $R_H$ | 11,6 m | `min_turn_radius` (xe nặng) | đo | AASHTO, xe thiết kế SU-30 (38 ft) |
 | Bán kính quay tối thiểu của xe máy | | không có | | giả định | chưa có nguồn |
 | Khoảng lùi tâm vòng quay | | 0,5 m | `UTURN_NOSE_CLEARANCE` | chọn | |
+| Biên sau hành lang rẽ trái | $m_h$ | 0,3 m | `uturn_hold_margin` | chọn | mục 11.3 |
+| Thời gian chờ trước khi lấn dòng | $t_{nh}$ | 3 s | `uturn_force_after` | chọn | mục 11.3 |
 | Số vị trí xuất phát của ô tô | $j \le 2$ | 3 vị trí | `UTURN_LEFT_POSITIONS` | chọn | luật quay đầu từ làn trái |
 | Số sublane làn ra thêm tối đa | $E_{max}$ | 3 | `UTURN_DELTA_MAX` | giả định | khoảng một làn kẻ vạch |
 | Tỷ số suy giảm xác suất làn ra | $q$ | 0,5 (xe máy và ô tô) | `uturn_exit_q_moto`, `uturn_exit_q_car` | giả định | |
@@ -1223,6 +1419,7 @@ Mọi hàm ở bảng này nằm trong `python-simulation/simulation/python_simu
 | Đi được | 9, (38)–(43) | `follow_decel`, `_uturn_times` |
 | Luồng phụ, xe sót | 10 | `zone_verdict`, `weave`, `order_active` |
 | Quyết định | 11.1–11.4, (45)–(50) | `_uturn_path`, `decide` |
+| Hành lang rẽ trái, $\ell$, $H_1$, luật đoạn, lấn dòng | 11.3, (46a) | `_left_span`, `SimulatorAdapter.left_corridor_bands`, `decide` |
 | Cam kết | 11.5, (51) | `decide` |
 | Xe đi thẳng phản ứng | 12.1, (52) | `eval_edge` trong `decide` |
 
@@ -1231,9 +1428,11 @@ Mọi hàm ở bảng này nằm trong `python-simulation/simulation/python_simu
 - đi **sau** một xe đi thẳng ở vùng nhập: vẫn chờ xe đó ra hết connector;
 - luồng phụ, xe đã cam kết, xe sót: dùng mốc thời gian (29), chưa nhân $\chi$; sau khi cam kết, cặp kề bên vẫn bị coi là xung đột, và xe đi thẳng vẫn có thể bị giữ vì một xe quay đầu chạy kề bên;
 - phản ứng của xe đi thẳng theo cỡ khe (đi tiếp, né, nhường);
-- kiểu nhích dần vào dòng;
+- lách dần sang làn muốn khi đang quay (giai đoạn 2 theo kiểu Vu & Shimizu): xe vẫn đi trên một cung cố định; xe máy chưa quay sát rồi tách ra làn ngoài. Sẽ được thay bằng quay đầu theo động học (mục 0, `MO_HINH_QUAY_DAU_DONG_HOC.md`);
+- ba sai lệch động học ở mục 3.1 (trần tốc độ trên cung ngắn và đoạn chữ S, hệ số quãng bị chặn 1,6, xe máy đang chạy vẫn trượt ngang): đang sửa;
 - chọn làn ra theo tình trạng lúc tới nút;
-- chỗ chờ của ô tô ở SE, NW: điểm chờ nằm sau chỗ cắt lối rẽ trái cùng nhánh, nên khi dòng đối diện chạy kín, xe đứng chắn lối đó (đúng theo mục 11, nhưng chưa có luật tránh);
+- xe quay đầu không có quyền ưu tiên nào so với xe rẽ phải và rẽ trái. Ở SE và NW, phần lớn thời gian ô tô đứng chờ ở vạch là vì xe rẽ phải nhập vào làn ra, chứ không phải vì dòng đi thẳng. Luật lấn dòng chỉ ép được xe đi thẳng. Công tắc thử `uturn_force_right` (tắt) cho ép thêm xe rẽ phải chưa cam kết;
+- xe đã vào hành lang mà bị chặn ngay sau đó vẫn có thể đứng lại trong hành lang (seed 3, xe 819 ở SE đứng 23 s). Công tắc thử `uturn_commit_entry` (tắt) chưa giải quyết được;
 - phép rút crc32 của xe rẽ trái (tương quan giữa các cặp).
 
 ---

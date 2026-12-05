@@ -409,9 +409,21 @@ class WorkedExampleTests(unittest.TestCase):
     def test_c_times_gaps_and_braking(self):
         self.assertAlmostEqual(self.u.front, 13.87, delta=0.05)
         self.assertAlmostEqual(self.u.merge_s, 19.65, delta=0.1)
-        self.assertAlmostEqual(self.u.desired, 4.48, delta=0.02)
+        # The speed of the car's U-turn is the cap of its path. With ``curve_kinematics_fix``
+        # that is the local curvature with a 3 % ripple margin: 4.15 m/s (the +-4 m window of
+        # the document, section 13, gave 4.48 and is what the switch off still gives).
+        sim = real()
+        o = uturn_option("NE", 2, 3)
+        shift = round((o["conn_lane"] + 0.5) * 1.05, 6)
+        window = LeVanLuongSimulator(seed=1, flow_per_approach=0, curve_kinematics_fix=False)
+        self.assertAlmostEqual(self.u.desired, min(sim._curve_profile(o["road"], shift)[0]), places=9)
+        self.assertAlmostEqual(min(window._curve_profile(o["road"], shift)[0]), 4.48, delta=0.02)
+        self.assertAlmostEqual(self.u.desired, 4.15, delta=0.02)
+        # Times and braking of the worked example at that speed; the swept case (a motorbike
+        # in sublane 5 crossing the U-turner's sweep) moves with it: 4.40 s, -0.35 s, 0.57
+        # (document values at 4.48 m/s: 4.34, -0.29, 0.50).
         cases = ((3, 45.0, "same", 3.33, 1.26, 0.89), (4, 38.0, "same", 3.33, 0.54, 1.19),
-                 (5, 45.0, "swept", 4.34, -0.29, 0.50), (3, 24.0, "same", 3.33, -0.64, 3.36))
+                 (5, 45.0, "swept", 4.40, -0.35, 0.57), (3, 24.0, "same", 3.33, -0.64, 3.36))
         for sub, d_in, relation, t_u, tg, b_req in cases:
             f, z = real_through("NE", sub, d_in, self.u)
             self.assertEqual(self.neg._uturn_relation(self.u, f, z), relation, sub)
