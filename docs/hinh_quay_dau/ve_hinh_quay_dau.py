@@ -5,7 +5,6 @@ uv run --no-project --with matplotlib --with numpy --with pyproj --with shapely 
 import importlib.util
 import json
 import math
-import os
 import sys
 import tempfile
 from pathlib import Path
@@ -26,7 +25,7 @@ spec = importlib.util.spec_from_file_location("bl", REPO / "python-simulation" /
 bl = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bl)
 
-OUT = REPO / "tai_lieu" / "hinh_quay_dau"
+OUT = Path(__file__).parent
 OUT.mkdir(parents=True, exist_ok=True)
 
 # Bảng màu tham chiếu (dataviz): 3 slot đầu, chữ và lưới trung tính.
@@ -80,14 +79,13 @@ def lane_path(road, shift, p0=None, p1=None, n=200, offset=0.0):
     return np.array(out)
 
 
-def arm_geom(a, occ=2):
-    """Hình học nhánh a và connector của lựa chọn làn ra GẦN NHẤT của loại xe chiếm
-    ``occ`` sublane (1: xe máy, k = 0; 2: ô tô, mục 1.3). Các lựa chọn khác: mục 11, Hình 12."""
+def arm_geom(a, occ=2, option=None):
+    """Hình học nhánh a và một connector của loại xe chiếm ``occ`` sublane."""
     A = bl.ARMS[a]
     _, ti, to, _ = bl.edges(a)
     to_st = frame(a)
     exit_s = float(to_st(sim._geometry_roads[f"{a}_out"].points[0][:2])[0, 0])
-    opt = sim._uturn_options[a, occ][0]
+    opt = option or sim._uturn_options[a, occ][0]
     k, j = opt["k"], opt["j"]
     s_c = min(A["stop"], exit_s, A["nose"]) - bl.UTURN_NOSE_CLEARANCE
     r = (A["med"] + k * W) / 2
@@ -97,7 +95,7 @@ def arm_geom(a, occ=2):
     lane = opt["conn_lane"]
     return dict(A=A, ti=ti, to=to, to_st=to_st, exit_s=exit_s, k=k, j=j, s_c=s_c, r=r,
                 t_c=ti - r, n_in=n_in, n_out=n_out, n=n, conn=conn, lane=lane, approach_lane=opt["lane"],
-                path=f"{conn}@{lane}:{occ}", shift=(lane + (occ - 1) / 2) * W)
+                path=f"{conn}@{lane}:{occ}", shift=(lane + (occ - 1) / 2) * W, e=opt["e"])
 
 
 def draw_arm_background(ax, g, s_max, lanes=True, labels=True):
@@ -144,7 +142,7 @@ for f in areas["features"]:
     elif kind == "stopline":
         line = to_st([q[:2] for q in geom["coordinates"]])
         axa.plot(line[:, 0], line[:, 1], color=INK, lw=1.6, zorder=3)
-for conn, col, ls, lab in (("NE_NE_k1", C2, "-", "Γ ô tô, làn ra gần nhất (NE_NE_k1, k = 1)"),
+for conn, col, ls, lab in (("NE_NE_k2", C2, "-", "Γ ô tô, connector trong pool (NE_NE_k2, k = 2)"),
                           ("NE_NE_k0", INK, (0, (3, 2)), "Γ xe máy, làn ra gần nhất (NE_NE_k0, k = 0)")):
     gam = to_st([q[:2] for q in sim._geometry_roads[conn].points])
     axa.plot(gam[:, 0], gam[:, 1], color=col, lw=2.0, ls=ls, zorder=4, label=lab)
@@ -234,54 +232,54 @@ save(fig, "hinh01a_he_toa_do.png")
 # ---------------------------------------------------------------- Hình 1b
 fig, axes = plt.subplots(1, 2, figsize=(13.5, 6.4))
 for ax, a in zip(axes, ("NE", "SE")):
-    g = arm_geom(a)
+    cars = [arm_geom(a, 2, option) for option in sim._uturn_options[a, 2]]
+    g = cars[0]
     gm = arm_geom(a, 1)
-    to_st, k = g["to_st"], g["k"]
+    to_st = g["to_st"]
     s_max = g["s_c"] + 15
     draw_arm_background(ax, g, s_max)
-    for gg, ls in ((gm, (0, (2, 2))), (g, (0, (5, 3)))):
+    for gg, ls in [(gm, (0, (2, 2))), *((car, (0, (5, 3))) for car in cars)]:
         gamma = to_st([p[:2] for p in sim._geometry_roads[gg["conn"]].points])
         ax.plot(gamma[:, 0], gamma[:, 1], color=INK, lw=1.1, ls=ls, zorder=4)
-    ax.plot([], [], color=INK, lw=1.1, ls=(0, (5, 3)), label="Γ: mép trái mỗi connector (phía dải PC)")
-    for gg, occ, col, name in ((gm, 1, C1, "xe máy"), (g, 2, C2, "ô tô")):
+    ax.plot([], [], color=INK, lw=1.1, ls=(0, (5, 3)), label="Γ: đường tham chiếu connector")
+
+    conn, shift = gm["conn"], gm["shift"]
+    path = to_st(lane_path(conn, shift))
+    hw = sim._half_width_by_occupied[1]
+    lo = to_st(lane_path(conn, shift, offset=-hw))
+    hi = to_st(lane_path(conn, shift, offset=hw))
+    ax.fill(np.r_[lo[:, 0], hi[::-1, 0]], np.r_[lo[:, 1], hi[::-1, 1]],
+            color=C1, alpha=0.18, lw=0, zorder=3)
+    ax.plot(path[:, 0], path[:, 1], color=C1, lw=2, zorder=5,
+            label=f"xe máy: {gm['conn']} (e = 0, k = 0)")
+    in_shift = (gm["approach_lane"] + 0.5) * W
+    ap = to_st(lane_path(f"{a}_in", in_shift, sim._geometry_roads[f"{a}_in"].length - 12))
+    ex = to_st(lane_path(f"{a}_out", shift, 0, 10))
+    ax.plot(ap[:, 0], ap[:, 1], color=C1, lw=1.2, alpha=0.7, zorder=5)
+    ax.plot(ex[:, 0], ex[:, 1], color=C1, lw=1.2, alpha=0.7, zorder=5)
+
+    car_colors = ("#d85821", "#ed8544", "#f4b184")
+    for gg, col in zip(cars, car_colors):
         conn, shift = gg["conn"], gg["shift"]
         path = to_st(lane_path(conn, shift))
-        hw = sim._half_width_by_occupied[occ]
-        lo = to_st(lane_path(conn, shift, offset=-hw))
-        hi = to_st(lane_path(conn, shift, offset=hw))
-        ax.fill(np.r_[lo[:, 0], hi[::-1, 0]], np.r_[lo[:, 1], hi[::-1, 1]], color=col, alpha=0.18, lw=0, zorder=3)
         ax.plot(path[:, 0], path[:, 1], color=col, lw=2, zorder=5,
-                label=f"{name} trên {conn} (dải mờ: bề rộng thân)")
-        in_shift = (gg["approach_lane"] + (occ - 1) / 2) * W
+                label=f"ô tô: e = {gg['e']}, k = {gg['k']}")
+        in_shift = (gg["approach_lane"] + 0.5) * W
         ap = to_st(lane_path(f"{a}_in", in_shift, sim._geometry_roads[f"{a}_in"].length - 12))
         ex = to_st(lane_path(f"{a}_out", shift, 0, 10))
         ax.plot(ap[:, 0], ap[:, 1], color=col, lw=1.2, alpha=0.7, zorder=5)
         ax.plot(ex[:, 0], ex[:, 1], color=col, lw=1.2, alpha=0.7, zorder=5)
-        R = sim._path_min_radius(conn, shift)
-        ang = math.radians(115 if occ == 1 else 150)
-        px, py = gg["s_c"] - R * math.sin(ang), gg["t_c"] + R * math.cos(ang)
-        ax.annotate("", xy=(px, py), xytext=(gg["s_c"], gg["t_c"]),
-                    arrowprops=dict(arrowstyle="->", color=col, lw=1.3), zorder=6)
-        ax.plot(gg["s_c"], gg["t_c"], "o", color=col, ms=5, zorder=7)
-        ax.text((px + gg["s_c"]) / 2 + 0.3, (py + gg["t_c"]) / 2, f"R {name} = {vn(R, 2)} m",
-                color=INK, fontsize=8.5, ha="left", va="center",
-                bbox=dict(boxstyle="round,pad=0.2", fc="white", ec=col, lw=0.8), zorder=7)
-    xk = s_max - 2.5
-    if k:
-        ax.annotate("", xy=(xk, g["to"] - k * W), xytext=(xk, g["to"]),
-                    arrowprops=dict(arrowstyle="<->", color=INK, lw=1), zorder=6)
-        ax.text(xk + 0.3, g["to"] - k * W / 2, f"k ô tô = {k}\n= {vn(k * W, 2)} m", fontsize=8, va="center")
+
     ax.set_title(f"{a}: dải phân cách {vn(g['A']['med'])} m\n"
-                 f"ô tô: {g['conn']} {g['n']} sublane, k = {k}, j = {g['j']};  xe máy: {gm['conn']} {gm['n']} sublane, k = 0",
+                 "ô tô j = 2, rút đều 3 cặp; xe máy j = 0, k = 0",
                  fontsize=10)
     ax.set_xlim(g["s_c"] - 11, s_max)
     ax.set_ylim(g["to"] - g["A"]["w_out"] - 1, g["ti"] + g["A"]["w_in"] + 1.5)
     ax.set_aspect("equal")
     ax.set_xlabel("s: khoảng cách tới tâm nút (m)")
     ax.set_ylabel("t: lệch ngang (m)")
-    ax.legend(loc="lower left", fontsize=8)
-fig.suptitle("Hình 1b. Làn ra gần nhất của mỗi loại xe: xe máy quay sát dải phân cách (k = 0), ô tô đi cung ngoài "
-             "đủ R ≥ 6,4 m (các làn ra khác: Hình 12)",
+    ax.legend(loc="lower left", fontsize=7.5)
+fig.suptitle("Hình 1b. Xe máy đi sát dải phân cách; ô tô chọn đều một trong ba cặp làn quanh giữa đường ra",
              x=0.01, ha="left", fontsize=12, fontweight="bold")
 save(fig, "hinh01b_hinh_hoc.png")
 

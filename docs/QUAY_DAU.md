@@ -18,7 +18,7 @@ vẫn xem được trong git, ví dụ:* `git show 4064635:docs/MO_HINH_QUAY_DAU
 
 ## 2. Đường đi và tốc độ
 
-![Hình học quay đầu](hinh_quay_dau/hinh01b_hinh_hoc.png)
+![Hình học và pool làn ra quay đầu](hinh_quay_dau/hinh01b_hinh_hoc.png)
 
 - Xe quay đầu chạy trên một cung tròn quanh mũi dải phân cách. Cung có nhiều "làn" đồng tâm
   (connector `{nhánh}_{nhánh}_k{k}`), ví dụ `SE_SE_k2`.
