@@ -336,31 +336,37 @@ chưa làm ghi ở phụ lục B.
   connector có `n_out − k` sublane nên trùng lưới sublane của đường ra. Xe xuất
   phát ở sublane `j` (tính từ dải phân cách) trên connector `k` ra ở sublane
   `e = j + k`.
-- **Làn ra ngẫu nhiên** (30/11/2026): mỗi xe quay đầu rút làn ra `e` lúc sinh ra,
-  `P(e) ∝ q^(e − e_min)`, trong các làn khả thi từ làn gần nhất `e_min` tới
-  `e_min + 3`. Tham số `uturn_exit_q_moto`, `uturn_exit_q_car` (mặc định 0,5;
-  `q = 0` luôn vào làn gần nhất, `q = 1` đều; khóa của `--sim-config`, cờ
-  `--uturn-exit-q-moto`, `--uturn-exit-q-car`). Rút bằng bộ sinh số riêng nên
-  dòng xe (thời điểm đến, hướng, loại, tốc độ) không đổi theo `q`. Số xe vào từng
-  làn ra: `uturn_exit_counts` trong snapshot.
-  - Xe máy: `j = 0`, `e = 0..3`.
-  - Ô tô: với mỗi `e`, `j` nhỏ nhất (trong ba vị trí của hành lang rẽ trái) mà
-    bán kính tâm xe ≥ 6,4 m (xe thiết kế P của AASHTO, `min_turn_radius`).
+- **Làn ra ngẫu nhiên:** mỗi xe quay đầu rút làn ra `e` lúc sinh ra bằng bộ
+  sinh số riêng nên dòng xe (thời điểm đến, hướng, loại, tốc độ) không đổi theo
+  làn ra. Số xe vào từng làn ra: `uturn_exit_counts` trong snapshot.
+  - Xe máy (30/11/2026): `j = 0`, `e = 0..3`, `P(e) ∝ q^(e − e_min)` với
+    `uturn_exit_q_moto` (mặc định 0,5; `q = 0` luôn vào làn gần nhất, `q = 1`
+    đều; khóa của `--sim-config`, cờ `--uturn-exit-q-moto`).
+  - Ô tô (06/12/2026): `j = 2` trên cả 4 nhánh (`UTURN_CAR_MIN_START`), làn ra
+    rút **đều** từ pool 3 cặp quanh giữa đường ra. Không dùng
+    `min_turn_radius` cho ô tô: 6,4 m là xe thiết kế P của AASHTO (5,79 × 2,13 m,
+    wheelbase 3,35 m), lớn hơn xe 4,5 × 1,7 m của mô hình. `uturn_exit_q_car`
+    vẫn đọc được từ config cũ nhưng không còn tác dụng. Chi tiết pool và bảng
+    bốn nhánh xem `docs/QUAY_DAU.md`, mục 2.
 
-  | Nhánh | Xe máy `e` | Ô tô `(e, j)` | `k` có connector |
+  Pool ô tô: `e_c = (n_out − 2) // 2`, lấy `e_c − 1`, `e_c`, `e_c + 1`; bỏ cặp
+  chạm 2 sublane trong cùng hoặc 2 sublane ngoài cùng (để cho xe máy). Với 4
+  nhánh hiện tại:
+
+  | Nhánh | Xe máy `e` | Ô tô `e` (pool) | `k = e − 2` |
   | --- | --- | --- | --- |
-  | NE | 0–3 | (2, 1), (3, 0), (4, 0), (5, 0) | 0–5 |
-  | SW | 0–3 | (2, 1), (3, 0), (4, 0), (5, 0) | 0–5 |
-  | SE | 0–3 | (6, 2) | 0–4 |
-  | NW | 0–3 | (6, 2), (7, 1) | 0–4, 6 |
+  | NE | 0–3 | 4, 5, 6 | 2, 3, 4 |
+  | SW | 0–3 | 3, 4, 5 | 1, 2, 3 |
+  | SE | 0–3 | 2, 3, 4 | 0, 1, 2 |
+  | NW | 0–3 | 2, 3, 4 | 0, 1, 2 |
 
   Hai xe quay đầu cùng nhánh trên hai connector khác nhau có thể cắt nhau hoặc
   nhập cùng một sublane; bộ đàm phán xét cả vùng cắt ngang lẫn vùng nhập dòng của
-  cặp này. Ô tô (xuất phát ở `j ≥ 1`) cắt đường rẽ trái và đi thẳng ở các sublane
+  cặp này. Ô tô (xuất phát ở `j = 2`) cắt đường rẽ trái và đi thẳng ở các sublane
   sát dải phân cách hơn nó.
-- **Loại xe:** xe nặng không đủ bán kính ở nhánh nào nên rẽ trái thay
+- **Loại xe:** xe nặng không quay đầu, rút trúng thì rẽ trái thay
   (`uturns_rerouted` trong snapshot). Xe máy chưa có bán kính tối thiểu (giả định).
-- **Tốc độ:** giới hạn cua có sẵn √(3·R): khoảng 8–15 km/h với xe máy, 16–17 km/h
+- **Tốc độ:** giới hạn cua có sẵn √(3·R): khoảng 8–15 km/h với xe máy, 13–19 km/h
   với ô tô trên cung quay, tăng theo làn ra (bán kính lớn hơn).
 - **Quyền ưu tiên:** xe quay đầu là luồng phụ thấp nhất (SUMO
   `NBRequest::setBlocking`). Chưa cam kết thì nó nhường mọi luồng phụ khác và mọi

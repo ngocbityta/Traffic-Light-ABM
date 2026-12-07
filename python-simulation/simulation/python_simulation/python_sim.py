@@ -176,16 +176,36 @@ GAP_SEEK_GREEN_ROOM = 8.0  # m to the stop line the move needs on green
 # exit sublane e is at most this many sublanes beyond the nearest feasible one.
 UTURN_DELTA_MAX = 3
 # Smallest start sublane j (counted from the median) of a U-turning car per
-# arm (06/12/2026, the owner's choice): on the wide medians of NE and SW
-# (about 7.8 m) cars start two sublanes off the median instead of next to
-# it; the exit lane e = j + k is kept (k drops by the same amount).
-UTURN_CAR_MIN_START = {"NE": 2, "SW": 2}
+# arm (06/12/2026): cars start two sublanes off the median on every arm. At
+# NE and SW (wide medians, about 7.8 m) this is the owner's choice; at SE and
+# NW it keeps the start lane the old 6.4 m gate produced (j = 2) while the
+# exit is now drawn from the central pool (``_uturn_options``).
+UTURN_CAR_MIN_START = {"NE": 2, "SE": 2, "SW": 2, "NW": 2}
 
 
 def uturn_connector_id(arm, k):
     """U-turn connector with exit offset ``k`` sublanes (build_layout.py);
     shared by every vehicle type, which differ in the k they use."""
     return f"{arm}_{arm}_k{k}"
+
+
+def uturn_car_exit_pool(n_out, occupied=2):
+    """Leftmost sublanes e of the central exit pairs a U-turning car may use.
+
+    The pool is the pair centred on the outgoing road and one pair either
+    side (06/12/2026). Pairs that touch either of the two innermost or two
+    outermost sublanes are left out: those lanes stay for motorbikes. The
+    car occupies ``occupied`` adjacent sublanes, so its exit pair is
+    ``(e, e + occupied - 1)``.
+    """
+    centre = (n_out - occupied) // 2
+    reserved = set(range(2)) | set(range(n_out - 2, n_out))
+    pool = []
+    for e in (centre - 1, centre, centre + 1):
+        if (0 <= e <= n_out - occupied and
+                not set(range(e, e + occupied)) & reserved):
+            pool.append(e)
+    return pool
 
 
 def uturn_exit_weights(exits, q):
@@ -426,13 +446,16 @@ VEHICLE_KINDS = ("motorbike", "car", "heavy")
 #     use the simulator-wide ``curve_lat_accel``.
 # The width fixes the number of sublanes a type occupies (GAMA
 # ``num_lanes_occupied``): ceil(width / SUBLANE_WIDTH) = 1, 2 and 3.
-#   car min_turn_radius (29/11/2026, U-turns only): AASHTO design vehicle P
-#     minimum centreline turning radius, 21 ft = 6.4 m (Green Book 2011,
-#     Table 2-2b). Motorbikes have none: an assumption (no source yet).
+#   car min_turn_radius (06/12/2026, U-turns only): none. The model car is
+#     4.5 x 1.7 m, shorter than AASHTO design vehicle P (5.79 x 2.13 m,
+#     6.4 m CTR); no wheelbase or steering lock is set for it, so a minimum
+#     radius would be an invented number. The U-turn exit is chosen from the
+#     central lane pool instead (``_uturn_options``), and the connector's
+#     measured curvature still caps the speed (``_curve_speed_cap``).
+#     Motorbikes have none either: an assumption (no source yet).
 DEFAULT_VEHICLE_PARAMS = {
     "car": {"accel": 2.5, "decel": 3.0, "gap": 1.0, "headway": 1.2,
-            "length": 4.5, "width": 1.7, "speed_mean": 50.0, "speed_sd": 5.0,
-            "min_turn_radius": 6.4},
+            "length": 4.5, "width": 1.7, "speed_mean": 50.0, "speed_sd": 5.0},
     "motorbike": {"accel": 2.0, "decel": 3.0, "gap": 0.3, "headway": 0.6,
                   "length": 1.9, "width": 0.7, "speed_mean": 40.0, "speed_sd": 5.0},
     "heavy": {"accel": 1.25, "decel": 2.7, "gap": 1.0, "headway": 1.5,
@@ -1819,13 +1842,18 @@ class LeVanLuongSimulator:
         # nearest exit (e = j + k, sublanes from the median). A connector
         # {arm}_{arm}_k{k} exists for each k used; a type starting at sublane j
         # (counted from the median, within the three median-side positions of the
-        # left-turn corridor) on connector k exits at e = j + k. For every e take
-        # the smallest j whose path allows the type's minimum turning radius
-        # (cars: AASHTO P; motorbikes: no limit) and keep e up to
-        # UTURN_DELTA_MAX beyond the nearest feasible one. No option: the type
-        # does not U-turn on that arm; heavy vehicles never do
-        # (``_create_vehicle``). Built from the connectors present, so it works
-        # from the GeoJSON alone.
+        # left-turn corridor) on connector k exits at e = j + k.
+        # A car has no minimum-turning-radius gate (06/12/2026): its exits are
+        # the central lane pool (``uturn_car_exit_pool``) and are drawn
+        # uniformly. The pair centred on the outgoing road and one pair either
+        # side are allowed, except pairs that touch the two innermost or two
+        # outermost sublanes, which stay for motorbikes. The smallest j comes
+        # from UTURN_CAR_MIN_START; the connector path's measured curvature
+        # still caps the speed.
+        # Motorbikes keep the geometric exit draw over e = 0.. and are not
+        # filtered by radius. No option: the type does not U-turn on that arm;
+        # heavy vehicles never do (``_create_vehicle``). Built from the
+        # connectors present, so it works from the GeoJSON alone.
         self._uturn_options = {}
         self.uturns_rerouted = 0
         self.uturn_exit_counts = {}
@@ -1837,7 +1865,9 @@ class LeVanLuongSimulator:
                 radius = self.vehicle_params[kind].get("min_turn_radius", 0.0)
                 found = []
                 j_min = UTURN_CAR_MIN_START.get(arm, 0) if kind == "car" else 0
-                for e in range(n_out):
+                exits = (uturn_car_exit_pool(n_out, occupied)
+                         if kind == "car" else range(n_out))
+                for e in exits:
                     for j in range(j_min, 3):
                         k = e - j
                         road_id = uturn_connector_id(arm, k)
@@ -1848,7 +1878,8 @@ class LeVanLuongSimulator:
                         if conn_lane < 0:
                             continue
                         shift = (conn_lane + (occupied - 1) / 2.0) * SUBLANE_WIDTH
-                        if radius <= 0.0 or self._path_min_radius(road_id, shift) >= radius - 0.05:
+                        if (kind == "car" or radius <= 0.0 or
+                                self._path_min_radius(road_id, shift) >= radius - 0.05):
                             found.append({"e": e, "j": j, "k": k, "road": road_id,
                                           "conn_lane": conn_lane,
                                           "lane": conn_lane + incoming["num_lanes"] - road["num_lanes"]})
@@ -1866,8 +1897,9 @@ class LeVanLuongSimulator:
         # layout (cars only). A swing connector is a 2-sublane road made for one
         # start sublane (road property ``j0``) whose car sits in its only lane
         # and exits at e = j0 + delta + k (``swing`` = delta); it is kept only
-        # when nearer than every rung with a smaller delta and when the measured
-        # path radius allows the type.
+        # when nearer than every rung with a smaller delta. Cars have no
+        # minimum turning radius (06/12/2026), so a swing connector is never
+        # dropped for being tight; its measured curvature still caps speed.
         self._uturn_ladders = {}
         self._uturn_lookup = {}
         for (arm, occupied), found in self._uturn_options.items():
@@ -1875,7 +1907,6 @@ class LeVanLuongSimulator:
             ladders = {}
             for option in found:
                 ladders.setdefault(option["j"], []).append(option)
-            radius = self.vehicle_params["car"].get("min_turn_radius", 0.0)
             swings = sorted((road for road in self.roads.values()
                              if road.get("kind") == "connector" and road.get("turn") == "uturn"
                              and road.get("arm") == arm and road.get("swing", 0) > 0),
@@ -1886,9 +1917,6 @@ class LeVanLuongSimulator:
                 conn_lane = road["num_lanes"] - occupied
                 e = j0 + delta + int(road["k"])
                 if rungs is None or conn_lane < 0 or e >= min(o["e"] for o in rungs):
-                    continue
-                shift = (conn_lane + (occupied - 1) / 2.0) * SUBLANE_WIDTH
-                if radius > 0.0 and self._path_min_radius(road["id"], shift) < radius - 0.05:
                     continue
                 rungs.append({"e": e, "j": j0, "k": int(road["k"]), "road": road["id"],
                               "conn_lane": conn_lane, "swing": delta,
@@ -2506,19 +2534,26 @@ class LeVanLuongSimulator:
             self._create_vehicle(arm, turn, kind, lane, speed_kmh)
 
     def _draw_uturn_option(self, arm, kind, options):
-        """Exit lane of a new U-turner (30/11/2026): P(e) ~ q**rank over the
-        options of its type, e counted from the nearest exit. One draw from the dedicated
-        stream per U-turner (even with a single option, so the stream does not
-        depend on the geometry of other arms), both in random and replay
-        demand."""
-        weights = uturn_exit_weights([o["e"] for o in options], self.uturn_exit_q[kind])
-        draw = self._uturn_exit_rng.random() * sum(weights)
-        chosen = options[-1]
-        for option, weight in zip(options, weights):
-            if draw < weight:
-                chosen = option
-                break
-            draw -= weight
+        """Exit lane of a new U-turner (06/12/2026): a car draws uniformly
+        from the central lane pool built in ``_uturn_options``, leaving the
+        two innermost and two outermost sublanes to motorbikes; a motorbike
+        keeps the geometric draw P(e) ~ q**rank (30/11/2026). One draw from
+        the dedicated stream per U-turner (even with a single option, so the
+        stream does not depend on the geometry of other arms), both in random
+        and replay demand."""
+        draw = self._uturn_exit_rng.random()
+        if kind == "car":
+            # The pool has 1 to 3 options; every option is equally likely.
+            chosen = options[min(int(draw * len(options)), len(options) - 1)]
+        else:
+            weights = uturn_exit_weights([o["e"] for o in options], self.uturn_exit_q[kind])
+            draw *= sum(weights)
+            chosen = options[-1]
+            for option, weight in zip(options, weights):
+                if draw < weight:
+                    chosen = option
+                    break
+                draw -= weight
         key = f"{arm}:{kind}:e{chosen['e']}"
         self.uturn_exit_counts[key] = self.uturn_exit_counts.get(key, 0) + 1
         return chosen

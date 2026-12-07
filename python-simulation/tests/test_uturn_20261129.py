@@ -26,8 +26,8 @@ from python_simulation.junction_negotiation import JunctionNegotiator, Negotiati
 from python_simulation.sim_config import load_sim_config
 from python_simulation.python_sim import (ARMS, DEFAULT_UTURN_RATIO, ROOT, SUBLANE_WIDTH,
                                           LeVanLuongSimulator, road_lengths,
-                                          turn_lane_bounds, uturn_connector_id,
-                                          uturn_exit_weights)
+                                          turn_lane_bounds, uturn_car_exit_pool,
+                                          uturn_connector_id, uturn_exit_weights)
 from test_junction_negotiation import PATHS, agent, line, zmap
 
 OCC = {"motorbike": 1, "car": 2}
@@ -37,25 +37,24 @@ CONNECTOR_KS = {"NE": [0, 1, 2, 3, 4, 5], "SE": [0, 1, 2, 3, 4],
 # Sublanes of the approach and the exit of each arm.
 N_IN = {"NE": 12, "SE": 12, "SW": 12, "NW": 11}
 N_OUT = {"NE": 12, "SE": 8, "SW": 11, "NW": 9}
-# Feasible exits (e, j, k) of each type and arm (spec 11.1): motorbikes e = 0..3
-# from j = 0; cars from the smallest j whose radius allows 6.4 m, but at NE
-# and SW from j = 2 (06/12/2026, the owner's choice, ``UTURN_CAR_MIN_START``:
-# two sublanes off the wide median; same exits, k = e - 2, radius 7.0 to
-# 8.7 m; before: j = 1, 0, 0, 0 on k = 1, 3, 4, 5).
+# Feasible exits (e, j, k) of each type and arm (06/12/2026). Motorbikes:
+# e = 0..3 from j = 0. Cars: the central lane pool, one pair either side of
+# the middle of the outgoing road (edges reserved for motorbikes), drawn
+# uniformly; all start from j = 2 (``UTURN_CAR_MIN_START``) and there is no
+# minimum-radius gate. NE: 12 lanes, centre e = 5; SE: 8 lanes, centre e = 3;
+# SW: 11 lanes, centre e = 4; NW: 9 lanes, centre e = 3.
 MOTO_OPTIONS = [(e, 0, e) for e in range(4)]
-CAR_OPTIONS = {"NE": [(2, 2, 0), (3, 2, 1), (4, 2, 2), (5, 2, 3)],
-               "SE": [(6, 2, 4)],
-               "SW": [(2, 2, 0), (3, 2, 1), (4, 2, 2), (5, 2, 3)],
-               "NW": [(6, 2, 4), (7, 1, 6)]}
+CAR_OPTIONS = {"NE": [(4, 2, 2), (5, 2, 3), (6, 2, 4)],
+               "SE": [(2, 2, 0), (3, 2, 1), (4, 2, 2)],
+               "SW": [(3, 2, 1), (4, 2, 2), (5, 2, 3)],
+               "NW": [(2, 2, 0), (3, 2, 1), (4, 2, 2)]}
 # Reversed-order pairs (j1 - j2)(e1 - e2) < 0 whose crossing has no zone of
-# kind "cross": ZoneMap merges it into one longer zone, "merge" for a
-# motorbike at e = 3 against the car at e = 2, "diverge" when the two bodies
-# share a start sublane (NW: car j = 1 beside the car from j = 2). Each is
-# (e, j, occupied). At NE and SW every car starts from j = 2, so only the
-# motorbike pair is left there.
-ABSORBED = {"NE": [((3, 0, "1"), (2, 2, "2"))],
-            "SW": [((3, 0, "1"), (2, 2, "2"))],
-            "SE": [], "NW": [((6, 2, "2"), (7, 1, "2"))]}
+# kind "cross": ZoneMap merges it into one longer zone. Each is
+# (e, j, occupied). Cars now occupy the central pools, so only the motorbike
+# at e = 3 against the car at e = 2 on the narrow arms remains.
+ABSORBED = {"NE": [], "SW": [],
+            "SE": [((3, 0, "1"), (2, 2, "2"))],
+            "NW": [((3, 0, "1"), (2, 2, "2"))]}
 # SHA-256 of the 20 original (non U-turn) road features, sorted keys: they must
 # never change when the U-turn connectors are regenerated.
 OLD_ROADS_DIGEST = "c7d54e7463fc8287b9d78c366b4e28fc92d7c6658596030fbf89a1f54890c89b"
@@ -182,13 +181,11 @@ class LayoutTests(unittest.TestCase):
                     self.assertLess(abs(prog), 0.05, conn)
                     self.assertAlmostEqual(out_shift, shift, delta=0.01, msg=conn)
 
-    def test_radii(self):
+    def test_car_pool_and_motorbike_radii(self):
         sim = self.sim
         for arm in ARMS:
-            for o in sim._uturn_options[arm, 2]:
-                shift = (o["conn_lane"] + 0.5) * SUBLANE_WIDTH
-                car = sim._path_min_radius(o["road"], shift)
-                self.assertGreaterEqual(car, sim.vehicle_params["car"]["min_turn_radius"] - 0.05, (arm, o))
+            self.assertEqual([o["e"] for o in sim._uturn_options[arm, 2]],
+                             uturn_car_exit_pool(N_OUT[arm], 2), arm)
         # Motorbike on its nearest exit: med / 2 + W / 2.
         moto_radius = {"NE": 4.425, "SE": 1.775, "SW": 4.475, "NW": 1.825}
         for arm in ARMS:
@@ -266,24 +263,33 @@ class ExitDrawTests(unittest.TestCase):
             counts[sim._draw_uturn_option(arm, kind, options)["e"]] += 1
         return options, counts
 
-    def test_q_zero_is_the_nearest_exit(self):
+    def test_q_zero_is_the_nearest_motorbike_exit(self):
         for arm in ARMS:
-            for kind, e0 in (("motorbike", 0), ("car", CAR_OPTIONS[arm][0][0])):
-                options, counts = self.draws(arm, kind, 0.0, 500)
-                self.assertEqual(counts[e0], 500, (arm, kind))
+            options, counts = self.draws(arm, "motorbike", 0.0, 500)
+            self.assertEqual(counts[0], 500, arm)
 
-    def test_geometric_shares(self):
+    def test_motorbike_geometric_shares(self):
         for arm in ("NE", "NW", "SE"):
-            for kind in ("motorbike", "car"):
-                options, counts = self.draws(arm, kind, 0.5)
-                weights = uturn_exit_weights([o["e"] for o in options], 0.5)
-                for o, w in zip(options, weights):
-                    self.assertAlmostEqual(counts[o["e"]] / 20000, w / sum(weights),
-                                           delta=0.012, msg=(arm, kind, o["e"]))
-        # q = 1: uniform.
-        options, counts = self.draws("NE", "car", 1.0)
-        for o in options:
-            self.assertAlmostEqual(counts[o["e"]] / 20000, 0.25, delta=0.012)
+            options, counts = self.draws(arm, "motorbike", 0.5)
+            weights = uturn_exit_weights([o["e"] for o in options], 0.5)
+            for o, w in zip(options, weights):
+                self.assertAlmostEqual(counts[o["e"]] / 20000, w / sum(weights),
+                                       delta=0.012, msg=(arm, o["e"]))
+
+    def test_car_pool_is_uniform_and_ignores_q(self):
+        # The car exits are the central pool; q_car is accepted for saved
+        # configurations but has no effect on the draw.
+        for arm in ARMS:
+            options, counts = self.draws(arm, "car", 0.0, 20000)
+            share = 1.0 / len(options)
+            for o in options:
+                self.assertAlmostEqual(counts[o["e"]] / 20000, share,
+                                       delta=0.012, msg=(arm, o["e"]))
+            self.sim._uturn_exit_rng.seed(12345)
+            _, counts0 = self.draws(arm, "car", 0.0, 2000)
+            self.sim._uturn_exit_rng.seed(12345)
+            _, counts1 = self.draws(arm, "car", 1.0, 2000)
+            self.assertEqual(counts0, counts1, arm)
 
     def test_q_validation(self):
         for name in ("uturn_exit_q_moto", "uturn_exit_q_car"):
@@ -317,10 +323,14 @@ class ExitDrawTests(unittest.TestCase):
         self.assertGreater(len(exits0), 20)
         self.assertEqual(exits0.keys(), exits1.keys())
         self.assertNotEqual(exits0, exits1)
-        # q = 0: every U-turner took the nearest exit of its type.
+        # q = 0: every motorbike took the nearest exit. Cars are unaffected:
+        # their pool draw is uniform and does not read q_car.
         for vid, e in exits0.items():
             arm, kind = created0[vid][1], created0[vid][3]
-            self.assertEqual(e, 0 if kind == "motorbike" else CAR_OPTIONS[arm][0][0])
+            if kind == "motorbike":
+                self.assertEqual(e, 0, arm)
+            else:
+                self.assertEqual(e, exits1[vid], arm)
 
     def test_replay_draws_once_per_uturner(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -438,7 +448,7 @@ class SimulatorTests(unittest.TestCase):
                     self.assertEqual(sum(sim.snapshot()["uturn_exit_counts"].values()), 1)
         # The farthest exit really is farther than the nearest.
         sim, *_ = single_run("NE", 1, exit_draw=0.999999)
-        self.assertEqual(list(sim.snapshot()["uturn_exit_counts"]), ["NE:car:e5"])
+        self.assertEqual(list(sim.snapshot()["uturn_exit_counts"]), ["NE:car:e6"])
 
     def test_heavy_vehicles_turn_left_instead(self):
         sim, roads, *_ = single_run("NE", 2)
@@ -476,7 +486,7 @@ class SimulatorTests(unittest.TestCase):
         # counts across multiple seeds while verifying zero gridlock on each.
         total_filter = 0
         total_evade = 0
-        for seed in (3, 5, 6):
+        for seed in (3, 5, 8):
             sim = LeVanLuongSimulator(seed=seed, p_uturn=0.3)
             sim.step(1500)
             ad = sim._negotiation

@@ -139,9 +139,8 @@ class SwitchTests(unittest.TestCase):
 
 class LeftEndTests(unittest.TestCase):
     """``left_end``: where the zones shared with the same-arm left-turn corridor
-    end on the path of a U-turning car (measured 04/12/2026 on the UI
-    scenario, seed 1: SE_SE_k4 6.8, NW_NW_k4 7.3, SW_SW_k1 9.5, SW_SW_k4 10.5).
-    NE and SW remeasured 06/12/2026, cars from two sublanes off the median."""
+    end on the path of a U-turning car (measured 06/12/2026 on the UI scenario,
+    seed 1, for every connector of the central exit pool)."""
 
     @classmethod
     def setUpClass(cls):
@@ -162,8 +161,13 @@ class LeftEndTests(unittest.TestCase):
     def test_values_of_the_exit_options_of_cars(self):
         # (arm, k, option sublane of the connector): the car's own sublane.
         sim = self.sim
-        expected = {("SE", 4): 6.8, ("NW", 4): 6.8, ("SW", 0): 9.4, ("SW", 3): 10.9,
-                    ("NE", 0): 8.4, ("NE", 1): 9.0}
+        expected = {("NE", 2): 9.4, ("NE", 3): 9.9, ("NE", 4): 10.5,
+                    ("SE", 0): 4.4, ("SE", 1): 5.2, ("SE", 2): 5.8,
+                    ("SW", 1): 10.0, ("SW", 2): 10.4, ("SW", 3): 10.9,
+                    ("NW", 0): 4.7, ("NW", 1): 5.3, ("NW", 2): 5.9}
+        self.assertEqual(set(expected),
+                         {(arm, o["k"]) for arm in ("NE", "SE", "SW", "NW")
+                          for o in sim._uturn_options[arm, 2]})
         for (arm, k), end in expected.items():
             option = next(o for o in sim._uturn_options[arm, 2] if o["k"] == k)
             first, last = self.span(arm, k, option["conn_lane"])

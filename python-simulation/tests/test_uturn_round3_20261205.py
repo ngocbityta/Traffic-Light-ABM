@@ -947,10 +947,13 @@ class LeftRiderTests(unittest.TestCase):
 
 
 class UiScenarioTests(unittest.TestCase):
-    """The observer's run (seed 1, 3000 veh/h)."""
+    """The observer's demand (seed 1, 3000 veh/h) driven with sim seed 2.
+
+    The car exits moved to the central pool on 06/12/2026; the demand is
+    unchanged, but the decisions of the old yellow scene now need seed 2."""
 
     @classmethod
-    def run_ticks(cls, ticks, **overrides):
+    def run_ticks(cls, ticks, sim_seed=2, **overrides):
         cfg = load_sim_config()
         jm = cfg.pop("junction_model")
         cfg.update(overrides)
@@ -958,7 +961,7 @@ class UiScenarioTests(unittest.TestCase):
             demand = Path(tmp) / "d.csv"
             generate_demand(demand, seed=1, horizon=8000, flow_per_approach=3000.0,
                             heavy_ratio=cfg["heavy_ratio"], p_uturn=cfg["p_uturn"])
-            sim = LeVanLuongSimulator(seed=1, demand_file=demand, junction_model=jm, **cfg)
+            sim = LeVanLuongSimulator(seed=sim_seed, demand_file=demand, junction_model=jm, **cfg)
             return cls.watch(sim, ticks)
 
     @staticmethod
@@ -1003,11 +1006,12 @@ class UiScenarioTests(unittest.TestCase):
         self.assertIs(sim.yellow_standing_stop, False)
 
     def test_the_lapse_keeps_car_215_at_the_line_in_the_old_mode(self):
-        # Car #215 (seed 1) stood 0.73 m of its nose before its line when the
-        # yellow of the SE arm started and ran onto its connector at tick 1808
-        # during the other green. The lapse of its "go" keeps it at the line.
-        # The scene exists in the mode without the combined U-turn mode (the
-        # default until 05/12/2026), so that mode is pinned here.
+        # Car #215 (demand seed 1, sim seed 2) stood 0.73 m of its nose before
+        # its line when the yellow of the SE arm started and ran onto its
+        # connector at tick 908 during the other green. The lapse of its "go"
+        # keeps it at the line. The scene exists in the mode without the
+        # combined U-turn mode (the default until 05/12/2026), so that mode is
+        # pinned here.
         sim, entries, red = self.run_ticks(1850, uturn_creep_claim=False)
         self.assertEqual(red, [], red)
         self.assertGreater(sum(n for (m, state), n in entries.items() if state == "green"), 100)
@@ -1017,7 +1021,7 @@ class UiScenarioTests(unittest.TestCase):
 
     def test_the_old_behavior_lets_car_215_run_the_red(self):
         # The scenario really contains the bug: with the lapse off the same run
-        # has a non-right red entry (car #215 at tick 1808). In the mode without
+        # has a non-right red entry (car #215 at tick 908). In the mode without
         # the combined U-turn mode (pinned: the default until 05/12/2026; with
         # it on, car 215 never stands at its line at that yellow).
         sim, entries, red = self.run_ticks(1850, yellow_go_lapse=False, uturn_creep_claim=False)

@@ -618,7 +618,7 @@ class UiScenarioTests(unittest.TestCase):
         ad = sim._negotiation
         self.assertIs(ad.negotiator.p.uturn_left_shift, True)
         watched, overlaps, seen = {}, set(), 0
-        for _ in range(1400):
+        for _ in range(3000):
             sim.step(1)
             for event in ad.left_shift_events[seen:]:
                 watched[event[1]] = 40           # 8 s of watching the rider

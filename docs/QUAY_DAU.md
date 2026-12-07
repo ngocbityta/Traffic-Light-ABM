@@ -21,16 +21,48 @@ vẫn xem được trong git, ví dụ:* `git show 4064635:docs/MO_HINH_QUAY_DAU
 ![Hình học quay đầu](hinh_quay_dau/hinh01b_hinh_hoc.png)
 
 - Xe quay đầu chạy trên một cung tròn quanh mũi dải phân cách. Cung có nhiều "làn" đồng tâm
-  (connector `{nhánh}_{nhánh}_k{k}`), ví dụ `SE_SE_k4`.
-- Xe máy xuất phát ở sublane sát dải phân cách. Ô tô có thể xuất phát lệch ra 0 đến 2 sublane.
-  Ở NE và SW (dải rộng), ô tô luôn xuất phát cách dải phân cách 2 sublane (từ 06/12/2026,
-  `UTURN_CAR_MIN_START`); làn ra giữ nguyên, bán kính quay 7,0 đến 8,7 m.
-- **Ô tô không cua gắt hơn bán kính 6,4 m** (xe con thiết kế P của AASHTO). Vì thế ở SE và NW
-  (dải phân cách hẹp, 2,5 m) ô tô phải ra làn phía ngoài của đường ra. Ở NE và SW (dải rộng ≈ 7,8 m)
-  ô tô ra được làn trong. Xe máy không có giới hạn bán kính.
-- Làn ra rút ngẫu nhiên lúc sinh xe; làn gần nhất hay gặp nhất (4 lựa chọn: 53 / 27 / 13 / 7 %).
+  (connector `{nhánh}_{nhánh}_k{k}`), ví dụ `SE_SE_k2`.
+- Xe máy xuất phát ở sublane sát dải phân cách. Ô tô xuất phát cách dải phân cách 2 sublane
+  trên cả 4 nhánh (từ 06/12/2026, `UTURN_CAR_MIN_START`).
+- **Ô tô không còn giới hạn bán kính quay.** 6,4 m là xe thiết kế P của AASHTO (5,79 × 2,13 m),
+  lớn hơn xe 4,5 × 1,7 m của mô hình; không đặt wheelbase hay góc lái chưa có nguồn. Chi tiết
+  cách chọn làn ra ở mục [Làn vào và pool làn ra](#làn-vào-và-pool-làn-ra).
+- Làn ra rút ngẫu nhiên lúc sinh xe: xe máy theo luật hình học `P(e) ∝ q^(e − e_min)` (4 lựa chọn:
+  53 / 27 / 13 / 7 % khi `q = 0,5`); ô tô đều 1/3 trong pool. Xe máy không có giới hạn bán kính.
 - Tốc độ trên cung không quá √(3 · R) m/s (gia tốc ngang 3 m/s², xe nặng 1,5) và không quá 40 km/h.
   Xe giảm tốc trước cua với 2 m/s².
+
+### Làn vào và pool làn ra
+
+Xe con chiếm cặp sublane `(e, e + 1)` ở đường ra. Cặp giữa được xác định từ số sublane đầu ra
+`n_out` bằng `e_c = (n_out − 2) // 2`; pool gồm ba giá trị `e_c − 1`, `e_c`, `e_c + 1`,
+loại cặp chạm hai sublane trong cùng `(0, 1)` hoặc hai sublane ngoài cùng
+`(n_out − 2, n_out − 1)` để dành các dải này cho xe máy. Nếu đường quá hẹp khiến pool rỗng,
+ô tô không quay đầu và chuyển thành rẽ trái như cơ chế cũ.
+
+| Nhánh | `n_out` | `e_c` | Pool `e` | Cặp 0-based | Cặp 1-based | `k = e − 2` |
+| --- | --- | --- | --- | --- | --- | --- |
+| NE | 12 | 5 | 4, 5, 6 | (4,5), (5,6), (6,7) | (5,6), (6,7), (7,8) | 2, 3, 4 |
+| SE | 8 | 3 | 2, 3, 4 | (2,3), (3,4), (4,5) | (3,4), (4,5), (5,6) | 0, 1, 2 |
+| SW | 11 | 4 | 3, 4, 5 | (3,4), (4,5), (5,6) | (4,5), (5,6), (6,7) | 1, 2, 3 |
+| NW | 9 | 3 | 2, 3, 4 | (2,3), (3,4), (4,5) | (3,4), (4,5), (5,6) | 0, 1, 2 |
+
+Ô tô xuất phát `j = 2` trên cả bốn nhánh (`UTURN_CAR_MIN_START`), với `k = e − j` và `e = j + k`.
+Làn vào trên nhánh tới là `lane = n_in − 2 − j`: lane 8 khi `n_in = 12` (NE, SE, SW), lane 7
+khi `n_in = 11` (NW). Bán kính không quyết định `j`, `k` hay `e`; nó chỉ còn dùng để giới hạn tốc
+độ trên cung `v ≤ sqrt(a_lat · R)`.
+
+Ô tô rút đều một cặp trong pool (xác suất 1/3 mỗi cặp), mỗi xe một lần bằng bộ sinh số riêng
+`_uturn_exit_rng`. Xe máy vẫn chọn `e` theo luật hình học `P(e) ∝ q^(e − e_min)`. Khóa
+`uturn_exit_q_car` vẫn được đọc để tương thích cấu hình cũ nhưng không còn tác dụng với ô tô.
+Xe không tự đổi sang cặp kề nếu cặp đã chọn bị chặn; nó chờ/đàm phán như trước.
+
+Các bán kính từng được cân nhắc cho ô tô đều không dùng: 6,40 m là bán kính xe thiết kế P AASHTO
+(xe 5,79 × 2,13 m, wheelbase 3,35 m), còn 7,26 m và 4,39 m là quỹ đạo mép bánh ngoài/trong của
+xe đó; 4,45–4,5 m được suy từ wheelbase 2,55 m và góc lái 35° giả định. Không có số liệu tin cậy
+để gán wheelbase hay góc lái cho xe con trong mô hình. Xe nặng vẫn giữ `min_turn_radius = 11,6 m`;
+xe máy không có giới hạn bán kính. Các connector swing cũ vẫn có trong layout nhưng không thuộc
+pool ô tô hiện tại.
 
 ## 3. Đi hay chờ
 
@@ -142,7 +174,8 @@ cứng. Mô phỏng chạy chậm hơn: ≈ 89 tick/s so với ≈ 123 tick/s.
 - **Quay đầu theo động học** (xe tự đánh lái từng tick, công tắc `uturn_kinematic`): mới có thiết kế,
   chưa có code. Thiết kế ở bản cũ `MO_HINH_QUAY_DAU_DONG_HOC.md` (xem git).
 - Số đo xe quay đầu thật từ AMIT (Đài Loan) còn ít (37 xe máy, 4 ô tô): bán kính ô tô ≈ 3,7 m; gia tốc
-  ngang ô tô 2,4, xe máy 3,0 m/s². Chưa đưa vào mô hình; mô hình vẫn dùng 6,4 m và 3 m/s².
+  ngang ô tô 2,4, xe máy 3,0 m/s². Chưa đưa vào mô hình; mô hình không đặt bán kính tối thiểu cho
+  ô tô nữa và vẫn dùng gia tốc ngang 3 m/s².
 
 ## 10. Test
 
