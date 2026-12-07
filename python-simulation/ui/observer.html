@@ -96,6 +96,7 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
  <div class="bar-group">
   <label class="chk"><input type="checkbox" id="toggleBlinkers" checked><span>Xi-nhan</span></label>
   <label class="chk"><input type="checkbox" id="toggleSublanes"><span>Sublane</span></label>
+  <label class="chk" title="Làm mờ xe khác, khoanh xanh xe quay đầu kèm số xe"><input type="checkbox" id="toggleUturnOnly"><span>Chỉ quay đầu</span></label>
   <span class="phase-pill" title="Trạng thái đèn và thời gian còn lại"><i id="phaseLight" class="phase-light"></i><strong id="phaseName">—</strong><span id="phaseTimer" class="phase-timer">—</span></span>
   <span id="fpsBadge" class="badge-fps">60 FPS</span>
   <span class="connection"><i id="connectionDot" class="dot"></i><span id="connectionText">Đang kết nối…</span></span>
@@ -541,9 +542,11 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
   glState.dynBuf=next;glState.dynCap=nextCap;
  }
 
+ // Opacity factor for dimmed vehicles ("Chỉ quay đầu"); 1 outside drawVehicles.
+ let glAlphaMul=1;
  function pushVert(buf,off,x,y,c){
   buf[off]=x-glState.originX;buf[off+1]=y-glState.originY;
-  buf[off+2]=c[0];buf[off+3]=c[1];buf[off+4]=c[2];buf[off+5]=c[3];
+  buf[off+2]=c[0];buf[off+3]=c[1];buf[off+4]=c[2];buf[off+5]=c[3]*glAlphaMul;
  }
 
  function pushTriDyn(x1,y1,x2,y2,x3,y3,c){
@@ -865,6 +868,7 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
  const COL_HEAD=[1.0,0.988,0.902,1],COL_BRAKE_ON=[1.0,0.133,0.2,1],COL_BRAKE_OFF=[0.6,0.082,0.125,1];
  const COL_BLINK=[1.0,0.718,0.012,1],COL_BIKE=[0.243,0.902,0.808,1],COL_BIKE_ACT=[0.494,0.957,0.886,1];
  const COL_WHITE=[1,1,1,1];
+ const COL_UTURN=[0.2,1.0,0.45,1];
  const COL_HEAVY=[0.706,0.549,1.0,1],COL_HEAVY_ACT=[0.86,0.78,1.0,1],COL_HEAVY_CAB=[0.29,0.2,0.47,1];
 
  function drawVehicles(labelsOut){
@@ -874,6 +878,7 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
   const useGL=gl&&glState.ready;
   const alpha=Math.max(0,Math.min(1.0,(now-lastTickTime)/Math.max(50,tickIntervalMs)));
   const showBlinkers=Boolean(el('toggleBlinkers')?.checked);
+  const uOnly=Boolean(el('toggleUturnOnly')?.checked);
   let changingCount=0;
 
   displayedVehicles=[];
@@ -965,6 +970,8 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
    vehiclePoints.push({vehicle:v,x:p.x,y:p.y});
 
    const active=v.id===hoveredVehicle?.id||v.id===selectedVehicle?.id;
+   const isU=v.turn==='uturn',dimmed=uOnly&&!isU&&!active;
+   glAlphaMul=dimmed?0.15:1;
    const blinkerLeft=v.turn_signal==='left'||(v.target_lateral_shift>v.start_lateral_shift+0.1);
    const blinkerRight=v.turn_signal==='right'||(v.target_lateral_shift<v.start_lateral_shift-0.1);
    const braking=(v.interp_speed!=null?v.interp_speed:v.speed)<0.5;
@@ -1043,7 +1050,14 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
      const rad=v.kind==='heavy'?(Number(v.length)||9)/2+0.8:v.is_car?3.1:1.7;
      pushRingDyn(cx,cy,rad-0.25,rad,20,COL_WHITE);
     }
-    if(labelsOut&&(cam.zoom>=3.8||active)&&(v.is_car||cam.zoom>=5.2||active)){
+    if(uOnly&&isU){
+     const rad=v.is_car?3.6:2.1;
+     pushRingDyn(cx,cy,rad-0.35,rad,20,COL_UTURN);
+    }
+    if(labelsOut&&uOnly&&isU){
+     const spdKmh=Math.round(Number(v.interp_speed!=null?v.interp_speed:(v.speed||0))*3.6);
+     labelsOut.push({x:p.x,y:p.y-Math.max(10,1.6*worldScale),text:`#${v.id} · ${spdKmh}`,active:true});
+    }else if(labelsOut&&!dimmed&&(cam.zoom>=3.8||active)&&(v.is_car||cam.zoom>=5.2||active)){
      const spdKmh=Math.round(Number(v.interp_speed!=null?v.interp_speed:(v.speed||0))*3.6);
      labelsOut.push({x:p.x,y:p.y-Math.max(8,1.2*worldScale),text:`${spdKmh}`,active});
     }
@@ -1052,6 +1066,7 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
 
    // Canvas 2D fallback (zero shadowBlur)
    ctx.save();
+   if(dimmed) ctx.globalAlpha=0.15;
    ctx.translate(p.x,p.y);
    if(v.kind==='heavy'&&v.interp_body) ctx.rotate(Math.atan2(-v.interp_body[3],v.interp_body[2]));
    else ctx.rotate(Math.atan2(-ty,tx)-steerAngle);
@@ -1148,18 +1163,23 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
     const ringR=v.kind==='heavy'?(Number(v.length)||9)/2+0.7:(v.is_car?3.0:1.6);
     ctx.arc(0,0,Math.max(v.is_car?10:6.5, ringR*worldScale),0,Math.PI*2);ctx.stroke();
    }
+   if(uOnly&&isU){
+    ctx.strokeStyle='#33ff73';ctx.lineWidth=2;ctx.beginPath();
+    ctx.arc(0,0,Math.max(v.is_car?11:7.5,(v.is_car?3.6:2.1)*worldScale),0,Math.PI*2);ctx.stroke();
+   }
    ctx.restore();
 
-   if((cam.zoom>=3.8 || active) && (v.is_car || cam.zoom>=5.2 || active)){
+   if(!dimmed && (cam.zoom>=3.8 || active || (uOnly&&isU)) && (v.is_car || cam.zoom>=5.2 || active)){
     const spdKmh=Math.round(Number(v.interp_speed!=null?v.interp_speed:(v.speed||0))*3.6);
     ctx.save();
     ctx.font='600 10px system-ui';
     ctx.fillStyle=active?'#ffffff':'rgba(230,242,248,0.82)';
     ctx.textAlign='center';
-    ctx.fillText(`${spdKmh}`,p.x,p.y-Math.max(8,1.2*worldScale));
+    ctx.fillText(uOnly&&isU?`#${v.id} · ${spdKmh}`:`${spdKmh}`,p.x,p.y-Math.max(8,1.2*worldScale));
     ctx.restore();
    }
   }
+  glAlphaMul=1;
  }
 
  function drawOverlayLabels(speedLabels){
@@ -1489,6 +1509,8 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
   if(road&&road.kind==='connector'){
    const turn=road.turn==='left'?'rẽ trái':road.turn==='right'?'rẽ phải':road.turn==='uturn'?'quay đầu':'đi thẳng';
    roadName=`ngã tư ${road.arm} → ${road.to_arm} (${turn})`;
+  }else if(v.turn){
+   roadName+=` · sẽ ${v.turn==='left'?'rẽ trái':v.turn==='right'?'rẽ phải':v.turn==='uturn'?'quay đầu':'đi thẳng'}`;
   }
   let base=`${type} #${v.id??'—'} · ${roadName} · làn ${v.lane??'—'}/${road?.num_lanes||12} · tốc độ ${speed==null?'—':format(speed.toFixed(1))}${speed==null?'':' km/h'}`;
 
@@ -1584,6 +1606,7 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
  el('zoomReset')?.addEventListener('click',resetZoom);
  el('toggleSublanes')?.addEventListener('change',()=>draw());
  el('toggleBlinkers')?.addEventListener('change',()=>draw());
+ el('toggleUturnOnly')?.addEventListener('change',()=>draw());
 
  el('actionLvl').addEventListener('click',()=>chooseAction(0));
  el('actionHdt').addEventListener('click',()=>chooseAction(2));

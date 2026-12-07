@@ -481,6 +481,50 @@ class NegotiationParams:
     # 146 vs 89, hard brakes 654 vs 564, worst left-block 58 s vs 26 s on seed 5
     # for 50 shifts), so it is an option: ``negotiation_params={"uturn_left_shift": True}``.
     uturn_left_shift: bool = False
+    # Round 8 (07/12/2026), seed 6 (UI scenario, 3,000 veh/h). Two switches, each
+    # False here so that a bare ``NegotiationParams()`` keeps the old behavior bit
+    # for bit; ``LeVanLuongSimulator`` sets them (default True) like
+    # ``uturn_creep_claim``.
+    # ``apart_symmetric``: ``apart_in_plane`` no longer depends on the order of its
+    # two arguments (SE U-turn car 1526 and left car 1646, tick 2626: side by side,
+    # headings 60 degrees apart, each "behind" the other; (1526, 1646) gave False and
+    # (1646, 1526) True, so the diverge rule froze 1526 behind 1646 although its path
+    # turns away from it).
+    apart_symmetric: bool = False
+    # ``diverge_ring_release``: a wait ring through a ``diverge`` hold (a stop entry
+    # and a PairDecision, never an edge, so ``_break_cycles`` and
+    # ``_release_blocked_minor_claims`` do not see it) is detected at the end of
+    # ``decide``; after ``squeeze_after`` s in the ring that hold is released for
+    # the pair (seed 6, tick 2626 to 3208: 1526 held by 1646, 1646 body-blocked by
+    # left car 1528, 1528 waiting for the NW through vehicles 1690/1724/1685 that
+    # yield to 1526 in its zone: the box stood until ``jam_timeout`` deleted 1528).
+    diverge_ring_release: bool = False
+    # Round 9 (07/12/2026), seed 6 case 2: SE U-turn 2447 stood ~75 s with a free path
+    # because the ``committed`` order made it yield to NW leftovers 3014 / 3161 / 3183,
+    # which were body-blocked by SW right turners standing in the NW lanes (a vehicle that
+    # cannot move was given priority over one that can). ``stalled_foe`` only covers the
+    # case where exactly one of the two stands. Two switches, each False here (a bare
+    # ``NegotiationParams()`` keeps the old behavior bit for bit); ``LeVanLuongSimulator``
+    # sets them (default True).
+    # ``blocked_holder`` ("yield only to a vehicle that can go"): when an order from a priority
+    # rule (``committed``, ``stalled_foe``, ``mutual``, ``aged_priority``) gives priority to a
+    # vehicle that is BLOCKED now (standing and either body-blocked by a standing vehicle or
+    # behind a standing vehicle of another corridor that sits in a conflict zone ahead of it)
+    # while the other one is not, the order is reversed (reason "blocked_holder"). The
+    # concession is kept per pair on the next ticks, so the order does not flip while the
+    # promoted vehicle moves, until: physics decides against it (``in_zone``,
+    # ``both_in_zone``, ``cannot_stop`` in favour of the demoted one), ``blocked_holder_max`` s
+    # have passed, the promoted vehicle is blocked while the demoted one is not, the
+    # demoted one has been free for ``blocked_holder_free`` s in a row, or the pair is no
+    # longer evaluated. Physical reasons are never reversed.
+    blocked_holder: bool = False
+    blocked_holder_max: float = 8.0
+    blocked_holder_free: float = 2.0
+    # ``inside_commit``: an uncommitted minor (left, right, U-turn) on the junction that stands
+    # with its body inside a conflict zone of a through vehicle, which is not in that zone yet,
+    # is committed this tick (as if it had passed its wait point): the through vehicle yields to
+    # a body that is already in its way instead of the minor waiting for a gap.
+    inside_commit: bool = False
 
     def __setstate__(self, state):
         # Older workers used the unbounded left queue and fixed through lanes.
@@ -507,6 +551,12 @@ class NegotiationParams:
         self.__dict__.setdefault("uturn_claim_distance", 2.0)
         self.__dict__.setdefault("uturn_creep_into_left", True)
         self.__dict__.setdefault("uturn_left_shift", False)
+        self.__dict__.setdefault("apart_symmetric", False)
+        self.__dict__.setdefault("diverge_ring_release", False)
+        self.__dict__.setdefault("blocked_holder", False)
+        self.__dict__.setdefault("blocked_holder_max", 8.0)
+        self.__dict__.setdefault("blocked_holder_free", 2.0)
+        self.__dict__.setdefault("inside_commit", False)
 
 
 def travel_time(distance, v0, accel, vmax):
@@ -608,7 +658,7 @@ class JunctionNegotiator:
             "in_zone", "both_in_zone", "cannot_stop", "committed", "natural",
             "mutual", "stalled_foe", "diverge", "seam_follow", "deadlock_break",
             "minor_wait", "minor_gap", "forced", "group", "major_patience", "committed_yields", "claimed", "clearing", "weave", "box_rule", "conceded",
-            "cut_tail", "run_in_front", "swerve")}
+            "cut_tail", "run_in_front", "swerve", "blocked_holder")}
         self.last_decisions: list[PairDecision] = []
         self.forced_events: list[tuple[float, str]] = []
         self._hard_held: dict[str, list] = {}
@@ -646,6 +696,19 @@ class JunctionNegotiator:
         # pairs it claimed and keeps until its tail has cleared the zone, the
         # foe is in the zone, or it loses its green before the line.
         self._uturn_claims: set[tuple[str, str]] = set()
+        # Concessions of ``NegotiationParams.blocked_holder`` (07/12/2026), per pair:
+        # (smaller vid, larger vid) -> [promoted vid, time it was granted, ticks the
+        # demoted vehicle has been free in a row].
+        self._bh_conc: dict[tuple[str, str], list] = {}
+
+    # Length (s) of a tick, set by ``SimulatorAdapter.step`` before ``decide``; read by
+    # ``blocked_holder_free``. A class attribute, so pickled negotiators have it too.
+    tick_length = 0.2
+    # Context of the current ``decide`` call for ``blocked_holder`` (None outside it, and
+    # always while the switch is off): a dict with ``agents``, ``speed`` (vid -> speed),
+    # ``body`` (blocked vid -> blockers), ``cache``, ``now``, ``seen`` (pairs that
+    # ``order_active`` evaluated this tick) and ``conc``.
+    _bh_ctx = None
 
     # ------------------------------------------------------------ helpers
     @cython.annotation_typing(True)
@@ -706,13 +769,24 @@ class JunctionNegotiator:
 
     @staticmethod
     @cython.annotation_typing(True)
-    def apart_in_plane(a: Agent, b: Agent, margin=0.15):
+    def apart_in_plane(a: Agent, b: Agent, margin=0.15, symmetric=False):
         """Sideways distance between the two centres, across the heading of
         the rear vehicle, exceeds both half widths.
 
         A long rigid body is tested at several points of its axis: a turning
         truck whose centre is already well to the side can still have its
         rear right beside a vehicle that follows it out of the same approach.
+
+        ``symmetric`` (``NegotiationParams.apart_symmetric``, 07/12/2026): the
+        rear vehicle used to be chosen from the sign of b's projection on a's
+        heading alone, so the answer depended on the order of the arguments when
+        each vehicle is "behind" the other (side by side with headings that
+        differ, seed 6 tick 2626: 1526 and 1646, 1.84 m across 1646's heading
+        against 3.62 m across 1526's). Per unit pair, with pa the position of b
+        along a's heading and pb that of a along b's: a behind b in both frames
+        or b behind a in both frames keep the old answer; side by side (neither
+        is in front of the other) take the larger lateral offset; each in front
+        of the other (facing) take the smaller one.
         """
         if a.xy is None or b.xy is None or a.heading is None or b.heading is None:
             return False
@@ -722,6 +796,22 @@ class JunctionNegotiator:
         for ax, ay, atx, aty in units_a:
             for bx, by, btx, bty in units_b:
                 dx, dy = bx - ax, by - ay
+                if symmetric:
+                    pa = dx * atx + dy * aty
+                    pb = -(dx * btx + dy * bty)
+                    lat_a = abs(dx * aty - dy * atx)
+                    lat_b = abs(dx * bty - dy * btx)
+                    if pa >= 0.0 and pb < 0.0:
+                        lat = lat_a
+                    elif pa < 0.0 and pb >= 0.0:
+                        lat = lat_b
+                    elif pa < 0.0 and pb < 0.0:
+                        lat = max(lat_a, lat_b)
+                    else:
+                        lat = min(lat_a, lat_b)
+                    if lat < need:
+                        return False
+                    continue
                 rear = (atx, aty) if dx * atx + dy * aty >= 0.0 else (btx, bty)
                 if abs(dx * rear[1] - dy * rear[0]) < need:
                     return False
@@ -1135,7 +1225,155 @@ class JunctionNegotiator:
 
     # ------------------------------------------------------------ pair order
     def order_active(self, a: Agent, b: Agent, z: Zone):
-        """Order two *active* vehicles (majors or committed) on zone ``z``."""
+        """Order two *active* vehicles (majors or committed) on zone ``z``.
+
+        Returns ``(first, second, reason)``. With ``NegotiationParams.blocked_holder``,
+        called from :meth:`decide`, an order from a priority rule that favours a blocked
+        vehicle over one that can go is reversed (reason "blocked_holder"), and the
+        reversal is kept for the pair on the next ticks until one of the drop rules.
+        """
+        first, second, reason = self._order_active_base(a, b, z)
+        ctx = self._bh_ctx
+        if ctx is None or not self.p.blocked_holder:
+            return first, second, reason
+        p = self.p
+        now = ctx["now"]
+        conc = ctx["conc"]
+        key = (a.vid, b.vid) if a.vid < b.vid else (b.vid, a.vid)
+        ctx["seen"].add(key)
+        applied = False
+        c = conc.get(key)   # [promoted vid, time granted, ticks the demoted vehicle was free in a row]
+        if c is not None:
+            y = a if a.vid == c[0] else b      # promoted
+            x = b if y is a else a             # demoted
+            drop = None
+            if reason in ("in_zone", "both_in_zone", "cannot_stop"):
+                if first is x:
+                    drop = "phys"
+                else:
+                    applied = True   # physics agrees with the concession: keep it, physics decides
+            elif now - c[1] > p.blocked_holder_max + 1e-6:
+                drop = "timeout"
+            elif self._bh_blocked(y) and not self._bh_blocked(x):
+                drop = "promoted_blocked"
+            if not applied:
+                if not self._bh_blocked(x):
+                    c[2] += 1
+                    if drop is None and c[2] >= ctx["free_ticks"]:
+                        drop = "x_free"
+                else:
+                    c[2] = 0
+            if drop:
+                del conc[key]
+                name = "blocked_holder_drop_" + drop
+                self.stats[name] = self.stats.get(name, 0) + 1
+            elif not applied:
+                return y, x, "blocked_holder"
+        if not applied and reason in ("committed", "stalled_foe", "mutual", "aged_priority"):
+            if self._bh_blocked(first) and not self._bh_blocked(second):
+                conc[key] = [second.vid, now, 0]
+                self.stats["blocked_holder_new"] = self.stats.get("blocked_holder_new", 0) + 1
+                return second, first, "blocked_holder"
+        return first, second, reason
+
+    def _bh_begin(self, agents, now, body_blocks):
+        """Set the per-tick context of ``blocked_holder`` (see ``_bh_ctx``)."""
+        body = {}
+        for blocked_vid, blocker_vid in body_blocks:
+            body.setdefault(blocked_vid, []).append(blocker_vid)
+        self._bh_ctx = {
+            "agents": agents,
+            "speed": {ag.vid: ag.speed for ag in agents},
+            "body": body,
+            "cache": {},
+            "now": now,
+            "seen": set(),
+            "conc": self.__dict__.setdefault("_bh_conc", {}),
+            "free_ticks": max(1, int(round(self.p.blocked_holder_free / self.tick_length))),
+        }
+
+    def _bh_blocked(self, x: Agent):
+        """BLOCKED(x), current tick: ``x`` stands and cannot go because of a standing vehicle.
+
+        Either a vehicle that body-blocks it (``body_blocks`` of this ``decide`` call, a
+        blocker of unknown speed does not count), or a standing vehicle of another
+        corridor whose body is in a conflict zone of ``x``'s path that ``x`` has not
+        entered yet, or that both are in and the other one is further through. A zone of
+        a same-arm ``diverge`` (car following, handled by its own branch) is ignored.
+        """
+        ctx = self._bh_ctx
+        cache = ctx["cache"]
+        got = cache.get(x.vid)
+        if got is not None:
+            return got
+        res = False
+        if x.speed < 0.5:
+            speed = ctx["speed"]
+            for k in ctx["body"].get(x.vid, ()):
+                if speed.get(k, 9.0) < 0.5:
+                    res = True
+                    break
+            if not res:
+                zones = self.zones.zones
+                in_zone = self.in_zone
+                for h in ctx["agents"]:
+                    if h is x or h.passive or h.speed >= 0.5 or h.corridor == x.corridor:
+                        continue
+                    for z in zones(x.movement, h.movement):
+                        if x.back >= z.a_out or h.back >= z.b_out:
+                            continue
+                        if z.kind == "diverge" and x.arm == h.arm:
+                            continue
+                        if not in_zone(h, z.b_in, z.b_out):
+                            continue
+                        if not in_zone(x, z.a_in, z.a_out):
+                            res = True
+                            break
+                        px = (x.front - z.a_in) / max(0.1, z.a_out - z.a_in + x.length)
+                        ph = (h.front - z.b_in) / max(0.1, z.b_out - z.b_in + h.length)
+                        if ph > px:
+                            res = True
+                            break
+                    if res:
+                        break
+        cache[x.vid] = res
+        return res
+
+    def _inside_commit(self, agents, now):
+        """``NegotiationParams.inside_commit``: commit the standing minors that sit in a through zone.
+
+        A minor (left, right, U-turn) on the junction, not committed, standing, whose body
+        is in a conflict zone of a through vehicle's path that the through vehicle is not in
+        yet, gets ``commit_time = now``. Returns the vids (the caller reports them as commits).
+        """
+        in_zone = self.in_zone
+        zones = self.zones.zones
+        committed = []
+        for m in agents:
+            if (m.passive or m.turn not in ("left", "right", "uturn") or not m.on_junction or
+                    m.commit_time is not None or m.speed >= 0.5):
+                continue
+            hit = False
+            for f in agents:
+                if f is m or f.turn != "through" or f.passive or f.corridor == m.corridor:
+                    continue
+                for q in zones(m.movement, f.movement):
+                    if m.back >= q.a_out or f.back >= q.b_out:
+                        continue
+                    if in_zone(m, q.a_in, q.a_out) and not in_zone(f, q.b_in, q.b_out):
+                        hit = True
+                        break
+                if hit:
+                    break
+            if hit:
+                m.commit_time = now
+                committed.append(m.vid)
+        if committed:
+            self.stats["inside_commit"] = self.stats.get("inside_commit", 0) + len(committed)
+        return committed
+
+    def _order_active_base(self, a: Agent, b: Agent, z: Zone):
+        """The order of two *active* vehicles on zone ``z`` from physics and priority rules."""
         a_in_z = self.in_zone(a, z.a_in, z.a_out)
         b_in_z = self.in_zone(b, z.b_in, z.b_out)
         if a_in_z != b_in_z:
@@ -1394,6 +1632,12 @@ class JunctionNegotiator:
         contacts are still visible to cycle breaking and ring squeeze.
         """
         agents = list(agents)
+        # Round 9 (07/12/2026): a standing minor whose body is inside a through vehicle's
+        # zone is committed before anything else reads ``commit_time``
+        # (``NegotiationParams.inside_commit``); reported in ``commits`` at the end.
+        b_new = self._inside_commit(agents, now) if self.p.inside_commit else ()
+        if self.p.blocked_holder:
+            self._bh_begin(agents, now, body_blocks)
         stop = {ag.vid: (INF, 0.0) for ag in agents}
         live = {ag.vid for ag in agents}
         self.retarget_requests = set()
@@ -1406,6 +1650,12 @@ class JunctionNegotiator:
         ewt_store = self.__dict__.setdefault("_uturn_ewt", {})
         decisions = []
         edges = []  # [first, second, zones seen from second, reason]
+        apart_sym = self.p.apart_symmetric
+        ring_on = self.p.diverge_ring_release
+        diverge_holds = []     # (follower vid, leader vid) of the diverge holds of this tick
+        ring_released = self.__dict__.setdefault("_diverge_released", {}) if ring_on else None
+        ring_seen = []         # released pairs that the diverge branch evaluated this tick
+        self._last_follow = None
         pending = [ag for ag in agents if not ag.passive and self.is_minor(ag)
                    and ag.commit_time is None]
         pending_ids = {ag.vid for ag in pending}
@@ -1569,7 +1819,16 @@ class JunctionNegotiator:
                     # apart sideways on paths that only separate further are
                     # not leader and follower (a through vehicle at the line
                     # beside a left turner that has just entered).
-                    if self.apart_in_plane(a, b):
+                    if ring_on:
+                        # A pair whose diverge hold sat in a wait ring for
+                        # ``squeeze_after`` s is released (07/12/2026, see
+                        # ``_diverge_ring_update``): skipped like a pair that is
+                        # apart in the plane.
+                        pair_key = (a.vid, b.vid) if a.vid < b.vid else (b.vid, a.vid)
+                        if pair_key in ring_released:
+                            ring_seen.append(pair_key)
+                            continue
+                    if self.apart_in_plane(a, b, 0.15, apart_sym):
                         continue
                     # As at the seam: a vehicle already on its connector is
                     # ahead of one still on the approach, whatever the path
@@ -1589,6 +1848,8 @@ class JunctionNegotiator:
                         stop[foll.vid] = (target, lead.speed)
                     self.stats["diverge"] += 1
                     decisions.append(PairDecision(lead.vid, foll.vid, None, "diverge"))
+                    if ring_on:
+                        diverge_holds.append((foll.vid, lead.vid))
                     continue
                 elif a.vid in pending_ids or b.vid in pending_ids:
                     # Majors ignore minors waiting at their wait point unless
@@ -1603,6 +1864,16 @@ class JunctionNegotiator:
                     first, second, reason = self.order_active(a, b, z)
                 seen = [q if second is a else q.swapped() for q in zones]
                 edges.append([first, second, seen, reason])
+
+        bh = self._bh_ctx
+        if bh is not None:
+            # A concession of ``blocked_holder`` ends with the pair: it is dropped when the
+            # pair was not evaluated this tick (a vehicle is gone, the paths no longer meet).
+            conc = bh["conc"]
+            for key in [k for k in conc if k not in bh["seen"]]:
+                del conc[key]
+                self.stats["blocked_holder_drop_unseen"] = (
+                    self.stats.get("blocked_holder_drop_unseen", 0) + 1)
 
         # Leftovers have absolute priority over a green vehicle that is not
         # free to go. A vehicle that must wait for one leftover may not at
@@ -2271,12 +2542,18 @@ class JunctionNegotiator:
             e[1].vid for e in edges
             if e[3] in ("in_zone", "both_in_zone", "clearing", "cannot_stop")
         }
+        if ring_on:
+            self._diverge_ring_update(diverge_holds, ring_seen, edges, edge_targets,
+                                      minor_waits, body_blocks, agents, by_id, now)
         self.last_decisions = decisions
         if self.retarget_requests:
             # Only a U-turner that is held this very tick: one whose zones just
             # cleared goes (its hold clock still runs while it is slow).
             self.retarget_requests = {vid for vid in self.retarget_requests
                                       if stop[vid][0] < INF}
+        self._bh_ctx = None
+        if b_new:
+            commits.update(b_new)
         return stop, commits
 
     def _keep_left_clear(self, agents, pending, edges, edge_targets, stop,
@@ -2474,6 +2751,7 @@ class JunctionNegotiator:
         """
         claims = ("ahead", "forced", "group", "weave")
         follow = self._follow_edges(agents) if agents else []
+        self._last_follow = follow   # reused by ``_diverge_ring_update`` (same tick)
         for _ in range(len(edges) + 1):
             waits = {}
             for item in edges:
@@ -2547,6 +2825,94 @@ class JunctionNegotiator:
                         iters.append(iter(waits.get(nxt, ())))
             if not released:
                 return
+
+    def _diverge_ring_update(self, holds, seen, edges, edge_targets, minor_waits,
+                             body_blocks, agents, by_id, now):
+        """Wait rings that pass through a ``diverge`` hold (07/12/2026,
+        ``diverge_ring_release``).
+
+        A diverge hold is a stop entry and a PairDecision, never an item of
+        ``edges``, so ``_break_cycles`` and ``_release_blocked_minor_claims``
+        cannot see a ring through it (seed 6, tick 2626 to 3208: SE U-turn car
+        1526 held behind left car 1646, 1646 body-blocked by left car 1528 at
+        the head of the queue, 1528 waiting for the NW through vehicles 1690,
+        1724, 1685, which yield to 1526 in its zone; nothing resolved it until
+        ``jam_timeout`` deleted 1528). Called at the end of ``decide`` with the
+        diverge holds of this tick as (follower, leader) vids. For every hold
+        whose follower stands (speed < 0.5) the "waits for" graph is searched
+        (bounded) from the leader for the follower: ``edges`` with a finite stop
+        target (second waits for first), ``minor_waits``, ``body_blocks``, the
+        queue edges of ``_follow_edges`` and the holds themselves. A pair that
+        stays in such a ring for ``squeeze_after`` s is released: from the next
+        tick the diverge branch skips it, and the follower is limited by the
+        simulator's body guard only (``stats["diverge_ring_release"]``). The
+        timer of a pair that is not in a ring this tick is dropped; a released
+        pair is forgotten when the diverge branch no longer evaluates it (a
+        vehicle gone, the paths cleared). Returns the pairs released now.
+        """
+        keep = {}
+        for key in seen:
+            keep[key] = True
+        since_old = self.__dict__.get("_diverge_ring_since") or {}
+        since = {}
+        newly = []
+        cands = []
+        if holds:
+            done = set()
+            for foll, lead in holds:
+                if (foll, lead) in done:
+                    continue
+                done.add((foll, lead))
+                ag = by_id.get(foll)
+                if ag is not None and ag.speed < 0.5:
+                    cands.append((foll, lead))
+        if cands:
+            waits = {}
+            for (first, second, _, _), target in zip(edges, edge_targets):
+                if math.isfinite(target):
+                    waits.setdefault(second.vid, []).append(first.vid)
+            for foe, minor in minor_waits:
+                waits.setdefault(minor.vid, []).append(foe.vid)
+            for blocked, blocker in body_blocks:
+                waits.setdefault(blocked, []).append(blocker)
+            follow = getattr(self, "_last_follow", None)
+            if follow is None:
+                follow = self._follow_edges(agents) if agents else []
+            for s_ag, g_ag in follow:
+                waits.setdefault(s_ag.vid, []).append(g_ag.vid)
+            for foll, lead in holds:
+                waits.setdefault(foll, []).append(lead)
+            squeeze = self.p.squeeze_after
+            for foll, lead in cands:
+                # Is the follower reachable from the leader (leader waits, in
+                # the end, for the follower it is holding back)? Bounded search.
+                reached, queue, found = {lead}, [lead], False
+                while queue and len(reached) <= 256 and not found:
+                    node = queue.pop()
+                    for nxt in waits.get(node, ()):
+                        if nxt == foll:
+                            found = True
+                            break
+                        if nxt not in reached:
+                            reached.add(nxt)
+                            queue.append(nxt)
+                if not found:
+                    continue
+                self.stats["diverge_ring_ticks"] = self.stats.get("diverge_ring_ticks", 0) + 1
+                key = (foll, lead)
+                t0 = since_old.get(key, now)
+                if now - t0 >= squeeze - 1e-9:
+                    pair = (foll, lead) if foll < lead else (lead, foll)
+                    if pair not in keep:
+                        keep[pair] = True
+                        newly.append(pair)
+                        self.stats["diverge_ring_release"] = self.stats.get(
+                            "diverge_ring_release", 0) + 1
+                else:
+                    since[key] = t0
+        self._diverge_ring_since = since
+        self._diverge_released = keep
+        return newly
 
     def _break_cycles(self, edges, body_blocks=()):
         """Flip non-physical edges until no wait-for cycle can be broken.
@@ -3145,6 +3511,8 @@ class SimulatorAdapter:
     def step(self, dt):
         sim = self.sim
         now = sim.cycle * dt
+        # Seconds per tick, read by ``NegotiationParams.blocked_holder_free``.
+        self.negotiator.tick_length = dt
         agents, by_vid = [], {}
         # Clearing a stale entry token mirrors the reservation mode.
         for v in sim.vehicles:

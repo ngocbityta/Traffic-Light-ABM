@@ -23,6 +23,8 @@ vẫn xem được trong git, ví dụ:* `git show 4064635:docs/MO_HINH_QUAY_DAU
 - Xe quay đầu chạy trên một cung tròn quanh mũi dải phân cách. Cung có nhiều "làn" đồng tâm
   (connector `{nhánh}_{nhánh}_k{k}`), ví dụ `SE_SE_k4`.
 - Xe máy xuất phát ở sublane sát dải phân cách. Ô tô có thể xuất phát lệch ra 0 đến 2 sublane.
+  Ở NE và SW (dải rộng), ô tô luôn xuất phát cách dải phân cách 2 sublane (từ 06/12/2026,
+  `UTURN_CAR_MIN_START`); làn ra giữ nguyên, bán kính quay 7,0 đến 8,7 m.
 - **Ô tô không cua gắt hơn bán kính 6,4 m** (xe con thiết kế P của AASHTO). Vì thế ở SE và NW
   (dải phân cách hẹp, 2,5 m) ô tô phải ra làn phía ngoài của đường ra. Ở NE và SW (dải rộng ≈ 7,8 m)
   ô tô ra được làn trong. Xe máy không có giới hạn bán kính.
@@ -96,6 +98,10 @@ Xe quay đầu **không bao giờ xin**: xe rẽ trái, xe sót từ pha trướ
 | `uturn_creep_claim` | **bật** | Bản gộp ở mục 4 (nhích chậm, xin làn, rẽ phải nhường sớm) |
 | `uturn_creep_into_left` | bật | Được vào vùng của xe rẽ trái khi vùng đó trống |
 | `yellow_go_lapse` | bật | Mục 6 |
+| `apart_symmetric` | bật | Hai xe đứng cạnh nhau (hướng lệch nhau) không còn bị coi là "xe sau giữ xe trước" tùy thứ tự xét (seed 6, xe 1526 và 1646) |
+| `diverge_ring_release` | bật | Vòng chờ đi qua luật `diverge` bị gỡ sau 8 s (seed 6, tick 2626 đến 3208) |
+| `blocked_holder` | bật | "Chỉ nhường xe đi được": khi luật ưu tiên (`committed`, `stalled_foe`, `mutual`, `aged_priority`) cho quyền đi trước một xe đang bị chặn (thân xe bị xe đứng chặn, hoặc xe đứng trong vùng xung đột phía trước) còn xe kia đi được, thứ tự bị đảo. Giữ cho từng cặp tới khi vật lý quyết định ngược lại, quá 8 s, xe được ưu tiên bị chặn, hoặc xe bị nhường đã rảnh 2 s liền (seed 6 ca 2: xe quay đầu SE 2447 đứng ≈ 75 s vì nhường xe sót NW đang bị xe rẽ phải SW chặn) |
+| `inside_commit` | bật | Xe rẽ (trái, phải, quay đầu) đang đứng mà thân xe đã nằm trong vùng xung đột của xe đi thẳng (xe đó chưa vào vùng) thì được tính là đã cam kết |
 | `curve_kinematics_fix` | bật | Sửa tốc độ trên cung (trước đây xe quay đầu chạy nhanh tới ×1,9) |
 | `yellow_standing_stop` | tắt | Xe đang đứng lúc vàng thì không đi. Tắt vì làm mất cả lần quay đầu hợp lệ |
 | `uturn_left_shift` | tắt | Xe máy rẽ trái lách vòng xe quay đầu đang đứng. Tắt vì đo ra kém hơn |
@@ -103,7 +109,7 @@ Xe quay đầu **không bao giờ xin**: xe rẽ trái, xe sót từ pha trướ
 | `uturn_force_right` | tắt | Bản cũ: ép xe rẽ phải, không nhích |
 | `moto_shuffle_standing_only` | tắt | Chỉ cho xe máy đứng yên dịch ngang |
 
-Chính sách đã lưu (`saved_driving_behavior`) vẫn chạy chế độ cũ (`uturn_creep_claim` tắt).
+Chính sách đã lưu (`saved_driving_behavior`) vẫn chạy chế độ cũ (`uturn_creep_claim` và các công tắc vòng 8, 9 tắt).
 
 ## 8. Kết quả
 
@@ -146,6 +152,8 @@ Chạy: `cd python-simulation && PYTHONPATH=simulation:tests python3 -m unittest
 - `test_curve_kinematics_20261204`, `test_uturn_creep_20261204`, `test_uturn_retarget_20261204`.
 - `test_uturn_creep_claim_20261205`, `test_uturn_round3_20261205`, `test_uturn_left_shift_20261205`:
   bản gộp, đèn vàng, xe máy rẽ trái lách.
+- `test_deadlock_fixes_20261207`: hai công tắc vòng 8 (`apart_symmetric`, `diverge_ring_release`).
+- `test_blocked_holder_20261207`: hai công tắc vòng 9 (`blocked_holder`, `inside_commit`).
 
 ## 11. Nguồn
 

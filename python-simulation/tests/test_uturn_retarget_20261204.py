@@ -48,13 +48,13 @@ SWING = {"NE_NE_k1_s1": ("NE", 1, 1, 0, 2),
 # farthest exit to the nearest.
 LADDERS = {
     ("NE", MOTORBIKE, 0): ["k3", "k2", "k1", "k0"],
-    ("NE", CAR, 0): ["k5", "k4", "k3", "k1_s1"],
-    ("NE", CAR, 1): ["k1"],
+    # Cars at NE and SW start from j0 = 2 since 06/12/2026 (``UTURN_CAR_MIN_START``):
+    # no swing rung (the swing connectors k1_s1 there are for j0 = 0, unused now).
+    ("NE", CAR, 2): ["k3", "k2", "k1", "k0"],
     ("SE", MOTORBIKE, 0): ["k3", "k2", "k1", "k0"],
     ("SE", CAR, 2): ["k4", "k2_s1", "k0_s2"],
     ("SW", MOTORBIKE, 0): ["k3", "k2", "k1", "k0"],
-    ("SW", CAR, 0): ["k5", "k4", "k3", "k1_s1"],
-    ("SW", CAR, 1): ["k1"],
+    ("SW", CAR, 2): ["k3", "k2", "k1", "k0"],
     ("NW", MOTORBIKE, 0): ["k3", "k2", "k1", "k0"],
     ("NW", CAR, 1): ["k6", "k4_s1", "k2_s2"],
     ("NW", CAR, 2): ["k4", "k2_s1", "k0_s2"],

@@ -175,6 +175,11 @@ GAP_SEEK_GREEN_ROOM = 8.0  # m to the stop line the move needs on green
 # Random U-turn exit lane (30/11/2026, MO_HINH_QUAY_DAU.md section 4.2): the
 # exit sublane e is at most this many sublanes beyond the nearest feasible one.
 UTURN_DELTA_MAX = 3
+# Smallest start sublane j (counted from the median) of a U-turning car per
+# arm (06/12/2026, the owner's choice): on the wide medians of NE and SW
+# (about 7.8 m) cars start two sublanes off the median instead of next to
+# it; the exit lane e = j + k is kept (k drops by the same amount).
+UTURN_CAR_MIN_START = {"NE": 2, "SW": 2}
 
 
 def uturn_connector_id(arm, k):
@@ -777,6 +782,12 @@ class LeVanLuongSimulator:
     # A yellow "go" lapses at the opposing green (05/12/2026): pickled workers
     # predate the switch.
     yellow_go_lapse = False
+    # Round 8 (07/12/2026): pickled workers predate the two switches.
+    apart_symmetric = False
+    diverge_ring_release = False
+    # Round 9 (07/12/2026): pickled workers predate the two switches.
+    blocked_holder = False
+    inside_commit = False
     _creep_caps = {}
     _uturn_ladders = {}
     _uturn_lookup = {}
@@ -1651,7 +1662,9 @@ class LeVanLuongSimulator:
                  uturn_creep=True, uturn_retarget=False,
                  curve_kinematics_fix=True, moto_shuffle_standing_only=False,
                  uturn_creep_claim=True, yellow_standing_stop=False,
-                 yellow_go_lapse=True):
+                 yellow_go_lapse=True, apart_symmetric=True,
+                 diverge_ring_release=True, blocked_holder=True,
+                 inside_commit=True):
         if yellow_rule not in ("law", "logit"):
             raise ValueError("yellow_rule must be 'law' or 'logit'")
         self.yellow_rule = yellow_rule
@@ -1667,7 +1680,8 @@ class LeVanLuongSimulator:
                      gap_seek_car, gap_seek_heavy, gap_seek_junction, heading_cone,
                      uturn_creep, uturn_retarget, curve_kinematics_fix,
                      moto_shuffle_standing_only, uturn_creep_claim,
-                     yellow_standing_stop, yellow_go_lapse):
+                     yellow_standing_stop, yellow_go_lapse, apart_symmetric,
+                     diverge_ring_release, blocked_holder, inside_commit):
             if not isinstance(flag, bool):
                 raise ValueError("Driving behavior switches must be booleans")
         # Quick lateral moves (29/11/2026, see MOTO_LATERAL_FLOOR).
@@ -1822,8 +1836,9 @@ class LeVanLuongSimulator:
                 occupied = self._occupied[kind]
                 radius = self.vehicle_params[kind].get("min_turn_radius", 0.0)
                 found = []
+                j_min = UTURN_CAR_MIN_START.get(arm, 0) if kind == "car" else 0
                 for e in range(n_out):
-                    for j in range(3):
+                    for j in range(j_min, 3):
                         k = e - j
                         road_id = uturn_connector_id(arm, k)
                         road = self.roads.get(road_id) if k >= 0 else None
@@ -1943,10 +1958,34 @@ class LeVanLuongSimulator:
             # ``negotiation_params`` says. The class attribute stays False:
             # pickled workers predate the switch.
             self._negotiation.negotiator.p.uturn_creep_claim = bool(uturn_creep_claim)
+            # 07/12/2026 (round 8, seed 6): ``apart_in_plane`` independent of the
+            # order of its arguments, and a wait ring through a diverge hold
+            # released after ``squeeze_after`` s
+            # (``NegotiationParams.apart_symmetric``, ``diverge_ring_release``).
+            # On by default; the keywords decide, whatever
+            # ``negotiation_params`` says.
+            self._negotiation.negotiator.p.apart_symmetric = bool(apart_symmetric)
+            self._negotiation.negotiator.p.diverge_ring_release = bool(diverge_ring_release)
+            # 07/12/2026 (round 9, seed 6 case 2): the order of a pair no longer favours a
+            # vehicle that is blocked now over one that can go, and a minor standing
+            # inside a through vehicle's zone is committed
+            # (``NegotiationParams.blocked_holder``, ``inside_commit``). On by default;
+            # the keywords decide, whatever ``negotiation_params`` says.
+            self._negotiation.negotiator.p.blocked_holder = bool(blocked_holder)
+            self._negotiation.negotiator.p.inside_commit = bool(inside_commit)
         self.uturn_retarget = bool(uturn_retarget and uturn_creep and
                                    junction_model == "negotiation" and mode == "safe")
         self.uturn_creep_claim = bool(uturn_creep_claim and uturn_creep and
                                       junction_model == "negotiation" and mode == "safe")
+        # Round 8 (07/12/2026): the two negotiation switches, as the
+        # negotiator got them (negotiation model only).
+        self.apart_symmetric = bool(apart_symmetric and junction_model == "negotiation")
+        self.diverge_ring_release = bool(diverge_ring_release and
+                                         junction_model == "negotiation")
+        # Round 9 (07/12/2026): the two further negotiation switches, as the
+        # negotiator got them (negotiation model only).
+        self.blocked_holder = bool(blocked_holder and junction_model == "negotiation")
+        self.inside_commit = bool(inside_commit and junction_model == "negotiation")
         self._creep_caps = {}
         self.flow_per_approach = flow_per_approach
         self.motorbike_ratio = motorbike_ratio

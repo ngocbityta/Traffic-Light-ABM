@@ -140,7 +140,8 @@ class SwitchTests(unittest.TestCase):
 class LeftEndTests(unittest.TestCase):
     """``left_end``: where the zones shared with the same-arm left-turn corridor
     end on the path of a U-turning car (measured 04/12/2026 on the UI
-    scenario, seed 1: SE_SE_k4 6.8, NW_NW_k4 7.3, SW_SW_k1 9.5, SW_SW_k4 10.5)."""
+    scenario, seed 1: SE_SE_k4 6.8, NW_NW_k4 7.3, SW_SW_k1 9.5, SW_SW_k4 10.5).
+    NE and SW remeasured 06/12/2026, cars from two sublanes off the median."""
 
     @classmethod
     def setUpClass(cls):
@@ -161,8 +162,8 @@ class LeftEndTests(unittest.TestCase):
     def test_values_of_the_exit_options_of_cars(self):
         # (arm, k, option sublane of the connector): the car's own sublane.
         sim = self.sim
-        expected = {("SE", 4): 6.8, ("NW", 4): 6.8, ("SW", 1): 9.5, ("SW", 4): 10.5,
-                    ("NE", 1): 8.5, ("NE", 3): 8.9}
+        expected = {("SE", 4): 6.8, ("NW", 4): 6.8, ("SW", 0): 9.4, ("SW", 3): 10.9,
+                    ("NE", 0): 8.4, ("NE", 1): 9.0}
         for (arm, k), end in expected.items():
             option = next(o for o in sim._uturn_options[arm, 2] if o["k"] == k)
             first, last = self.span(arm, k, option["conn_lane"])
@@ -381,9 +382,9 @@ class UiScenarioCreepTests(unittest.TestCase):
     The combined U-turn mode (``uturn_creep_claim``) is the default since
     05/12/2026 and trades this for fewer long stands in the box and on the
     green stop line (4 seeds of 7,180 ticks: left turners held 5 s or more
-    by a standing U-turner 38 against 18, see ``sim_config.py``). The rule
-    above belongs to the mode without it, which is pinned for the original
-    test; the default mode has its own, looser, expectation."""
+    by a standing U-turner 38 against 18, see ``sim_config.py``). Only the
+    current mode is tested (06/12/2026, the owner's choice), with a looser
+    expectation; the test of the old whole-path wait was removed."""
 
     def run_scenario(self, **overrides):
         cfg = load_sim_config()
@@ -426,16 +427,6 @@ class UiScenarioCreepTests(unittest.TestCase):
             negotiator.decide = decide
             sim.step(1500)
         return sim, negotiator, worst[0], long_block
-
-    def test_no_uturner_stands_on_a_waiting_left_turners_path(self):
-        # The mode without the combined U-turn mode (the default until
-        # 05/12/2026) is pinned: the whole-path wait is its rule.
-        sim, negotiator, worst, long_block = self.run_scenario(uturn_creep_claim=False)
-        self.assertGreater(negotiator.stats.get("uturn_whole_path_wait", 0), 0)
-        self.assertLess(worst, 5.0)
-        self.assertEqual(long_block, set())
-        self.assertEqual(sim.jam_removed, 0)
-        self.assertEqual(sim.body_guard_unresolved, 0)
 
     def test_the_default_mode_keeps_the_stands_on_left_turners_short(self):
         # The combined mode (default since 05/12/2026): U-turners creep to and

@@ -161,6 +161,10 @@ class Observer:
                 vehicle.gap_path.pose(self.sim._geometry_roads[vehicle.road], vehicle.position))
         return [round(pose.x, 4), round(pose.y, 4), round(pose.tx, 6), round(pose.ty, 6)]
 
+    def _route_body(self, vehicle):
+        pose = self.sim._route_pose(vehicle, vehicle.position)
+        return [round(pose.x, 4), round(pose.y, 4), round(pose.tx, 6), round(pose.ty, 6)]
+
     # Largest body yaw drawn relative to the path: motorcycles +-30 deg,
     # cars +-0.3 rad (the simulator's heading cone, MOTO_HEADING_SLOPE).
     YAW_LIMIT = {"motorbike": math.radians(30.0), "car": 0.3}
@@ -237,9 +241,14 @@ class Observer:
                 "is_car": vehicle.occupied > 1,
                 "kind": vehicle.kind,
                 "width": round(2 * vehicle.half_width, 2),
-                # Rigid two-axle body (heavy vehicles): centre and heading
-                # in map coordinates, placed by its axles in the simulator.
-                "body": (self._body(vehicle) if vehicle.wheelbase > 0.0 or (vehicle.gap_path is not None and road == vehicle.gap_path.road) else None),
+                # Body centre and heading in map coordinates, as the simulator
+                # places it: rigid two-axle body (heavy vehicles), gap path, or
+                # the vehicle's own sublane path. Drawing from road progress and
+                # lateral shift put bodies up to 0.9 m off where a connector's
+                # seam is offset (NW_SE: riders drawn into a U-turning car they
+                # clear by 0.2 m, seed 6, 06/12/2026).
+                "body": (self._body(vehicle) if vehicle.wheelbase > 0.0 or (vehicle.gap_path is not None and road == vehicle.gap_path.road)
+                         else self._route_body(vehicle)),
                 "wheelbase": round(vehicle.wheelbase, 2),
                 "front_overhang": round(vehicle.front_overhang, 2),
                 "arm": vehicle.arm,

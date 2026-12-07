@@ -82,7 +82,24 @@ DEFAULT_CONFIG = {"junction_model": "negotiation", "yellow": 4.0,
                   # held through the yellow, used to cross in the other green
                   # (car #215, seed 1, tick 1808); runs saved before it keep
                   # the old behavior (05/12/2026).
-                  "yellow_go_lapse": True}
+                  "yellow_go_lapse": True,
+                  # Round 8 (07/12/2026, seed 6, 3,000 veh/h). ``apart_symmetric``:
+                  # the "apart in the plane" test of the diverge rule no longer
+                  # depends on the order of the two vehicles (SE U-turn car 1526
+                  # frozen behind left car 1646 at tick 2626).
+                  # ``diverge_ring_release``: a wait ring through a diverge hold
+                  # (invisible to the cycle breakers) is released after 8 s.
+                  # Runs saved before them keep the old behavior
+                  # (``saved_driving_behavior``).
+                  "apart_symmetric": True, "diverge_ring_release": True,
+                  # Round 9 (07/12/2026, seed 6 case 2). ``blocked_holder``: the
+                  # order of a pair no longer favours a vehicle that stands blocked
+                  # (body or standing vehicle in a zone ahead) over one that can go
+                  # (SE U-turn 2447 stood ~75 s behind NW leftovers that were
+                  # blocked themselves). ``inside_commit``: a minor standing with
+                  # its body in a through vehicle's zone is committed. Runs saved
+                  # before them keep the old behavior (``saved_driving_behavior``).
+                  "blocked_holder": True, "inside_commit": True}
 # Signal control and observation zone (27/11/2026). Not in DEFAULT_CONFIG,
 # so configurations saved before keep their exact meaning; the simulator
 # defaults apply (legacy phase choice every 10 s, no zone counters).
@@ -109,7 +126,8 @@ def saved_driving_behavior(config):
                  "gap_seek_junction", "heading_cone", "uturn_creep",
                  "uturn_retarget", "uturn_creep_claim", "curve_kinematics_fix",
                  "moto_shuffle_standing_only", "yellow_standing_stop",
-                 "yellow_go_lapse"):
+                 "yellow_go_lapse", "apart_symmetric", "diverge_ring_release",
+                 "blocked_holder", "inside_commit"):
         config.setdefault(name, False)
     # Runs saved before U-turns existed (29/11/2026) trained without them.
     config.setdefault("p_uturn", 0.0)

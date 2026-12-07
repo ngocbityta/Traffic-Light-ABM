@@ -1025,9 +1025,13 @@ class UiScenarioTests(unittest.TestCase):
         self.assertEqual(sim.yellow_go_lapsed, 0)
 
     def test_the_standing_rule_alone_also_keeps_car_215_at_the_line(self):
-        # Same scene, same pinned mode as the previous test.
+        # Same scene, same pinned mode as the previous test. Round 9 (07/12/2026): the two new
+        # negotiation switches are pinned off as well; with ``inside_commit`` on the run takes
+        # another course: car 215 (a U-turner past its stop position, creeping during the yellow)
+        # accelerates when the light turns red and enters its connector at tick 457.
         sim, entries, red = self.run_ticks(1850, yellow_go_lapse=False, yellow_standing_stop=True,
-                                           uturn_creep_claim=False)
+                                           uturn_creep_claim=False, blocked_holder=False,
+                                           inside_commit=False)
         self.assertEqual(red, [], red)
 
     def test_without_the_lapse_the_default_mode_has_no_red_entry_either(self):

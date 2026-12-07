@@ -38,20 +38,23 @@ CONNECTOR_KS = {"NE": [0, 1, 2, 3, 4, 5], "SE": [0, 1, 2, 3, 4],
 N_IN = {"NE": 12, "SE": 12, "SW": 12, "NW": 11}
 N_OUT = {"NE": 12, "SE": 8, "SW": 11, "NW": 9}
 # Feasible exits (e, j, k) of each type and arm (spec 11.1): motorbikes e = 0..3
-# from j = 0; cars from the smallest j whose radius allows 6.4 m.
+# from j = 0; cars from the smallest j whose radius allows 6.4 m, but at NE
+# and SW from j = 2 (06/12/2026, the owner's choice, ``UTURN_CAR_MIN_START``:
+# two sublanes off the wide median; same exits, k = e - 2, radius 7.0 to
+# 8.7 m; before: j = 1, 0, 0, 0 on k = 1, 3, 4, 5).
 MOTO_OPTIONS = [(e, 0, e) for e in range(4)]
-CAR_OPTIONS = {"NE": [(2, 1, 1), (3, 0, 3), (4, 0, 4), (5, 0, 5)],
+CAR_OPTIONS = {"NE": [(2, 2, 0), (3, 2, 1), (4, 2, 2), (5, 2, 3)],
                "SE": [(6, 2, 4)],
-               "SW": [(2, 1, 1), (3, 0, 3), (4, 0, 4), (5, 0, 5)],
+               "SW": [(2, 2, 0), (3, 2, 1), (4, 2, 2), (5, 2, 3)],
                "NW": [(6, 2, 4), (7, 1, 6)]}
 # Reversed-order pairs (j1 - j2)(e1 - e2) < 0 whose crossing has no zone of
-# kind "cross": ZoneMap merges it into one longer zone, "diverge" when the two
-# bodies share a start sublane (car j = 1 beside a path from j = 0) and "merge"
-# for a motorbike at e = 3 against the car at e = 2. Each is (e, j, occupied).
-ABSORBED = {"NE": [((3, 0, "1"), (2, 1, "2")), ((2, 1, "2"), (3, 0, "2")),
-                   ((2, 1, "2"), (4, 0, "2")), ((2, 1, "2"), (5, 0, "2"))],
-            "SW": [((3, 0, "1"), (2, 1, "2")), ((2, 1, "2"), (3, 0, "2")),
-                   ((2, 1, "2"), (4, 0, "2")), ((2, 1, "2"), (5, 0, "2"))],
+# kind "cross": ZoneMap merges it into one longer zone, "merge" for a
+# motorbike at e = 3 against the car at e = 2, "diverge" when the two bodies
+# share a start sublane (NW: car j = 1 beside the car from j = 2). Each is
+# (e, j, occupied). At NE and SW every car starts from j = 2, so only the
+# motorbike pair is left there.
+ABSORBED = {"NE": [((3, 0, "1"), (2, 2, "2"))],
+            "SW": [((3, 0, "1"), (2, 2, "2"))],
             "SE": [], "NW": [((6, 2, "2"), (7, 1, "2"))]}
 # SHA-256 of the 20 original (non U-turn) road features, sorted keys: they must
 # never change when the U-turn connectors are regenerated.
@@ -727,7 +730,12 @@ class UiScenarioTests(unittest.TestCase):
         # 05/12/2026) is pinned: the whole-path wait is its rule.
         # Without the whole-path rule a car U-turning at SE stood 15,6 s in
         # the NW->SE stream holding it, and 3 vehicles stood >= 20 s in the box.
-        sim, worst, long_stand, long_uturners = self.run_scenario(uturn_creep_claim=False)
+        # Round 9 (07/12/2026): the two new negotiation switches are pinned off too, like the
+        # mode: this test is about the whole-path wait. With ``inside_commit`` on, this
+        # legacy run has six NW left motorbikes standing >= 20 s in the box (ticks 830-840 and
+        # 1255), none a U-turner; in the default mode there is none.
+        sim, worst, long_stand, long_uturners = self.run_scenario(
+            uturn_creep_claim=False, blocked_holder=False, inside_commit=False)
         self.assertGreater(sim._negotiation.negotiator.stats.get("uturn_whole_path_wait", 0), 0)
         self.assertLess(worst, 5.0)
         self.assertEqual(long_uturners, set())

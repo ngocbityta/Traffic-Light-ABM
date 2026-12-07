@@ -170,7 +170,7 @@ def uturn_option(arm, occ, e):
     return next(o for o in real()._uturn_options[arm, occ] if o["e"] == e)
 
 
-def real_uturner(arm="NE", occ=2, e=3, front=13.87, speed=0.0, vid="9", wait=0.0, **kw):
+def real_uturner(arm="NE", occ=2, e=3, front=11.97, speed=0.0, vid="9", wait=0.0, **kw):
     """U-turner on the real connector with the data the adapter would give."""
     sim = real()
     o = uturn_option(arm, occ, e)
@@ -351,7 +351,9 @@ class GeometryTests(unittest.TestCase):
                         for z in neg.zones.zones(u.movement, mv):
                             if z.kind != "diverge":
                                 count[neg._uturn_relation(u, f, z)] += 1
-        self.assertEqual(dict(count), {"same": 43, "beside": 8, "swept": 38, "cross": 10})
+        # 06/12/2026: cars at NE and SW start two sublanes off the median
+        # (``UTURN_CAR_MIN_START``): one more crossing than from next to it.
+        self.assertEqual(dict(count), {"same": 43, "beside": 8, "swept": 38, "cross": 11})
 
     def test_adapter_gives_uturners_merge_point_and_scale(self):
         cfg = load_sim_config()
@@ -382,9 +384,11 @@ class GeometryTests(unittest.TestCase):
 
 
 class WorkedExampleTests(unittest.TestCase):
-    """MO_HINH_QUAY_DAU.md section 13 on the real geometry: a car U-turning at
-    NE to exit sublane 3 stands before its first zone, motorbikes of 11.1 m/s
-    come through sublanes 3, 4, 5."""
+    """The worked example of MO_HINH_QUAY_DAU.md section 13 (in git at
+    4064635) on the real geometry: a car U-turning at NE to exit sublane 3
+    stands before its first zone, motorbikes of 11.1 m/s come through
+    sublanes 3, 4, 5. Numbers of the current layout (car from sublane 2 off
+    the median since 06/12/2026), not the document's."""
 
     def setUp(self):
         self.neg = fresh_negotiator()
@@ -407,23 +411,27 @@ class WorkedExampleTests(unittest.TestCase):
         return {f.vid: path[i] for i, (q, f) in enumerate(items) if i in path}
 
     def test_c_times_gaps_and_braking(self):
-        self.assertAlmostEqual(self.u.front, 13.87, delta=0.05)
-        self.assertAlmostEqual(self.u.merge_s, 19.65, delta=0.1)
+        # Since 06/12/2026 the car exiting at sublane 3 of NE starts two sublanes
+        # off the median (j = 2, connector NE_NE_k1, radius 7.6 m) instead of
+        # next to it (j = 0, NE_NE_k3, the document's example): it stands at
+        # 11.97 m (was 13.87), merges at 16.5 m (19.65) and turns faster.
+        self.assertAlmostEqual(self.u.front, 11.97, delta=0.05)
+        self.assertAlmostEqual(self.u.merge_s, 16.5, delta=0.1)
         # The speed of the car's U-turn is the cap of its path. With ``curve_kinematics_fix``
-        # that is the local curvature with a 3 % ripple margin: 4.15 m/s (the +-4 m window of
-        # the document, section 13, gave 4.48 and is what the switch off still gives).
+        # that is the local curvature with a 3 % ripple margin: 4.57 m/s (the +-4 m window,
+        # what the switch off still gives: 4.82).
         sim = real()
         o = uturn_option("NE", 2, 3)
         shift = round((o["conn_lane"] + 0.5) * 1.05, 6)
         window = LeVanLuongSimulator(seed=1, flow_per_approach=0, curve_kinematics_fix=False)
         self.assertAlmostEqual(self.u.desired, min(sim._curve_profile(o["road"], shift)[0]), places=9)
-        self.assertAlmostEqual(min(window._curve_profile(o["road"], shift)[0]), 4.48, delta=0.02)
-        self.assertAlmostEqual(self.u.desired, 4.15, delta=0.02)
-        # Times and braking of the worked example at that speed; the swept case (a motorbike
-        # in sublane 5 crossing the U-turner's sweep) moves with it: 4.40 s, -0.35 s, 0.57
-        # (document values at 4.48 m/s: 4.34, -0.29, 0.50).
-        cases = ((3, 45.0, "same", 3.33, 1.26, 0.89), (4, 38.0, "same", 3.33, 0.54, 1.19),
-                 (5, 45.0, "swept", 4.40, -0.35, 0.57), (3, 24.0, "same", 3.33, -0.64, 3.36))
+        self.assertAlmostEqual(min(window._curve_profile(o["road"], shift)[0]), 4.82, delta=0.02)
+        self.assertAlmostEqual(self.u.desired, 4.57, delta=0.02)
+        # Times and braking of the worked example at that speed; the swept case is a motorbike
+        # in sublane 5 crossing the U-turner's sweep. The near foe (sublane 3, 24 m) still
+        # needs more than the 3 m/s2 floor.
+        cases = ((3, 45.0, "same", 3.51, 1.13, 0.88), (4, 38.0, "same", 3.51, 0.41, 1.20),
+                 (5, 45.0, "swept", 4.50, -0.45, 0.68), (3, 24.0, "same", 3.51, -0.76, 3.41))
         for sub, d_in, relation, t_u, tg, b_req in cases:
             f, z = real_through("NE", sub, d_in, self.u)
             self.assertEqual(self.neg._uturn_relation(self.u, f, z), relation, sub)
@@ -435,9 +443,9 @@ class WorkedExampleTests(unittest.TestCase):
     def test_c_probabilities_and_decisions(self):
         self.draw(0.30)
         for foes, expected in (
-                (((3, 45.0), (4, 38.0), (5, 45.0)), (0.01, 0.12)),
-                (((3, 45.0), (4, 38.0)), (0.10, 0.59)),
-                (((3, 45.0),), (0.50, 0.93))):
+                (((3, 45.0), (4, 38.0), (5, 45.0)), (0.01, 0.08)),
+                (((3, 45.0), (4, 38.0)), (0.07, 0.50)),
+                (((3, 45.0),), (0.41, 0.90))):
             for wait, p_expected in zip((0.0, 20.0), expected):
                 self.neg = fresh_negotiator()
                 self.draw(0.30)
