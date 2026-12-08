@@ -70,6 +70,31 @@ DT = 0.2
 SEAM_FOLLOW_DISTANCE = 40.0
 STOP_MARGIN = 0.5
 LATERAL_CLEARANCE = 0.1
+# Temporarily OFF (30/11/2026): lateral motion runs as on ``main`` (timed
+# move, also at standstill, blocked only where it would overlap a body). With
+# the tie on, the queue moves of ``main`` (gap seeking, rows, corridor pass,
+# finishing a change behind a standing body) start while the rider stands
+# close behind its leader; it has no room to move forward, so the move never
+# advances: 6 tests failed and more vehicles stood long in the box. See
+# ``python-simulation/LOI_DA_BIET.md``, section 1. The constants below,
+# ``_lateral_step`` and ``filter_min_speed`` apply only when this is True.
+LATERAL_FORWARD_TIE = False
+# Lateral motion is tied to forward motion (safe mode, 29/11/2026): in a tick
+# a vehicle moves sideways at most tan(delta_max) times the distance it moved
+# forward, delta_max the heading cone of the evasion model (motorcycles
+# +-30 deg, Trinh et al. 2018; cars and heavy vehicles +-0.2 rad, Kanagaraj &
+# Treiber 2018). A vehicle standing still does not slide sideways.
+LATERAL_TAN_MOTO = math.tan(0.5236)
+LATERAL_TAN_CAR = math.tan(0.2)
+# Speed (m/s) from which a voluntary lateral move (lane change, queue
+# filtering, lach in the junction) may start; mandatory corridor merges may
+# start at any speed but advance only with forward motion. Assumption.
+LATERAL_START_SPEED_MOTO = 1.0
+LATERAL_START_SPEED_CAR = 2.0
+# Standing this long (s) half-way through a lateral move, a vehicle finishes
+# it slowly (the former 25 % rate) if the target band is free: a change
+# frozen at standstill straddles two corridors (``lateral_fallback_moves``).
+LATERAL_FALLBACK_AFTER = 10.0
 # A stationary entry grant older than this is withdrawn and re-requested.
 TOKEN_STALL_LIMIT = 2.0
 TOKEN_STALL_COOLDOWN = 1.0
@@ -114,6 +139,16 @@ MOTO_LATERAL_FLOOR = 0.6
 MOTO_HEADING_SLOPE = math.tan(math.radians(30.0))
 CAR_HEADING_SLOPE = math.tan(0.3)
 MOTO_SHUFFLE_SPEED = 0.5
+# Only a STANDING rider walks the bike sideways (``moto_shuffle_standing_only``,
+# 04/12/2026, off by default: the shuffle at every speed is a speed-dependent
+# heading cone, atan(tan 30 deg + 0.5 / v), 47 deg at 1 m/s and 34 deg at
+# 5 m/s, which matches field data of slow riders: R about 1.3 m, up to 66 deg/s).
+# Standing = both the speed at the start and at the end of the
+# tick below 0.3 m/s (about 1 km/h: the rider still has a foot down; above it
+# the bike rolls and only the cone applies). Before, the shuffle was added at
+# every speed, so a moving rider slid up to 58 deg off its path at 0.5 m/s and
+# traces showed 90 deg slides.
+MOTO_SHUFFLE_MAX_SPEED = 0.3
 # Mandatory corridor merges of cars: up to 0.45 rad from the path heading
 # (a crawling car at full lock). Trucks and buses keep CAR_HEADING_SLOPE:
 # their rigid body yaws about the rear axle.
@@ -137,15 +172,61 @@ GAP_SEEK_LEADER = 8.0   # m: bumper gap to a slow leader (< 2 m/s) that holds it
 GAP_SEEK_GREEN_ROOM = 8.0  # m to the stop line the move needs on green
 
 
+# Random U-turn exit lane (30/11/2026, MO_HINH_QUAY_DAU.md section 4.2): the
+# exit sublane e is at most this many sublanes beyond the nearest feasible one.
+UTURN_DELTA_MAX = 3
+# Smallest start sublane j (counted from the median) of a U-turning car per
+# arm (06/12/2026): cars start two sublanes off the median on every arm. At
+# NE and SW (wide medians, about 7.8 m) this is the owner's choice; at SE and
+# NW it keeps the start lane the old 6.4 m gate produced (j = 2) while the
+# exit is now drawn from the central pool (``_uturn_options``).
+UTURN_CAR_MIN_START = {"NE": 2, "SE": 2, "SW": 2, "NW": 2}
+
+
+def uturn_connector_id(arm, k):
+    """U-turn connector with exit offset ``k`` sublanes (build_layout.py);
+    shared by every vehicle type, which differ in the k they use."""
+    return f"{arm}_{arm}_k{k}"
+
+
+def uturn_car_exit_pool(n_out, occupied=2):
+    """Leftmost sublanes e of the central exit pairs a U-turning car may use.
+
+    The pool is the pair centred on the outgoing road and one pair either
+    side (06/12/2026). Pairs that touch either of the two innermost or two
+    outermost sublanes are left out: those lanes stay for motorbikes. The
+    car occupies ``occupied`` adjacent sublanes, so its exit pair is
+    ``(e, e + occupied - 1)``.
+    """
+    centre = (n_out - occupied) // 2
+    reserved = set(range(2)) | set(range(n_out - 2, n_out))
+    pool = []
+    for e in (centre - 1, centre, centre + 1):
+        if (0 <= e <= n_out - occupied and
+                not set(range(e, e + occupied)) & reserved):
+            pool.append(e)
+    return pool
+
+
+def uturn_exit_weights(exits, q):
+    """P(e) proportional to q**(e - e_min) over the exit sublanes ``exits``
+    (truncated geometric law; q = 0: always the nearest exit)."""
+    return [q ** (e - exits[0]) for e in exits]
+
+
 @lru_cache(maxsize=256)
 def turn_lane_bounds(lane_count, occupied, maneuver):
-    """Turn corridors and the required through queue corridor, from the right curb."""
+    """Turn corridors and the required through queue corridor, from the right curb.
+
+    A U-turn queues in the left-turn corridor; the simulator narrows it to
+    the sublane of the vehicle's own exit option (``_uturn_options``).
+    """
     last = lane_count - occupied
     right_last = max(0, lane_count // 4 - occupied)
     left_first = max(0, last - 2)
     if maneuver == "right":
         return 0, min(last, right_last)
-    if maneuver == "left":
+    if maneuver in ("left", "uturn"):
         return left_first, last
     # A through vehicle must not queue in either exclusive turn corridor.
     first = min(last, lane_count // 4)
@@ -291,6 +372,30 @@ STOP_GO_MAX_DISTANCE = 150.0
 # Brake response 1.00 s: mean of 2,458 first-to-stop vehicles, McGee, Moriarty,
 # Gates et al. (2012), equal to the ITE default.
 YELLOW_BRAKE_RESPONSE = 1.0
+# A vehicle that stands before its stop line when the yellow starts stays
+# there (``yellow_standing_stop``, 05/12/2026, off by default): below this
+# speed [m/s] it has no approach to judge. The Chauhan et al. (2022) logit is
+# fitted on vehicles that approach the line; a driver waiting at the line does
+# not start on yellow. It is off by default: in the behavioural mode a rider or
+# a U-turner who waits at the line during green and clears when the opposing
+# flow stops at the yellow is observed behaviour (seed 1: 4,458 -> 4,325
+# vehicles passed, 59 -> 34 U-turns done on the SE arm), and the real hole is
+# narrower (``yellow_go_lapse``, next).
+YELLOW_STANDING_SPEED = 0.5
+# A "go" taken in the yellow lapses when the opposing green starts
+# (``yellow_go_lapse``, 05/12/2026, on by default). ``_green_for`` always said
+# so, but a vehicle whose centre was past its stop point counted as committed
+# (``position > stop point``), kept its entry token (the stale-token rule voids
+# only tokens of vehicles before the stop point) and entered the junction in
+# the other arm's green. Car #215 of the observer (seed 1) crept 0.84 m past
+# its stop point on its own green (U-turn creep, 0.73 m of its nose still before
+# the line), was held by the negotiator for the whole yellow (minor_wait), got
+# "go" because it was past the stop point, and crossed its line at tick 1808,
+# 7 ticks into the LVL green. At the first tick of the opposing green a vehicle
+# with a "go" that has not entered the junction, that is past its stop point and
+# can still stop before the line (``_stop_decel_limit``) loses its token and
+# its stop point moves to where it stops (comfortable deceleration, at most the
+# room to the line).
 # Green countdown (``countdown=True``, fixed plan only: under the RL policy
 # the end of green is not known in advance). In the last seconds of a green
 # countdown a driver who would not be over the line in time starts braking:
@@ -341,6 +446,13 @@ VEHICLE_KINDS = ("motorbike", "car", "heavy")
 #     use the simulator-wide ``curve_lat_accel``.
 # The width fixes the number of sublanes a type occupies (GAMA
 # ``num_lanes_occupied``): ceil(width / SUBLANE_WIDTH) = 1, 2 and 3.
+#   car min_turn_radius (06/12/2026, U-turns only): none. The model car is
+#     4.5 x 1.7 m, shorter than AASHTO design vehicle P (5.79 x 2.13 m,
+#     6.4 m CTR); no wheelbase or steering lock is set for it, so a minimum
+#     radius would be an invented number. The U-turn exit is chosen from the
+#     central lane pool instead (``_uturn_options``), and the connector's
+#     measured curvature still caps the speed (``_curve_speed_cap``).
+#     Motorbikes have none either: an assumption (no source yet).
 DEFAULT_VEHICLE_PARAMS = {
     "car": {"accel": 2.5, "decel": 3.0, "gap": 1.0, "headway": 1.2,
             "length": 4.5, "width": 1.7, "speed_mean": 50.0, "speed_sd": 5.0},
@@ -359,6 +471,12 @@ DEFAULT_VEHICLE_PARAMS = {
 # inner city by day), at the user's request. Saved configurations that name
 # a share keep it.
 DEFAULT_HEAVY_RATIO = 0.015
+# Share of vehicles that U-turn at the junction (29/11/2026), taken from the
+# through share. One third of the left-turn share (30/11/2026): left 0.20,
+# right 0.20, U-turn 0.067, through 0.533. No count
+# exists for this junction: a placeholder until one is made. Safe mode only;
+# the GAMA model has no U-turns.
+DEFAULT_UTURN_RATIO = 0.2 / 3
 # Body widths (m) by number of occupied sublanes, used where only a lane
 # movement id ("<connector>@<lane>:<occupied>") is known.
 HALF_WIDTH_BY_OCCUPIED = {
@@ -575,6 +693,15 @@ class Vehicle:
     # Safe-mode oblique following on an approach; base is the lane centre to
     # restore when the predicted lateral opening closes.
     dynamic_lateral: bool = False
+    # U-turn exit lane drawn at creation (30/11/2026): exit sublane e counted
+    # from the median and connector offset k; -1 when not a U-turn.
+    uturn_exit: int = -1
+    uturn_k: int = -1
+    # Wanted exit sublane e* (the one drawn at creation). ``uturn_exit`` is the
+    # exit sublane of the connector the vehicle is currently set to drive: they
+    # differ once ``uturn_retarget`` moved it to a nearer option (04/12/2026);
+    # on the exit road it then steers back towards ``uturn_want`` (phase 3).
+    uturn_want: int = -1
     gap_path: object = None
 
     in_road: str = ""
@@ -592,11 +719,18 @@ class Vehicle:
             self.gap_path = None
         if "dynamic_lateral" not in state[1]:
             self.dynamic_lateral = False
+        if "uturn_k" not in state[1]:
+            self.uturn_exit = self.uturn_k = -1
+        if "uturn_want" not in state[1]:
+            self.uturn_want = self.uturn_exit
 
     def __post_init__(self):
         self.in_road = f"{self.arm}_in"
-        self.conn_road = f"{self.arm}_{self.to_arm}"
+        self.conn_road = (uturn_connector_id(self.arm, self.uturn_k) if self.maneuver == "uturn"
+                          else f"{self.arm}_{self.to_arm}")
         self.out_road = f"{self.to_arm}_out"
+        if self.uturn_want < 0:
+            self.uturn_want = self.uturn_exit
         if not self.kind:
             self.kind = VEHICLE_KINDS[min(self.occupied, len(VEHICLE_KINDS)) - 1]
         if self.half_width <= 0.0:
@@ -657,6 +791,29 @@ class LeVanLuongSimulator:
     gap_seek_moves = 0
     quick_lateral = False
     heading_cone = False
+    # Curve kinematics fixes (04/12/2026): pickled workers predate the switch.
+    curve_kinematics_fix = False
+    moto_shuffle_standing_only = False
+    # U-turn retargeting (04/12/2026): pickled workers predate the switch.
+    uturn_retarget = False
+    # Creeping U-turners that claim the lane (05/12/2026): pickled workers
+    # predate the switch; ``_creep_caps`` maps a creation id to its speed cap.
+    uturn_creep_claim = False
+    # Standing vehicles do not go on yellow (05/12/2026): pickled workers
+    # predate the switch.
+    yellow_standing_stop = False
+    # A yellow "go" lapses at the opposing green (05/12/2026): pickled workers
+    # predate the switch.
+    yellow_go_lapse = False
+    # Round 8 (07/12/2026): pickled workers predate the two switches.
+    apart_symmetric = False
+    diverge_ring_release = False
+    # Round 9 (07/12/2026): pickled workers predate the two switches.
+    blocked_holder = False
+    inside_commit = False
+    _creep_caps = {}
+    _uturn_ladders = {}
+    _uturn_lookup = {}
 
     def __setstate__(self, state):
         self.__dict__.update(state)
@@ -765,12 +922,9 @@ class LeVanLuongSimulator:
         while here < there:
             shift = self._continuous_seam_pose(order[here], order[here + 1], shift)[1]
             here += 1
-        if here > there:
-            # Backwards across a seam: invert the (affine) forward mapping.
-            prev, cur = order[there], order[here]
-            a = self._continuous_seam_pose(prev, cur, 0.0)[1]
-            b = self._continuous_seam_pose(prev, cur, 1.0)[1]
-            shift = (shift - a) / (b - a) if abs(b - a) > 1e-9 else shift
+        while here > there:
+            shift = self._inverse_seam_shift(order[here - 1], order[here], shift)
+            here -= 1
         return self._geometry_roads[target].pose(progress, shift)
 
     def _walk(self, vehicle, s0, distance, step=0.5):
@@ -1121,10 +1275,21 @@ class LeVanLuongSimulator:
         shift = new.num_lanes * SUBLANE_WIDTH - SUBLANE_WIDTH / 2.0 - offset
         return along, shift
 
+    def _inverse_seam_shift(self, old_road, next_road, next_shift):
+        """Recover the upstream shift at the same seam via its affine forward map."""
+        origin = self._continuous_seam_pose(old_road, next_road, 0.0)[1]
+        scale = self._continuous_seam_pose(old_road, next_road, 1.0)[1] - origin
+        return (next_shift - origin) / scale if abs(scale) > 1e-9 else next_shift
+
     @staticmethod
     def _through_corridor(lane_count):
         """Sublanes of the through corridor of a motorbike on an approach."""
         return turn_lane_bounds(lane_count, 1, "through")
+
+    @staticmethod
+    def _left_corridor(lane_count, occupied=1):
+        """Sublanes of the left-turn corridor of an approach (first, last)."""
+        return turn_lane_bounds(lane_count, occupied, "left")
 
     @cython.annotation_typing(True)
     def _route_target_lane(self, vehicle: Vehicle):
@@ -1132,6 +1297,11 @@ class LeVanLuongSimulator:
             return vehicle.lane
         if self._merge_given_up and vehicle.creation_id in self._merge_given_up:
             return vehicle.lane
+        if vehicle.maneuver == "uturn":
+            # the approach lane of the option drawn at creation
+            option = self._uturn_option(vehicle)
+            if option is not None:
+                return option["lane"]
         incoming = self.roads[vehicle.in_road]
         minimum, maximum = turn_lane_bounds(
             incoming["num_lanes"], vehicle.occupied, vehicle.maneuver)
@@ -1216,6 +1386,22 @@ class LeVanLuongSimulator:
         next_max = self.roads[next_road]["num_lanes"] - vehicle.occupied
         if self.mode == "gama_2025_6_4":
             return min(lane, next_max)
+        if vehicle.maneuver == "uturn" and old_road == vehicle.conn_road:
+            # The U-turn connector ends some sublanes into its exit
+            # (build_layout.py): map through the seam geometry, not the median.
+            shift = (lane + (vehicle.occupied - 1) / 2.0) * SUBLANE_WIDTH
+            seam_shift = self._continuous_seam_pose(old_road, next_road, shift)[1]
+            return min(next_max, max(0, int(round(
+                seam_shift / SUBLANE_WIDTH - (vehicle.occupied - 1) / 2.0))))
+        if (vehicle.maneuver == "uturn" and old_road == vehicle.out_road
+                and next_road == vehicle.conn_road):
+            # Back from the exit onto the connector (``_resolve_road_conflicts``
+            # holding a vehicle at the end of its connector): the inverse of
+            # the mapping above, never the median alignment.
+            for cand in range(next_max + 1):
+                if self._mapped_lane(vehicle, cand, next_road, old_road) == lane:
+                    return cand
+            return min(lane, next_max)
         if vehicle.maneuver == "right":
             # Right-turn connectors are built from the curb (build_layout.py):
             # sublane k of the approach, the connector and the exit coincide.
@@ -1244,6 +1430,30 @@ class LeVanLuongSimulator:
 
     CURVE_STEP = 0.5       # m of reference progress between profile samples
     CURVE_SHIFT_BIN = 0.35  # m of lateral shift per cached profile
+    # ``curve_kinematics_fix`` (04/12/2026). U-turn connectors have radii of
+    # 1.9 to 10 m, where 0.175 m of shift off the cached one is up to 9 % of
+    # the radius: their profiles are cached per tenth of a sublane, so every
+    # sublane position (multiples of half a sublane) is exact.
+    CURVE_FINE_BIN = SUBLANE_WIDTH / 10.0
+    CURVE_RIPPLE = 1.03    # margin on the curvature of a U-turn connector's cap
+    # Connector kinds whose cap comes from the local curvature, not the +-4 m
+    # window. U-turns: the window saw R = 2.55 m on a 1.86 m arc. Right turns:
+    # the window averages the arc with its straight lead-in and run-out, so a
+    # vehicle at the cap turned at 3.6 to 4.2 m/s^2 on the inner sublanes (p95
+    # 4.1 against 3.0 allowed once the path scale was exact). Left turns keep
+    # the window: it already holds (p95 2.9, max 3.1), and their layout
+    # polylines have 5-10 deg vertices every 3-4 m that the local curvature
+    # reads as R = 1 m, which slowed left turners by a third.
+    CURVE_LOCAL_TURNS = ("uturn", "right")
+    # Clamp of the path scale (physical metres per metre of progress). The
+    # floor stays: a shift beyond the inner edge of a tight curve gives an
+    # offset path that folds back (scale -> 0, a vehicle would be advanced many
+    # metres per tick); a real sublane reaches 0.46 at worst, and a floor
+    # above the true ratio only makes the vehicle slower, never faster. The
+    # ceiling of 1.6 made U-turners run up to 3x their speed; it is now far
+    # above any sublane (largest true ratio 9.2, sublane 0 of NW_NW_k0).
+    CURVE_SCALE_MIN = 0.5
+    CURVE_SCALE_MAX = 16.0
 
     def _curve_profile(self, road, shift, lat_accel=None):
         """(speed caps, path scales) of ``road`` for a lateral ``shift``.
@@ -1256,7 +1466,10 @@ class LeVanLuongSimulator:
         travel further than the reference line, inner ones less.
         """
         lat_accel = self.curve_lat_accel if lat_accel is None else lat_accel
-        key = (road, int(round(shift / self.CURVE_SHIFT_BIN)))
+        fix = self.curve_kinematics_fix
+        curved = fix and self.roads[road].get("turn") in self.CURVE_LOCAL_TURNS
+        shift_bin = self.CURVE_FINE_BIN if curved else self.CURVE_SHIFT_BIN
+        key = (road, int(round(shift / shift_bin)))
         if lat_accel != self.curve_lat_accel:
             key = key + (lat_accel,)
         profile = self._curve_profiles.get(key)
@@ -1265,7 +1478,7 @@ class LeVanLuongSimulator:
         geometry = self._geometry_roads[road]
         length = geometry.length
         count = max(2, int(math.ceil(length / self.CURVE_STEP)) + 1)
-        lateral = key[1] * self.CURVE_SHIFT_BIN
+        lateral = key[1] * shift_bin
         points = []
         for i in range(count):
             pose = geometry.pose(min(length, i * self.CURVE_STEP), lateral)
@@ -1297,6 +1510,59 @@ class LeVanLuongSimulator:
             else:
                 caps.append(road_cap)
             scales.append(min(1.6, max(0.5, arc / ref)) if ref > 1e-9 else 1.0)
+        if fix:
+            # Scale: the true local ratio of each interval, the physical
+            # length of the shifted path between two samples over their
+            # progress (the +-4 m mean and the 1.6 ceiling gave U-turners on
+            # the outer sublanes up to 1.9x their speed).
+            local = [min(self.CURVE_SCALE_MAX, max(self.CURVE_SCALE_MIN, d / r))
+                     if r > 1e-9 else 1.0 for d, r in zip(seg, ref_step)]
+            scales = local + local[-1:]
+        if curved:
+            # Cap of a U-turn (or right-turn) connector from the local
+            # curvature. The +-4 m net heading change saw R = 2.55 m on a 1.86 m arc of 5.8 m (it
+            # includes the straight lead) and nothing at all on the S of a
+            # swing connector (left and right turning cancel). Curvature at a
+            # sample = |heading change| over the mean of the two segments
+            # (exact on an arc to a part in 24 of the angle squared); an
+            # interval takes the sharpest sample from one before to one after.
+            kappa = [0.0] * count
+            for j in range(1, count - 1):
+                chord = 0.5 * (seg[j - 1] + seg[j])
+                if chord > 1e-9:
+                    kappa[j] = abs((heading[j] - heading[j - 1] + math.pi)
+                                   % (2 * math.pi) - math.pi) / chord
+            sharp = [max(kappa[max(0, i - 1):i + 3]) for i in range(count)]
+            # The path a vehicle follows is the layout polyline offset by its
+            # shift, and its curvature ripples with the polyline's vertices
+            # (up to +-30 % on the 1.9 m arc of a motorbike, where a vertex is
+            # 15 deg). What a vehicle experiences is the heading change
+            # between the chords of two successive ticks, so each interval is
+            # also measured with the chord one tick covers at its first-pass
+            # cap, at eight phases (Menger curvature of three poses).
+            for _ in range(3):       # the chord shortens as the cap falls
+                for i in range(count - 1):
+                    if sharp[i] <= 1e-9 or lat_accel <= 0:
+                        continue
+                    first = min(road_cap, math.sqrt(lat_accel / sharp[i]))
+                    if first >= 8.0:
+                        continue     # a lead-in or run-out: anticipation covers it
+                    hp = max(0.15, first * DT) / scales[i]
+                    for f in range(8):
+                        mid = (i + 0.125 * f) * self.CURVE_STEP
+                        if mid - hp < 0.0 or mid + hp > length:
+                            continue
+                        a, b, c = (geometry.pose(x, lateral) for x in (mid - hp, mid, mid + hp))
+                        ab, bc, ac = (math.hypot(q.x - p.x, q.y - p.y)
+                                      for p, q in ((a, b), (b, c), (a, c)))
+                        if ab * bc * ac > 1e-12:
+                            cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+                            sharp[i] = max(sharp[i], 2.0 * abs(cross) / (ab * bc * ac))
+            caps = []
+            for i in range(count):
+                k = self.CURVE_RIPPLE * sharp[i]
+                caps.append(min(road_cap, math.sqrt(lat_accel / k))
+                            if lat_accel > 0 and k > 1e-9 else road_cap)
         for i in range(count - 2, -1, -1):
             caps[i] = min(caps[i], math.sqrt(
                 caps[i + 1] ** 2 + 2.0 * self.curve_decel * seg[i]))
@@ -1305,14 +1571,44 @@ class LeVanLuongSimulator:
         return profile
 
     @cython.annotation_typing(True)
-    def _path_scale(self, vehicle: Vehicle):
-        """Physical metres travelled per metre of route progress."""
+    def _path_scale(self, vehicle: Vehicle, distance: cython.double = -1.0):
+        """Physical metres travelled per metre of route progress.
+
+        ``distance``: the physical length of the step about to be made (default
+        ``speed * DT``). With ``curve_kinematics_fix`` the scale is that of the
+        whole step, i.e. the step divided by the progress it covers, integrating
+        the scale of each interval it crosses: at the entry of an arc the scale
+        rises from 1 to 2 within a metre, and the scale of the interval the step
+        starts in alone moved a U-turner up to 26 % too far."""
         if (self.mode != "safe" or
                 not vehicle.approach_end <= vehicle.position < vehicle.connector_end):
             return 1.0
         scales = self._curve_profile(vehicle.conn_road, vehicle.current_lateral_shift)[1]
-        index = int((vehicle.position - vehicle.approach_end) / self.CURVE_STEP)
-        return scales[min(len(scales) - 1, max(0, index))]
+        step = self.CURVE_STEP
+        progress = vehicle.position - vehicle.approach_end
+        index = min(len(scales) - 1, max(0, int(progress / step)))
+        if not self.curve_kinematics_fix:
+            return scales[index]
+        physical = max(0.0, vehicle.speed) * DT if distance < 0.0 else distance
+        if physical <= 1e-9:
+            return scales[index]
+        end = vehicle.connector_end - vehicle.approach_end
+        last = len(scales) - 1
+        left, covered, x = physical, 0.0, progress
+        while left > 1e-12:
+            if index >= last or x >= end:
+                covered += left          # beyond the connector: scale 1
+                break
+            edge = min(end, (index + 1) * step)
+            room = (edge - x) * scales[index]
+            if left <= room:
+                covered += left / scales[index]
+                break
+            left -= room
+            covered += edge - x
+            x = edge
+            index += 1
+        return physical / covered if covered > 1e-12 else scales[index]
 
     @cython.annotation_typing(True)
     def _curve_speed_cap(self, vehicle: Vehicle):
@@ -1384,7 +1680,14 @@ class LeVanLuongSimulator:
                  left_rows=True, through_rows=True, group_claim=True,
                  quick_lateral=True, left_keep_clear=True, through_rows_wide=True,
                  claim_withdraw=True, gap_seek_car=True, gap_seek_heavy=False,
-                 lateral_params=None, gap_seek_junction=False, heading_cone=True):
+                 lateral_params=None, gap_seek_junction=False, heading_cone=True,
+                 p_uturn=None, uturn_exit_q_moto=0.5, uturn_exit_q_car=0.5,
+                 uturn_creep=True, uturn_retarget=False,
+                 curve_kinematics_fix=True, moto_shuffle_standing_only=False,
+                 uturn_creep_claim=True, yellow_standing_stop=False,
+                 yellow_go_lapse=True, apart_symmetric=True,
+                 diverge_ring_release=True, blocked_holder=True,
+                 inside_commit=True):
         if yellow_rule not in ("law", "logit"):
             raise ValueError("yellow_rule must be 'law' or 'logit'")
         self.yellow_rule = yellow_rule
@@ -1397,26 +1700,67 @@ class LeVanLuongSimulator:
         for flag in (queue_anticipation, dynamic_filtering, reactive_startup,
                      gap_seek, left_rows, through_rows, group_claim, quick_lateral,
                      left_keep_clear, through_rows_wide, claim_withdraw,
-                     gap_seek_car, gap_seek_heavy, gap_seek_junction, heading_cone):
+                     gap_seek_car, gap_seek_heavy, gap_seek_junction, heading_cone,
+                     uturn_creep, uturn_retarget, curve_kinematics_fix,
+                     moto_shuffle_standing_only, uturn_creep_claim,
+                     yellow_standing_stop, yellow_go_lapse, apart_symmetric,
+                     diverge_ring_release, blocked_holder, inside_commit):
             if not isinstance(flag, bool):
                 raise ValueError("Driving behavior switches must be booleans")
         # Quick lateral moves (29/11/2026, see MOTO_LATERAL_FLOOR).
         self.quick_lateral = mode == "safe" and quick_lateral
         # Sideways moves inside a heading cone (see MOTO_HEADING_SLOPE).
         self.heading_cone = mode == "safe" and heading_cone
+        # Curve kinematics (04/12/2026): connector path scale without the
+        # [0.5, 1.6] clamp, local curvature for the speed cap of U-turn and
+        # right-turn connectors (CURVE_LOCAL_TURNS), heading cone in physical
+        # metres. False: the old behavior bit for bit.
+        self.curve_kinematics_fix = mode == "safe" and curve_kinematics_fix
+        # A vehicle standing before its line when the yellow starts stops
+        # (05/12/2026, see YELLOW_STANDING_SPEED). Off by default (it also
+        # stops the standing vehicles that clear on the yellow); False: the old
+        # decision bit for bit.
+        self.yellow_standing_stop = mode == "safe" and yellow_standing_stop
+        # A "go" of the yellow lapses at the opposing green for a vehicle that
+        # is past its stop point but still before its line (05/12/2026, see
+        # the comment at YELLOW_STANDING_SPEED). False: the old behavior bit
+        # for bit.
+        self.yellow_go_lapse = mode == "safe" and yellow_go_lapse
+        self.yellow_go_lapsed = 0
+        # Shuffle of a standing rider only (04/12/2026), see
+        # MOTO_SHUFFLE_MAX_SPEED. Off by default: the shuffle at every speed
+        # acts as a speed-dependent heading cone that matches field data.
+        self.moto_shuffle_standing_only = mode == "safe" and moto_shuffle_standing_only
         self.queue_anticipation = mode == "safe" and queue_anticipation
         self.dynamic_filtering = mode == "safe" and dynamic_filtering
         self.reactive_startup = mode == "safe" and reactive_startup
         self.seed = int(seed)
+        # U-turns (29/11/2026): safe mode only, the GAMA model has none (like
+        # ``curve_lat_accel``, the share is ignored in GAMA mode; demand rows
+        # with a U-turn are rejected there).
+        if p_uturn is None:
+            p_uturn = DEFAULT_UTURN_RATIO
+        p_uturn = float(p_uturn) if mode == "safe" else 0.0
         numeric_parameters = (flow_per_approach, motorbike_ratio, p_left,
-                              p_right, green_lvl, green_hdt, all_red, heavy_ratio)
+                              p_right, green_lvl, green_hdt, all_red, heavy_ratio, p_uturn)
         if (not all(math.isfinite(value) for value in numeric_parameters) or
                 flow_per_approach < 0 or not 0 <= motorbike_ratio <= 1 or
                 not 0 <= heavy_ratio <= 1 or motorbike_ratio + heavy_ratio > 1 + 1e-12 or
-                min(p_left, p_right, green_lvl, green_hdt, all_red) < 0 or
-                p_left + p_right > 1 or flow_per_approach / 3600 * DT > 1):
+                min(p_left, p_right, p_uturn, green_lvl, green_hdt, all_red) < 0 or
+                p_left + p_right + p_uturn > 1 or flow_per_approach / 3600 * DT > 1):
             raise ValueError("Invalid flow, vehicle mix, turn split, or signal timing")
+        for name, q in (("uturn_exit_q_moto", uturn_exit_q_moto),
+                        ("uturn_exit_q_car", uturn_exit_q_car)):
+            if not (isinstance(q, (int, float)) and not isinstance(q, bool)
+                    and math.isfinite(q) and 0.0 <= q <= 1.0):
+                raise ValueError(f"{name} must be in [0, 1]")
+        self.uturn_exit_q = {"motorbike": float(uturn_exit_q_moto),
+                             "car": float(uturn_exit_q_car)}
         self.rng = random.Random(seed)
+        # Dedicated stream for the U-turn exit lane (30/11/2026): one draw per
+        # U-turning vehicle, never from ``self.rng``, so arrivals, turns, kinds
+        # and speeds do not depend on the exit ratios (nor on p_uturn = 0).
+        self._uturn_exit_rng = random.Random((int(seed) * 2654435761 + 0x5BD1E995) & 0xFFFFFFFFFFFF)
         # Vehicle types first: the lane-level movements below need the number
         # of sublanes each type occupies.
         self.vehicle_params = {kind: dict(values)
@@ -1493,6 +1837,94 @@ class LeVanLuongSimulator:
                     lane = candidate
                     break
             self._heavy_right_lane[road_id] = lane
+        # U-turns (29/11/2026, random exit lane 30/11/2026): exit options of each
+        # vehicle type, {(arm, occupied sublanes): [option, ...]} ordered from the
+        # nearest exit (e = j + k, sublanes from the median). A connector
+        # {arm}_{arm}_k{k} exists for each k used; a type starting at sublane j
+        # (counted from the median, within the three median-side positions of the
+        # left-turn corridor) on connector k exits at e = j + k.
+        # A car has no minimum-turning-radius gate (06/12/2026): its exits are
+        # the central lane pool (``uturn_car_exit_pool``) and are drawn
+        # uniformly. The pair centred on the outgoing road and one pair either
+        # side are allowed, except pairs that touch the two innermost or two
+        # outermost sublanes, which stay for motorbikes. The smallest j comes
+        # from UTURN_CAR_MIN_START; the connector path's measured curvature
+        # still caps the speed.
+        # Motorbikes keep the geometric exit draw over e = 0.. and are not
+        # filtered by radius. No option: the type does not U-turn on that arm;
+        # heavy vehicles never do (``_create_vehicle``). Built from the
+        # connectors present, so it works from the GeoJSON alone.
+        self._uturn_options = {}
+        self.uturns_rerouted = 0
+        self.uturn_exit_counts = {}
+        for arm in ARMS:
+            incoming = self.roads[f"{arm}_in"]
+            n_out = self.roads[f"{arm}_out"]["num_lanes"]
+            for kind in ("motorbike", "car"):
+                occupied = self._occupied[kind]
+                radius = self.vehicle_params[kind].get("min_turn_radius", 0.0)
+                found = []
+                j_min = UTURN_CAR_MIN_START.get(arm, 0) if kind == "car" else 0
+                exits = (uturn_car_exit_pool(n_out, occupied)
+                         if kind == "car" else range(n_out))
+                for e in exits:
+                    for j in range(j_min, 3):
+                        k = e - j
+                        road_id = uturn_connector_id(arm, k)
+                        road = self.roads.get(road_id) if k >= 0 else None
+                        if road is None or road.get("turn") != "uturn":
+                            continue
+                        conn_lane = road["num_lanes"] - occupied - j
+                        if conn_lane < 0:
+                            continue
+                        shift = (conn_lane + (occupied - 1) / 2.0) * SUBLANE_WIDTH
+                        if (kind == "car" or radius <= 0.0 or
+                                self._path_min_radius(road_id, shift) >= radius - 0.05):
+                            found.append({"e": e, "j": j, "k": k, "road": road_id,
+                                          "conn_lane": conn_lane,
+                                          "lane": conn_lane + incoming["num_lanes"] - road["num_lanes"]})
+                            break
+                if found:
+                    found = [o for o in found if o["e"] <= found[0]["e"] + UTURN_DELTA_MAX]
+                    self._uturn_options[arm, occupied] = found
+        # Retarget ladders (04/12/2026, MO_HINH_QUAY_DAU.md 4.5): per (arm, type)
+        # and start sublane j0 (counted from the median), the options a vehicle
+        # starting there can be set to, farthest exit first. ``_uturn_options``
+        # (the draw of the wanted exit e*) is NOT changed: its entries are the
+        # ladder's first rungs. Further rungs: the nearer exits of the same start
+        # on connectors k' < k (motorbikes and cars alike, already in the table
+        # above), then the swing connectors ``{arm}_{arm}_k{k}_s{delta}`` of the
+        # layout (cars only). A swing connector is a 2-sublane road made for one
+        # start sublane (road property ``j0``) whose car sits in its only lane
+        # and exits at e = j0 + delta + k (``swing`` = delta); it is kept only
+        # when nearer than every rung with a smaller delta. Cars have no
+        # minimum turning radius (06/12/2026), so a swing connector is never
+        # dropped for being tight; its measured curvature still caps speed.
+        self._uturn_ladders = {}
+        self._uturn_lookup = {}
+        for (arm, occupied), found in self._uturn_options.items():
+            incoming = self.roads[f"{arm}_in"]
+            ladders = {}
+            for option in found:
+                ladders.setdefault(option["j"], []).append(option)
+            swings = sorted((road for road in self.roads.values()
+                             if road.get("kind") == "connector" and road.get("turn") == "uturn"
+                             and road.get("arm") == arm and road.get("swing", 0) > 0),
+                            key=lambda road: (road["swing"], road["id"]))
+            for road in (swings if occupied == self._occupied["car"] else ()):
+                delta, j0 = int(road["swing"]), int(road["j0"])
+                rungs = ladders.get(j0)
+                conn_lane = road["num_lanes"] - occupied
+                e = j0 + delta + int(road["k"])
+                if rungs is None or conn_lane < 0 or e >= min(o["e"] for o in rungs):
+                    continue
+                rungs.append({"e": e, "j": j0, "k": int(road["k"]), "road": road["id"],
+                              "conn_lane": conn_lane, "swing": delta,
+                              "lane": incoming["num_lanes"] - occupied - j0})
+            for rungs in ladders.values():
+                rungs.sort(key=lambda o: -o["e"])
+            self._uturn_ladders[arm, occupied] = ladders
+            self._uturn_lookup[arm, occupied] = [o for rungs in ladders.values() for o in rungs]
         self._lane_conflict_pair_cache = {}
         self._conflict_engine = ConflictEngine(
             self._conflict_map, left_wait_priority_after=10.0)
@@ -1512,6 +1944,8 @@ class LeVanLuongSimulator:
         self._negotiation = None
         if junction_model == "negotiation":
             self._negotiation = SimulatorAdapter(self, negotiation_params)
+            if not LATERAL_FORWARD_TIE:
+                self._negotiation.filter_min_speed = 0.0
             # Rows of riders waiting in the junction (28/11/2026). The switches
             # turn off what ``negotiation_params`` would otherwise allow.
             if not left_rows:
@@ -1530,11 +1964,63 @@ class LeVanLuongSimulator:
                 self._negotiation.negotiator.p.through_rows_wide = False
             if not claim_withdraw:
                 self._negotiation.negotiator.p.claim_withdraw_after = -1.0
+            # 04/12/2026: U-turn phase 2 creeps between hold positions and
+            # encroaches on the opposing stream after a short wait, instead of
+            # the stop-line wait line and the whole-path rule
+            # (MO_HINH_QUAY_DAU.md 11.3, KE_HOACH_QUAY_DAU.md item 1).
+            if not uturn_creep:
+                self._negotiation.negotiator.p.uturn_creep = False
+            # 04/12/2026: a U-turner held at its first hold point on green
+            # moves to the next option nearer the median (swing connectors for
+            # cars) and steers back to its wanted exit lane on the exit road
+            # (MO_HINH_QUAY_DAU.md 4.5). Needs the creeping rule. Off by
+            # default (04/12/2026); the keyword decides, whatever
+            # ``negotiation_params`` says.
+            self._negotiation.negotiator.p.uturn_retarget = bool(uturn_retarget)
+            # 05/12/2026: a creeping U-turner takes the zones one by one on
+            # green, creeps at ``uturn_creep_speed`` and claims the lane from
+            # a through vehicle or right turner that can still stop
+            # (NegotiationParams.uturn_creep_claim). Needs the creeping rule.
+            # On by default since 05/12/2026 (the owner's choice, see
+            # sim_config.DEFAULT_CONFIG); the keyword decides, whatever
+            # ``negotiation_params`` says. The class attribute stays False:
+            # pickled workers predate the switch.
+            self._negotiation.negotiator.p.uturn_creep_claim = bool(uturn_creep_claim)
+            # 07/12/2026 (round 8, seed 6): ``apart_in_plane`` independent of the
+            # order of its arguments, and a wait ring through a diverge hold
+            # released after ``squeeze_after`` s
+            # (``NegotiationParams.apart_symmetric``, ``diverge_ring_release``).
+            # On by default; the keywords decide, whatever
+            # ``negotiation_params`` says.
+            self._negotiation.negotiator.p.apart_symmetric = bool(apart_symmetric)
+            self._negotiation.negotiator.p.diverge_ring_release = bool(diverge_ring_release)
+            # 07/12/2026 (round 9, seed 6 case 2): the order of a pair no longer favours a
+            # vehicle that is blocked now over one that can go, and a minor standing
+            # inside a through vehicle's zone is committed
+            # (``NegotiationParams.blocked_holder``, ``inside_commit``). On by default;
+            # the keywords decide, whatever ``negotiation_params`` says.
+            self._negotiation.negotiator.p.blocked_holder = bool(blocked_holder)
+            self._negotiation.negotiator.p.inside_commit = bool(inside_commit)
+        self.uturn_retarget = bool(uturn_retarget and uturn_creep and
+                                   junction_model == "negotiation" and mode == "safe")
+        self.uturn_creep_claim = bool(uturn_creep_claim and uturn_creep and
+                                      junction_model == "negotiation" and mode == "safe")
+        # Round 8 (07/12/2026): the two negotiation switches, as the
+        # negotiator got them (negotiation model only).
+        self.apart_symmetric = bool(apart_symmetric and junction_model == "negotiation")
+        self.diverge_ring_release = bool(diverge_ring_release and
+                                         junction_model == "negotiation")
+        # Round 9 (07/12/2026): the two further negotiation switches, as the
+        # negotiator got them (negotiation model only).
+        self.blocked_holder = bool(blocked_holder and junction_model == "negotiation")
+        self.inside_commit = bool(inside_commit and junction_model == "negotiation")
+        self._creep_caps = {}
         self.flow_per_approach = flow_per_approach
         self.motorbike_ratio = motorbike_ratio
         self.heavy_ratio = heavy_ratio
         self.p_left = p_left
         self.p_right = p_right
+        self.p_uturn = p_uturn
         self.green_lvl = green_lvl
         self.green_hdt = green_hdt
         self.all_red = all_red
@@ -1651,6 +2137,11 @@ class LeVanLuongSimulator:
         # clock (``Vehicle.junction_standstill``).
         self._still_ref = {}
         self.removed_this_tick = {}
+        # Lateral kinematics (29/11/2026): ticks in which a vehicle standing
+        # half-way through a lateral move for LATERAL_FALLBACK_AFTER s moved
+        # sideways anyway; time each such vehicle has stood (s).
+        self.lateral_fallback_moves = 0
+        self._lateral_stall = {}
         self._body_guard_waits = {}
         self._body_guard_blockers = {}
         self._leader_by_vid = {}
@@ -1687,7 +2178,8 @@ class LeVanLuongSimulator:
                         if (row[0] < 1 or not 0 <= row[1] < 4 or
                                 not 0 <= row[2] < len(VEHICLE_KINDS) or
                                 not math.isfinite(row[3]) or row[3] <= 0 or
-                                not 0 <= row[4] <= 2):
+                                not 0 <= row[4] <= 3 or
+                                (row[4] == 3 and self.mode != "safe")):
                             raise ValueError(f"Invalid demand row: {raw}")
                         occupied = self._occupied[VEHICLE_KINDS[row[2]]]
                         incoming = self.roads[f"{ARMS[row[1]]}_in"]
@@ -2017,7 +2509,7 @@ class LeVanLuongSimulator:
         if self._replay:
             while self._cursor < len(self._rows) and self._rows[self._cursor][0] <= self.cycle:
                 _, origin, kind, speed, turn, lane = self._rows[self._cursor]
-                self._create_vehicle(ARMS[origin], ("left", "right", "through")[turn],
+                self._create_vehicle(ARMS[origin], ("left", "right", "through", "uturn")[turn],
                                      VEHICLE_KINDS[kind], lane, speed, self._cursor)
                 self._cursor += 1
             return
@@ -2025,8 +2517,12 @@ class LeVanLuongSimulator:
             if self.rng.random() >= self.flow_per_approach / 3600 * DT:
                 continue
             draw = self.rng.random()
+            # U-turns take a band of the same draw: with p_uturn = 0 the
+            # stream and every turn are those of the three-movement model.
             turn = "left" if draw < self.p_left else (
-                "right" if draw < self.p_left + self.p_right else "through")
+                "right" if draw < self.p_left + self.p_right else (
+                    "uturn" if draw < self.p_left + self.p_right + self.p_uturn
+                    else "through"))
             incoming = self.roads[f"{arm}_in"]
             kind = kind_from_draw(self.rng.random(), self.motorbike_ratio,
                                   self.heavy_ratio)
@@ -2036,6 +2532,67 @@ class LeVanLuongSimulator:
             params = self.vehicle_params[kind]
             speed_kmh = max(1.0, self.rng.gauss(params["speed_mean"], params["speed_sd"]))
             self._create_vehicle(arm, turn, kind, lane, speed_kmh)
+
+    def _draw_uturn_option(self, arm, kind, options):
+        """Exit lane of a new U-turner (06/12/2026): a car draws uniformly
+        from the central lane pool built in ``_uturn_options``, leaving the
+        two innermost and two outermost sublanes to motorbikes; a motorbike
+        keeps the geometric draw P(e) ~ q**rank (30/11/2026). One draw from
+        the dedicated stream per U-turner (even with a single option, so the
+        stream does not depend on the geometry of other arms), both in random
+        and replay demand."""
+        draw = self._uturn_exit_rng.random()
+        if kind == "car":
+            # The pool has 1 to 3 options; every option is equally likely.
+            chosen = options[min(int(draw * len(options)), len(options) - 1)]
+        else:
+            weights = uturn_exit_weights([o["e"] for o in options], self.uturn_exit_q[kind])
+            draw *= sum(weights)
+            chosen = options[-1]
+            for option, weight in zip(options, weights):
+                if draw < weight:
+                    chosen = option
+                    break
+                draw -= weight
+        key = f"{arm}:{kind}:e{chosen['e']}"
+        self.uturn_exit_counts[key] = self.uturn_exit_counts.get(key, 0) + 1
+        return chosen
+
+    def _uturn_option(self, vehicle: Vehicle):
+        """The exit option of a U-turning vehicle: the one on its connector
+        (several options can share a k, a swing connector among them)."""
+        key = (vehicle.arm, vehicle.occupied)
+        # (a worker pickled before the ladders keeps the options of the draw)
+        for option in self._uturn_lookup.get(key) or self._uturn_options.get(key, ()):
+            if option["road"] == vehicle.conn_road:
+                return option
+        return None
+
+    def _retarget_uturn(self, vehicle: Vehicle):
+        """Set an uncommitted U-turner to the next option nearer the median
+        with the same start sublane (04/12/2026, MO_HINH_QUAY_DAU.md 4.5), or
+        return None when it has none or already entered its connector.
+
+        The start (approach) lane never changes; the fields of the route do:
+        the connector, its k and exit sublane, and the ends of the connector
+        and of the route (positions on the approach are unaffected)."""
+        if (vehicle.maneuver != "uturn" or vehicle.road != vehicle.in_road or
+                vehicle.position > vehicle.approach_end):
+            return None
+        current = self._uturn_option(vehicle)
+        if current is None:
+            return None
+        rungs = self._uturn_ladders[vehicle.arm, vehicle.occupied][current["j"]]
+        index = next(i for i, option in enumerate(rungs) if option is current)
+        if index + 1 >= len(rungs):
+            return None
+        option = rungs[index + 1]
+        vehicle.uturn_k = option["k"]
+        vehicle.uturn_exit = option["e"]
+        vehicle.conn_road = option["road"]
+        vehicle.connector_end = vehicle.approach_end + self.roads[option["road"]]["length"]
+        vehicle.route_end = vehicle.connector_end + self.roads[vehicle.out_road]["length"]
+        return option
 
     def _clear_entry_position(self, road, position, shift, length, half_width):
         """Move an entry position back until the new body touches no body.
@@ -2075,7 +2632,19 @@ class LeVanLuongSimulator:
             # vehicle's minimum turning radius: it goes straight on instead.
             turn = "through"
             self.heavy_turns_rerouted += 1
-        connector = self._connectors_by_turn[arm, turn]
+        option = None
+        if turn == "uturn":
+            options = self._uturn_options.get((arm, self._occupied[kind]))
+            if options is None:
+                # Heavy vehicles do not U-turn, nor does a type whose minimum
+                # turning radius no U-turn sublane allows: it turns left
+                # instead (same corridor and signal phase).
+                turn = "left"
+                self.uturns_rerouted += 1
+            else:
+                option = self._draw_uturn_option(arm, kind, options)
+        connector = (self.roads[option["road"]]
+                     if option is not None else self._connectors_by_turn[arm, turn])
         target = connector["to_arm"]
         incoming = self.roads[f"{arm}_in"]
         outgoing = self.roads[f"{target}_out"]
@@ -2085,8 +2654,11 @@ class LeVanLuongSimulator:
                 not math.isfinite(speed_kmh) or speed_kmh <= 0):
             raise ValueError("Invalid lane or requested speed")
         # Through traffic can enter from any sublane; it must merge before
-        # joining the signal queue. Turning requests keep their turn corridor.
-        if turn != "through":
+        # joining the signal queue. Turning requests keep their turn corridor;
+        # a U-turn starts in the one sublane its type turns from.
+        if turn == "uturn":
+            lane = option["lane"]
+        elif turn != "through":
             lane_min, lane_max = turn_lane_bounds(incoming["num_lanes"], occupied, turn)
             lane = min(max(lane, lane_min), lane_max)
         approach_end = incoming["length"]
@@ -2141,6 +2713,9 @@ class LeVanLuongSimulator:
         self._max_vehicle_gap = max(self._max_vehicle_gap, kind_params["gap"])
         self.vehicles.append(Vehicle(
             arm=arm, to_arm=target, maneuver=turn, lane=lane, occupied=occupied,
+            uturn_exit=option["e"] if option is not None else -1,
+            uturn_k=option["k"] if option is not None else -1,
+            uturn_want=option["e"] if option is not None else -1,
             length=length, desired=speed_kmh / 3.6,
             accel=kind_params["accel"], decel=kind_params["decel"],
             gap=kind_params["gap"], headway=kind_params["headway"],
@@ -2190,7 +2765,7 @@ class LeVanLuongSimulator:
             # already occupy the first metres of the common exit.
             if other_road == target_road:
                 other_progress = other.position - other.connector_end
-            elif other_road == f"{other.arm}_{target}":
+            elif other_road == other.conn_road:
                 other_progress = other.position - other.connector_end
             else:
                 continue
@@ -2433,10 +3008,55 @@ class LeVanLuongSimulator:
         self.countdown_stops += 1
         return True
 
+    def _lapse_yellow_go(self):
+        """A yellow "go" lapses at the opposing green (``yellow_go_lapse``).
+
+        Called every tick of a green. A vehicle of an arm that is not green
+        that still holds a "go" of the last yellow has it examined once, at
+        the first tick of the opposing green. Left alone: a vehicle whose
+        nose is over the line, one that cannot stop before the line, a right
+        turner (permissive on red) and one still before its stop point (the
+        stale-token rule voids its token). A vehicle past its stop point whose
+        nose is before the line and that can stop loses its token and its stop
+        point moves to where it stops: the vehicle stays before the line.
+        """
+        for vehicle in self.vehicles:
+            if not vehicle.yellow_go or self._arm_is_green(vehicle.arm):
+                continue
+            vehicle.yellow_go = False
+            if vehicle.road != vehicle.in_road or vehicle.maneuver == "right":
+                continue
+            stop = self._stop_position(vehicle)
+            if vehicle.position <= stop + 1e-8:
+                continue
+            room = vehicle.approach_end - vehicle.position - vehicle.length / 2.0
+            if room <= 0.0:
+                continue
+            speed = max(0.0, vehicle.speed)
+            if speed * speed / (2.0 * max(room, 0.05)) > self._stop_decel_limit(vehicle):
+                continue
+            distance = min(speed * speed / (2.0 * max(1.0, vehicle.decel)), room)
+            vehicle.queue_stop_offset = (vehicle.approach_end - vehicle.length / 2.0 - STOP_MARGIN
+                                         - (vehicle.position + distance))
+            vehicle.junction_entry_token = False
+            vehicle.junction_wait_since = None
+            vehicle.token_stall_time = 0.0
+            self.yellow_go_lapsed += 1
+
     def _decide_stop_or_go(self, vehicle):
         if vehicle.road != vehicle.in_road:
             return True
         stop = self._stop_position(vehicle)
+        if (self.yellow_standing_stop and vehicle.speed < YELLOW_STANDING_SPEED and
+                vehicle.position + vehicle.length / 2.0 < vehicle.approach_end):
+            # Standing before its line: it stays (YELLOW_STANDING_SPEED).
+            if vehicle.position > stop + 1e-8:
+                # It rolled on into the margin between its stop point and the
+                # line: its stop point is where it stands. Past the stop point
+                # it would count as committed, keep its entry token and run
+                # the red as soon as the negotiator releases it.
+                vehicle.queue_stop_offset -= vehicle.position - stop
+            return False
         if vehicle.position > stop + 1e-8:
             return True
         if self.yellow_rule == "law":
@@ -2676,7 +3296,7 @@ class LeVanLuongSimulator:
                         if req_v is not None and occ_v is not None and (
                                 occupant.connector_s is not None or occ_v.position > req_v.position):
                             req_shift = self._continuous_seam_pose(
-                                f"{req_v.arm}_in", f"{req_v.arm}_{req_v.to_arm}",
+                                f"{req_v.arm}_in", req_v.conn_road,
                                 req_v.current_lateral_shift)[1]
                             occ_lo = min(occ_v.current_lateral_shift, occ_v.target_lateral_shift)
                             occ_hi = max(occ_v.current_lateral_shift, occ_v.target_lateral_shift)
@@ -2692,7 +3312,7 @@ class LeVanLuongSimulator:
                         if req_v is not None and occ_v is not None and req_v.arm == occ_v.arm:
                             req_pose = self._geometry_roads[f"{req_v.arm}_in"].pose(
                                 req_v.approach_end, req_v.current_lateral_shift)
-                            occ_pose = self._geometry_roads[f"{occ_v.arm}_{occ_v.to_arm}"].pose(
+                            occ_pose = self._geometry_roads[occ_v.conn_road].pose(
                                 occupant.connector_s, occ_v.current_lateral_shift)
                             dx, dy = occ_pose.x - req_pose.x, occ_pose.y - req_pose.y
                             along = dx * req_pose.tx + dy * req_pose.ty
@@ -2853,6 +3473,8 @@ class LeVanLuongSimulator:
             for item in self.vehicles:
                 if item.position - item.connector_end + item.length / 2 > 0.0:
                     dest_groups[item.to_arm].append(item)
+            if self.yellow_go_lapse and self.phase in ("LVL", "HDT"):
+                self._lapse_yellow_go()
             if self._negotiation is not None:
                 self._dest_groups = dest_groups
                 self._negotiation.step(DT)
@@ -3246,6 +3868,9 @@ class LeVanLuongSimulator:
             else:
                 distance = initial_speed * DT + 0.5 * acceleration * DT * DT
                 vehicle.speed = predicted_speed
+            if self.curve_kinematics_fix:
+                # The scale of this very step, now that its length is known.
+                scale = self._path_scale(vehicle, distance)
             distance /= scale
             unconstrained_distance = distance
             # The safety resolver is a final guard, not a way to brake by
@@ -3492,7 +4117,7 @@ class LeVanLuongSimulator:
                                         0.5 * new_acceleration * remaining * remaining)
                         vehicle.speed = max(0.0, crossing_speed +
                                             new_acceleration * remaining)
-                new_scale = self._path_scale(vehicle)
+                new_scale = self._path_scale(vehicle, new_distance)
                 new_distance /= new_scale
                 unconstrained_new_distance = new_distance
                 if self.mode == "safe" and math.isfinite(new_gap):
@@ -3608,6 +4233,10 @@ class LeVanLuongSimulator:
                         rate = 1.0
                     u = min(1.0, vehicle.lane_change_progress +
                             rate * DT / max(0.001, vehicle.lateral_duration))
+                    fallback = False
+                    if self.mode == "safe" and LATERAL_FORWARD_TIE:
+                        u, fallback = self._lateral_step(
+                            vehicle, u, starting_positions[vehicle.creation_id])
                     # Cubic Bezier curve per Naseri et al. (2017) Section 3.1:
                     # y(u) = start + (target - start) * (3u^2 - 2u^3)
                     bezier_u = 3.0 * u * u - 2.0 * u * u * u
@@ -3624,8 +4253,20 @@ class LeVanLuongSimulator:
                         # hold-point releases above let a merger roll on.
                         rolled = max(0.0, vehicle.position -
                                      starting_positions[vehicle.creation_id])
+                        if (self.curve_kinematics_fix and
+                                new_road == old_road == vehicle.conn_road):
+                            # The cone is an angle to the path: physical metres
+                            # rolled, not progress on the reference line (a
+                            # scale of 0.8 turned 30 deg into 35).
+                            rolled *= scale
                         if vehicle.occupied == 1:
-                            allowed = rolled * MOTO_HEADING_SLOPE + MOTO_SHUFFLE_SPEED * DT
+                            allowed = rolled * MOTO_HEADING_SLOPE
+                            if (not self.moto_shuffle_standing_only or
+                                    max(starting_speeds[vehicle.creation_id], vehicle.speed)
+                                    < MOTO_SHUFFLE_MAX_SPEED):
+                                # ``moto_shuffle_standing_only``: only a
+                                # standing rider walks the bike sideways.
+                                allowed += MOTO_SHUFFLE_SPEED * DT
                         elif mandatory_merge and vehicle.wheelbase <= 0.0:
                             allowed = rolled * CAR_MERGE_SLOPE
                         else:
@@ -3774,6 +4415,8 @@ class LeVanLuongSimulator:
                         self._axle_cache.clear()
                         self.four_wheel_gap.reject(vehicle, "execution_blocked")
                     if not lateral_blocked:
+                        if fallback and u > vehicle.lane_change_progress:
+                            self.lateral_fallback_moves += 1
                         vehicle.lane_change_progress = u
                         vehicle.current_lateral_shift = next_shift
                 elif vehicle.lane_change_progress >= 1.0:
@@ -4152,6 +4795,33 @@ class LeVanLuongSimulator:
             own = (v, self._body_polygons(v), None)
             return not any(touching(own, o) for o in others)
 
+        def road_band_ok(v, old_shift):
+            # A sideways nudge below must also keep the lateral clearance of
+            # the road guard (``_resolve_road_conflicts``) to every vehicle
+            # beside v on its road, unless the pair already shared a band.
+            # Bodies 0,02-0,1 m apart are clear here but in one band there,
+            # and the guard then pushed the one behind back by up to a body
+            # length (seed 4: a car 2,85 m back after a standing motorbike
+            # beside it edged 0,3 m towards it, 29/11/2026).
+            road_v, prog_v = self._road_state(v)
+            if not road_v.endswith(("_in", "_out")):
+                return True
+            for o in self.vehicles:
+                if o is v:
+                    continue
+                road_o, prog_o = self._road_state(o)
+                if road_o != road_v:
+                    continue
+                need = v.half_width + o.half_width + LATERAL_CLEARANCE
+                if (abs(v.current_lateral_shift - o.current_lateral_shift) >= need or
+                        abs(old_shift - o.current_lateral_shift) < need):
+                    continue
+                rear = v if prog_v < prog_o else o
+                clearance = 0.0 if rear.speed < 0.5 else max(1.0, v.gap, o.gap)
+                if abs(prog_v - prog_o) < (v.length + o.length) / 2 + clearance:
+                    return False
+            return True
+
         def shorten_from(v, others, hi):
             lo = 0.0
             place(v, hi)
@@ -4322,7 +4992,7 @@ class LeVanLuongSimulator:
                     if not lo_lim - 1e-9 <= shift <= hi_lim + 1e-9:
                         continue
                     x.current_lateral_shift = shift
-                    if clear_of(x, others):
+                    if clear_of(x, others) and road_band_ok(x, base_shift):
                         done = True
                         break
                 if done:
@@ -4355,7 +5025,8 @@ class LeVanLuongSimulator:
                                 self._axle_cache.clear()
                             data_y, grid_y = boxes()
                             if (clear_of(y, neighbours(y.creation_id, data_y, grid_y)) and
-                                    clear_of(x, neighbours(vid, data_y, grid_y))):
+                                    clear_of(x, neighbours(vid, data_y, grid_y)) and
+                                    road_band_ok(y, y_shift)):
                                 done = True
                                 break
                         if done:
@@ -4397,7 +5068,7 @@ class LeVanLuongSimulator:
                             x.current_lateral_shift = shift
                             if x.wheelbase > 0.0:
                                 self._axle_cache.clear()
-                            if clear_of(x, others):
+                            if clear_of(x, others) and road_band_ok(x, base_shift):
                                 done = True
                                 break
                         if done:
@@ -4445,7 +5116,8 @@ class LeVanLuongSimulator:
                                     if y.wheelbase > 0.0:
                                         self._axle_cache.clear()
                                     data_y, grid_y = boxes()
-                                    if clear_of(y, neighbours(y.creation_id, data_y, grid_y)):
+                                    if (clear_of(y, neighbours(y.creation_id, data_y, grid_y)) and
+                                            road_band_ok(y, y_shift)):
                                         stepped = True
                                         break
                                 if stepped:
@@ -4458,7 +5130,8 @@ class LeVanLuongSimulator:
                                 break
                         if ok:
                             data_y, grid_y = boxes()
-                            ok = clear_of(x, neighbours(vid, data_y, grid_y))
+                            ok = (clear_of(x, neighbours(vid, data_y, grid_y)) and
+                                  (dx == 0.0 or road_band_ok(x, base_shift)))
                         if ok:
                             for y, _ in saved:
                                 y.start_lateral_shift = y.target_lateral_shift = y.current_lateral_shift
@@ -4635,6 +5308,49 @@ class LeVanLuongSimulator:
             vehicle.speed = max(0.0, min(vehicle.speed, 2.0 * (lo - start) / DT -
                                          starting_speeds.get(vehicle.creation_id, 0.0)))
 
+    def _lateral_step(self, vehicle, u, start_position):
+        """Lateral progress of this tick in safe mode (29/11/2026).
+
+        ``u`` is the progress the timed Bezier move would reach. The sideways
+        step |y(u) - y(u0)| is capped at the forward distance moved this tick
+        times tan(delta_max) (``LATERAL_TAN_*``), solved for u by bisection
+        (y is monotone on [0, 1]): a vehicle that does not move forward
+        pauses its lateral move. After LATERAL_FALLBACK_AFTER s at standstill
+        it continues at the former 25 % rate instead (the caller still checks
+        that the target band is free). Returns ``(u, fallback_used)``.
+        """
+        u0 = vehicle.lane_change_progress
+        advance = max(0.0, vehicle.position - start_position)
+        cid = vehicle.creation_id
+        if advance < 0.01:
+            stall = self._lateral_stall.get(cid, 0.0) + DT
+            self._lateral_stall[cid] = stall
+        else:
+            stall = 0.0
+            self._lateral_stall.pop(cid, None)
+        delta = abs(vehicle.target_lateral_shift - vehicle.start_lateral_shift)
+        b0 = 3.0 * u0 * u0 - 2.0 * u0 * u0 * u0
+        b1 = 3.0 * u * u - 2.0 * u * u * u
+        room = advance * (LATERAL_TAN_MOTO if vehicle.occupied == 1 else LATERAL_TAN_CAR)
+        capped = u
+        if delta * (b1 - b0) > room + 1e-12:
+            goal = b0 + room / delta
+            lo, hi = u0, u
+            for _ in range(40):
+                mid = 0.5 * (lo + hi)
+                if 3.0 * mid * mid - 2.0 * mid * mid * mid <= goal:
+                    lo = mid
+                else:
+                    hi = mid
+            capped = lo
+        if stall >= LATERAL_FALLBACK_AFTER - 1e-9:
+            slow = min(1.0, u0 + 0.25 * DT / max(0.001, vehicle.lateral_duration))
+            if slow > capped:
+                return slow, True
+        if capped >= 1.0:
+            self._lateral_stall.pop(cid, None)
+        return capped, False
+
     @cython.annotation_typing(True)
     def _resolve_road_conflicts(self, starting_positions=None):
         """Keep vehicle bodies and their minimum clearance apart on road links.
@@ -4729,9 +5445,13 @@ class LeVanLuongSimulator:
                     # position so the next step can wait for the exit to clear.
                     if road.endswith("_out") and allowed < 0.0:
                         connector = vehicle.conn_road
-                        vehicle.lane = self._mapped_lane(
-                            vehicle, vehicle.lane, road, connector)
-                        shift = (vehicle.lane + (vehicle.occupied - 1) / 2.0) * SUBLANE_WIDTH
+                        shift = self._inverse_seam_shift(
+                            connector, road, vehicle.current_lateral_shift)
+                        half = (vehicle.occupied - 1) / 2.0
+                        last_lane = self.roads[connector]["num_lanes"] - vehicle.occupied
+                        shift = min(max(shift, half * SUBLANE_WIDTH),
+                                    (last_lane + half) * SUBLANE_WIDTH)
+                        vehicle.lane = int(round(shift / SUBLANE_WIDTH - half))
                         vehicle.road = connector
                         vehicle.current_lateral_shift = shift
                         vehicle.start_lateral_shift = shift
@@ -4868,6 +5588,19 @@ class LeVanLuongSimulator:
                 queue_filter = True
         turn_target = self._route_target_lane(vehicle)
         mandatory = road.endswith("_in") and vehicle.lane != turn_target
+        if (self.uturn_retarget and vehicle.maneuver == "uturn" and
+                road.endswith("_out") and vehicle.uturn_want != vehicle.uturn_exit):
+            # Phase 3 of a retargeted U-turner (04/12/2026, MO_HINH_QUAY_DAU.md
+            # 4.5): it left the junction nearer the median than the exit lane it
+            # wants (``uturn_want``) and moves towards it one sublane at a time
+            # with the ordinary lane change, gap checks and cooldown of a
+            # mandatory move, never claiming a lane (``merge_wait`` is 0 on an
+            # exit road). Blocked: it stays where it is, or when the lane does
+            # not exist.
+            want = max(0, self.roads[road]["num_lanes"] - vehicle.occupied - vehicle.uturn_want)
+            if want != vehicle.lane:
+                turn_target = want
+                mandatory = True
         # Gap seeking: a slow rider held by a slow leader looks one or two
         # sublanes either side for more free road ahead, standing or not,
         # on red or on green. On green the move must end well before the
@@ -5035,6 +5768,25 @@ class LeVanLuongSimulator:
                     self.four_wheel_gap.reject(vehicle, "no_gain")
                 continue
             cand_shift = (lane + (vehicle.occupied - 1) / 2.0) * SUBLANE_WIDTH
+            if not mandatory and LATERAL_FORWARD_TIE:
+                # A sideways move advances only with forward motion
+                # (``_lateral_step``, 29/11/2026): start a voluntary one (lane
+                # change, queue filtering) only while rolling at the start
+                # speed of its type, and only if the vehicle can travel far
+                # enough to finish it before it must stop behind its new
+                # leader or at a red stop line. Otherwise it would stand
+                # straddling two sublanes.
+                if vehicle.speed < (LATERAL_START_SPEED_MOTO if vehicle.occupied == 1
+                                    else LATERAL_START_SPEED_CAR):
+                    continue
+                travel = front_gap - vehicle.gap
+                if leader is not None:
+                    travel += leader.speed * leader.speed / (2.0 * max(leader.decel, 0.1))
+                if not green:
+                    travel = min(travel, stop_gap)
+                tan_max = LATERAL_TAN_MOTO if vehicle.occupied == 1 else LATERAL_TAN_CAR
+                if travel * tan_max < abs(cand_shift - vehicle.current_lateral_shift):
+                    continue
             urgency = (min(1.0, vehicle.merge_wait / MERGE_PATIENCE)
                        if mandatory else 0.0)
             lo_lat = min(vehicle.current_lateral_shift, cand_shift)
@@ -5646,6 +6398,12 @@ class LeVanLuongSimulator:
         road_limit = (40.0 if vehicle.approach_end <= vehicle.position <
                       vehicle.connector_end else 60.0) / 3.6
         curve_cap = self._curve_speed_cap(vehicle)
+        if self._creep_caps:
+            # A U-turner that creeps towards a blocked zone or into a claimed
+            # one (05/12/2026, ``uturn_creep_claim``): slow, like a curve.
+            creep_cap = self._creep_caps.get(vehicle.creation_id)
+            if creep_cap is not None and creep_cap < curve_cap:
+                curve_cap = creep_cap
         limit = min(vehicle.desired, road_limit, curve_cap)
         if vehicle.position < vehicle.approach_end:
             green = self._green_for(vehicle)
@@ -5714,6 +6472,8 @@ class LeVanLuongSimulator:
                       entries_during_red=self.entries_during_red,
                       jam_removed=self.jam_removed,
                       heavy_turns_rerouted=self.heavy_turns_rerouted,
+                      uturns_rerouted=self.uturns_rerouted,
+                      uturn_exit_counts=dict(self.uturn_exit_counts),
                       hard_brake_events=self.hard_brake_events,
                       permitted_right_on_red_entries=self.permitted_right_on_red_entries)
         return result
@@ -5760,6 +6520,12 @@ def main():
                         help="share of heavy vehicles (trucks, buses) in random arrivals")
     parser.add_argument("--p-left", type=float, default=.2)
     parser.add_argument("--p-right", type=float, default=.2)
+    parser.add_argument("--p-uturn", type=float, default=None,
+                        help="share of U-turns (default 0.2/3 in safe mode, 0 in GAMA mode)")
+    parser.add_argument("--uturn-exit-q-moto", type=float, default=0.5,
+                        help="ratio q of the U-turn exit lane law for motorbikes (0: nearest exit)")
+    parser.add_argument("--uturn-exit-q-car", type=float, default=0.5,
+                        help="ratio q of the U-turn exit lane law for cars (0: nearest exit)")
     parser.add_argument("--green-lvl", type=float, default=FIXED_GREEN_LVL)
     parser.add_argument("--green-hdt", type=float, default=FIXED_GREEN_HDT)
     parser.add_argument("--all-red", type=float, default=FIXED_ALL_RED)
@@ -5779,7 +6545,8 @@ def main():
     sim = LeVanLuongSimulator(seed=args.seed,
         flow_per_approach=args.flow_per_approach,
         motorbike_ratio=args.motorbike_ratio, heavy_ratio=args.heavy_ratio,
-        p_left=args.p_left, p_right=args.p_right,
+        p_left=args.p_left, p_right=args.p_right, p_uturn=args.p_uturn,
+        uturn_exit_q_moto=args.uturn_exit_q_moto, uturn_exit_q_car=args.uturn_exit_q_car,
         green_lvl=args.green_lvl, green_hdt=args.green_hdt, all_red=args.all_red,
         yellow=args.yellow,
         demand_file=args.demand_file, mode=args.mode)

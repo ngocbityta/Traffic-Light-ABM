@@ -33,6 +33,24 @@ CORNER_OF = {('NE', 'SE'): 'E', ('SE', 'SW'): 'S', ('SW', 'NW'): 'W', ('NW', 'NE
 RIGHT_TURN_SUBLANES = 5      # bề rộng nhánh rẽ phải (sublane, tính từ bó vỉa); hành lang rẽ phải trên nhánh vào là 3 sublane
 RIGHT_TURN_CLEARANCE = 0.3   # m, khe hở giữa thân xe máy ở sublane sát bó vỉa và bó vỉa góc
 MAX_EXIT_SHIFT = 9.0         # m, nhánh ra được bắt đầu xa hơn mép vạch qua đường tối đa chừng này để cung rẽ phải hết cong
+# Quay đầu (29/11/2026): mép trái connector là nửa vòng tròn quanh mũi dải phân cách. Từ 30/11/2026
+# làn ra là lựa chọn ngẫu nhiên (MO_HINH_QUAY_DAU.md mục 4.2), nên mỗi nhánh có một connector cho
+# mỗi k thực sự được dùng: {nhánh}_{nhánh}_k{k}, dùng chung cho mọi loại xe (xe máy k = e, j = 0;
+# ô tô lấy j nhỏ nhất thoả bán kính, k = e - j). Hai xe cùng nhánh khác k có tâm quay lệch nhau.
+UTURN_CAR_RADIUS = 6.4       # m, bán kính quay tối thiểu (tâm trục trước) của xe thiết kế P, AASHTO 2011 Bảng 2-2b (21 ft)
+UTURN_CAR_SUBLANES = 2       # ô tô chiếm 2 sublane (python_sim: ceil(1,7 / 1,05))
+UTURN_LEFT_POSITIONS = 3     # vị trí xuất phát của ô tô nằm trong 3 vị trí sát dải phân cách (hành lang rẽ trái)
+UTURN_NOSE_CLEARANCE = 0.5   # m, tâm vòng quay lùi vào trong mũi dải phân cách / vạch dừng / đầu nhánh ra
+UTURN_DELTA_MAX = 3          # sublane, làn ra xa nhất = làn gần nhất + 3 (≈ một làn kẻ vạch; mục 11.1, giả định)
+# Mở cua sang phải trong nút (04/12/2026, MO_HINH_QUAY_DAU.md mục 4.5, bước 2 của việc 1): ô tô đứng ở làn cũ j0,
+# qua vạch đi thẳng đoạn d vừa đi vừa lệch phải Δ sublane theo đường chữ S (B(σ) = 3σ² - 2σ³, công thức 17), rồi quay
+# trái theo cung của connector k ở sublane j' = j0 + Δ. Mỗi connector {nhánh}_{nhánh}_k{k}_s{Δ} dành riêng cho ô tô và
+# HẸP: 2 sublane, mép trái (đường tham chiếu) cách đường tâm xe 1·W, nên bắt đầu đúng ở làn j0 của đường vào và kết thúc
+# đúng ở làn ra e = j' + k. (Thiết kế đầu tiên, connector rộng bằng connector k với mép trái ở trong dải phân cách,
+# đặt đường tham chiếu cách tâm xe tới (j' + 1)·W: bán kính tham chiếu 1,25 m, hệ số đường đi 5,2 trong khi mô phỏng
+# chỉ bù tới 1,6 (``_curve_profile``), xe chạy nhanh gấp 3 lần tốc độ trên cung.)
+UTURN_SWING_MAX = 2          # sublane, mở cua tối đa (mục 4.5)
+UTURN_SWING_MARGIN = 0.5     # m, dư so với d ≥ sqrt(6·Δ·W·R_P) (công thức 22a)
 
 LAT0, LON0 = 21.005326, 105.804685
 KX, KY = 111320 * math.cos(math.radians(LAT0)), 110574
@@ -314,6 +332,221 @@ def right_turn_lane0(a, b):
     return t0_in, t0_out, r0, s2 + r0 * math.tan(theta / 2.0)
 
 
+def uturn_radius(a, j, k, sublanes):
+    """Bán kính tâm xe (``sublanes`` sublane) xuất phát ở vị trí j trên connector k.
+
+    Mọi sublane là cung tròn đồng tâm: tâm quay ở (med + k·W)/2 tính từ mép trái,
+    xe chiếm j..j+sublanes-1 nên tâm xe cách mép trái (j + sublanes/2)·W."""
+    return (ARMS[a]['med'] + k * SUBLANE_W) / 2 + (j + sublanes / 2) * SUBLANE_W
+
+
+def uturn_options(a):
+    """Tập làn ra khả thi của nhánh a (30/11/2026, mục 11.1), theo loại xe.
+
+    Trả về {'moto': [(e, j, k, R)], 'car': [(e, j, k, R)]}, sắp theo e tăng dần.
+    Xe máy: j = 0, k = e, e ∈ [0, min(DELTA_MAX, n_out − 1)], không ràng buộc bán kính.
+    Ô tô: e_min là làn ra nhỏ nhất có j ∈ {0,1,2} thoả R ≥ UTURN_CAR_RADIUS và nằm trọn
+    trong connector (j + 2 ≤ n(k)); với mỗi e ∈ [e_min, e_min + DELTA_MAX] lấy j nhỏ nhất
+    (ô tô muốn ra xa hơn thì xuất phát sát dải phân cách hơn), e không có j nào thì bỏ.
+    """
+    A = ARMS[a]
+    n_in, n_out = n_sub(A['w_in']), n_sub(A['w_out'])
+    moto = []
+    for e in range(min(UTURN_DELTA_MAX, n_out - 1) + 1):
+        if min(n_in, n_out - e) >= 1:
+            moto.append((e, 0, e, uturn_radius(a, 0, e, 1)))
+    feasible = {}
+    for e in range(n_out):
+        for j in range(UTURN_LEFT_POSITIONS):
+            k = e - j
+            if k < 0:
+                continue
+            if j + UTURN_CAR_SUBLANES <= min(n_in, n_out - k) \
+                    and uturn_radius(a, j, k, UTURN_CAR_SUBLANES) >= UTURN_CAR_RADIUS:
+                feasible[e] = (e, j, k, uturn_radius(a, j, k, UTURN_CAR_SUBLANES))
+                break  # j nhỏ nhất
+    e_min = min(feasible) if feasible else None
+    car = [feasible[e] for e in sorted(feasible) if e <= e_min + UTURN_DELTA_MAX] if feasible else []
+    return {'moto': moto, 'car': car}
+
+
+def uturn_ks(a):
+    """Các k cần dựng connector ở nhánh a (hợp của xe máy và ô tô)."""
+    opts = uturn_options(a)
+    return sorted({k for kind in opts.values() for _, _, k, _ in kind})
+
+
+def uturn_design(a):
+    """(k, j_car) của tuỳ chọn làn ra GẦN NHẤT của ô tô (giữ cho tương thích; xem uturn_options).
+
+    k: số sublane đầu ra lệch về phía làn ngoài; j_car: vị trí xuất phát của ô tô
+    (sublane tính từ dải phân cách). Mọi sublane là cung tròn đồng tâm; sublane
+    cách mép trái ``o`` có bán kính (med + k·W)/2 + o. Ô tô ra ở sublane e = j + k
+    và e + 1 (tính từ dải phân cách). Chọn **làn ra gần nhất trước** (e nhỏ nhất),
+    hòa thì j nhỏ hơn (sát dải phân cách hơn, luật: quay đầu từ làn trái), với các
+    ràng buộc: bán kính tâm ô tô ≥ UTURN_CAR_RADIUS, j ∈ {0, 1, 2} (hành lang rẽ
+    trái), ô tô nằm trọn trong connector (j + 2 ≤ n = min(n_in, n_out − k)).
+    Ô tô rẽ được vào làn gần như xe máy nếu đủ bán kính. Không có cặp nào: (0, None).
+    """
+    A = ARMS[a]
+    n_in, n_out = n_sub(A['w_in']), n_sub(A['w_out'])
+    best = None
+    for j in range(UTURN_LEFT_POSITIONS):
+        for k in range(n_out - UTURN_CAR_SUBLANES + 1):
+            n = min(n_in, n_out - k)
+            radius = (A['med'] + k * SUBLANE_W) / 2 + (j + UTURN_CAR_SUBLANES / 2) * SUBLANE_W
+            if j + UTURN_CAR_SUBLANES <= n and radius >= UTURN_CAR_RADIUS:
+                if best is None or (j + k, j) < (best[0] + best[1], best[1]):
+                    best = (k, j)
+    return best if best is not None else (0, None)
+
+
+def smoothstep(x):
+    """B(σ) = 3σ² - 2σ³ (công thức 17)."""
+    return x * x * (3.0 - 2.0 * x)
+
+
+def uturn_swing_length(delta):
+    """d (m): đoạn đi thẳng vừa lệch phải Δ sublane; độ cong lớn nhất của chữ S là 6ΔW/d² ≤ 1/R_P (22a)."""
+    return math.sqrt(6.0 * delta * SUBLANE_W * UTURN_CAR_RADIUS) + UTURN_SWING_MARGIN
+
+
+def uturn_car_feasible(a, j, k):
+    """Ô tô xuất phát ở sublane j của connector k: nằm trọn trong connector và bán kính tâm xe ≥ R_P."""
+    A = ARMS[a]
+    n_in, n_out = n_sub(A['w_in']), n_sub(A['w_out'])
+    return (k >= 0 and j + UTURN_CAR_SUBLANES <= min(n_in, n_out - k)
+            and uturn_radius(a, j, k, UTURN_CAR_SUBLANES) >= UTURN_CAR_RADIUS)
+
+
+def uturn_swing_options(a):
+    """Các connector mở cua của nhánh a: [(j0, Δ, k, e, R)], mỗi phần tử ứng với một connector {a}_{a}_k{k}_s{Δ}.
+
+    Với mỗi sublane xuất phát j0 mà các tuỳ chọn ô tô thường dùng và mỗi Δ ∈ {1, 2}: j' = j0 + Δ, k là k nhỏ nhất
+    có R(j', k) ≥ R_P và xe nằm trọn trong connector, e = j' + k. Giữ lại khi e gần dải phân cách hơn mọi làn ra
+    với được từ j0 bằng Δ nhỏ hơn (Δ = 0 là các connector k đã có)."""
+    A = ARMS[a]
+    n_out = n_sub(A['w_out'])
+    starts = sorted({j for _, j, _, _ in uturn_options(a)['car']})
+    ks = uturn_ks(a)
+    out = []
+    for j0 in starts:
+        reach = [j0 + k for k in ks if uturn_car_feasible(a, j0, k)]
+        nearest = min(reach) if reach else None
+        for delta in range(1, UTURN_SWING_MAX + 1):
+            j1 = j0 + delta
+            k = next((k for k in range(n_out) if uturn_car_feasible(a, j1, k)), None)
+            if k is None:
+                continue
+            e = j1 + k
+            if nearest is not None and e >= nearest:
+                continue
+            out.append((j0, delta, k, e, uturn_radius(a, j1, k, UTURN_CAR_SUBLANES)))
+            nearest = e
+    return out
+
+
+def uturn_swing_id(a, k, delta):
+    return f'{a}_{a}_k{k}_s{delta}'
+
+
+def uturn_swing_path(a, exit_s, j0, delta, k, step=0.5):
+    """Connector mở cua của ô tô xuất phát ở sublane j0, mở Δ sublane, cung của connector k.
+
+    Trả về (mép trái connector trong toạ độ mét, n = 2 sublane, đường tâm xe trong toạ độ (s, t) của nhánh, d, s_arc).
+    Đường tâm xe: thẳng 0,25 m, chữ S dài d từ sublane j0 sang j' = j0 + Δ, thẳng tiếp L_vào, nửa vòng tròn bán kính
+    R(j', k) tâm ở s_c - d, rồi thẳng ra đầu đường ra. Mép trái connector là đường tâm xe dịch trái 1·W (connector hẹp, 2 sublane)."""
+    A = ARMS[a]
+    W = SUBLANE_W
+    (ux, uy), _ = frame(a)
+    _, ti, to, _ = edges(a)
+    j1 = j0 + delta
+    d = uturn_swing_length(delta)
+    s_c = min(A['stop'], exit_s, A['nose']) - UTURN_NOSE_CLEARANCE
+    l_in = A['stop'] - s_c
+    r = (A['med'] + k * W) / 2
+    t_c = ti - r
+    half = UTURN_CAR_SUBLANES / 2
+    r_car = r + (j1 + half) * W
+    t0, t1 = ti + (j0 + half) * W, ti + (j1 + half) * W
+    s_arc = s_c - d
+    pts = [(A['stop'], t0), (A['stop'] - 0.25, t0)]
+    count = max(1, int(math.ceil((d - 0.25) / step)))
+    for i in range(1, count + 1):
+        x = 0.25 + (d - 0.25) * i / count
+        pts.append((A['stop'] - x, t0 + delta * W * smoothstep(x / d)))
+    count = max(1, int(math.ceil(l_in / step)))
+    pts += [(A['stop'] - d - l_in * i / count, t1) for i in range(1, count + 1)]
+    arc = max(8, int(math.ceil(math.pi * r_car / step)))
+    pts += [(s_arc - r_car * math.sin(math.pi * i / arc), t_c + r_car * math.cos(math.pi * i / arc))
+            for i in range(1, arc + 1)]
+    count = max(1, int(math.ceil((exit_s - s_arc) / step)))
+    pts += [(s_arc + (exit_s - s_arc) * i / count, t_c - r_car) for i in range(1, count + 1)]
+    world = [P(a, s, t) for s, t in pts]
+    left = offset_left(world, half * W, (-ux, -uy), (ux, uy))
+    return left, UTURN_CAR_SUBLANES, pts, d, s_arc
+
+
+def resample(points, step):
+    """Điểm cách đều ``step`` m dọc đường gấp khúc (cả hai đầu được giữ)."""
+    out = [points[0]]
+    run, next_at = 0.0, step
+    for a, b in zip(points, points[1:]):
+        seg = math.dist(a, b)
+        while seg > 0 and next_at <= run + seg + 1e-12:
+            f = (next_at - run) / seg
+            out.append((a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f))
+            next_at += step
+        run += seg
+    if math.dist(out[-1], points[-1]) > 1e-9:
+        out.append(points[-1])
+    return out
+
+
+def path_min_radius(points, window=8, step=0.5):
+    """Bán kính nhỏ nhất (m) của đường tâm, đo như ``LeVanLuongSimulator._path_min_radius``: cung chia góc quay trên
+    cửa sổ ``window`` x ``step`` m."""
+    pts = resample(points, step)
+    heads = [math.atan2(b[1] - a[1], b[0] - a[0]) for a, b in zip(pts, pts[1:])]
+    best = math.inf
+    for i in range(len(heads) - window + 1):
+        # the heading of segment i and of segment i + window - 1 are ``window - 1`` segments apart
+        turn = abs((heads[i + window - 1] - heads[i] + math.pi) % (2 * math.pi) - math.pi)
+        arc = sum(math.dist(pts[j], pts[j + 1]) for j in range(i, i + window - 1))
+        if turn > 1e-6:
+            best = min(best, arc / turn)
+    return best
+
+
+def uturn_connector(a, exit_s, k=None, step=0.5):
+    """Mép trái (phía tâm quay) của connector quay đầu a → a, cùng số sublane và k.
+
+    ``k=None``: k của làn ra gần nhất của ô tô (``uturn_design``).
+
+    Đi thẳng từ vạch dừng vào tới s_c, quay nửa vòng tròn quanh tâm nằm trên
+    trục lệch k·W/2 về phía chiều ra, rồi đi thẳng ra tới đầu nhánh ra, lệch
+    k sublane vào trong lòng đường ra. s_c nằm trước mũi dải phân cách, vạch
+    dừng và đầu nhánh ra nên hai đoạn thẳng tiếp tuyến với hai nhánh.
+    """
+    A = ARMS[a]
+    if k is None:
+        k, _ = uturn_design(a)
+    _, ti, to, _ = edges(a)
+    s_c = min(A['stop'], exit_s, A['nose']) - UTURN_NOSE_CLEARANCE
+    r = (A['med'] + k * SUBLANE_W) / 2
+    t_c = ti - r
+    pts = [P(a, A['stop'], ti)]
+    count = max(1, int(math.ceil((A['stop'] - s_c) / step)))
+    pts += [P(a, A['stop'] - (A['stop'] - s_c) * i / count, ti) for i in range(1, count + 1)]
+    arc = max(8, int(math.ceil(math.pi * r / step)))
+    pts += [P(a, s_c - r * math.sin(math.pi * i / arc), t_c + r * math.cos(math.pi * i / arc))
+            for i in range(1, arc + 1)]
+    count = max(1, int(math.ceil((exit_s - s_c) / step)))
+    pts += [P(a, s_c + (exit_s - s_c) * i / count, to - k * SUBLANE_W) for i in range(1, count + 1)]
+    n = min(n_sub(A['w_in']), n_sub(A['w_out']) - k)
+    return pts, n, k
+
+
 _TO_UTM = Transformer.from_crs('EPSG:4326', 'EPSG:32648', always_xy=True)
 
 
@@ -333,6 +566,24 @@ def feature(geom, **props):
     else:
         raise ValueError(g['type'])
     return {'type': 'Feature', 'geometry': g, 'properties': props}
+
+
+SWING_INFO = {}   # id connector mở cua -> số đo (điền khi build(), dùng cho self-check và test)
+CAR_BODY = (4.5, 1.7)  # m, dài x rộng của ô tô (vehicle_geometry.CAR_LENGTH, CAR_WIDTH)
+
+
+def car_body_polygons(centre, step=0.25):
+    """Hình chữ nhật thân ô tô dọc đường tâm ``centre`` (toạ độ mét), cách nhau ``step`` m."""
+    pts = resample(centre, step)
+    polys = []
+    for i, p in enumerate(pts):
+        a, b = pts[max(0, i - 1)], pts[min(len(pts) - 1, i + 1)]
+        h = math.atan2(b[1] - a[1], b[0] - a[0])
+        fx, fy, rx, ry = math.cos(h), math.sin(h), math.sin(h), -math.cos(h)
+        lx, ly, wx, wy = CAR_BODY[0] / 2 * fx, CAR_BODY[0] / 2 * fy, CAR_BODY[1] / 2 * rx, CAR_BODY[1] / 2 * ry
+        polys.append(Polygon([(p[0] + lx + wx, p[1] + ly + wy), (p[0] - lx + wx, p[1] - ly + wy),
+                              (p[0] - lx - wx, p[1] - ly - wy), (p[0] + lx - wx, p[1] + ly - wy)]))
+    return polys
 
 
 def build():
@@ -464,6 +715,37 @@ def build():
                            p1[1] - final_length * ub[1])
             roads.append(feature(LineString(pts), id=f'{a}_{b}', kind='connector', arm=a, to_arm=b, turn=turn, num_lanes=n,
                                  width=round(n * SUBLANE_W, 2), name=''))
+    # --- quay đầu: thêm sau 12 connector cũ (chỉ cho mô phỏng Python, xem __main__)
+    for a in CLOCKWISE:
+        for k in uturn_ks(a):
+            pts, n, _ = uturn_connector(a, exit_s[a], k)
+            roads.append(feature(LineString(pts), id=f'{a}_{a}_k{k}', kind='connector', arm=a, to_arm=a,
+                                 turn='uturn', num_lanes=n, width=round(n * SUBLANE_W, 2),
+                                 name=f'quay đầu k={k}', k=k))
+    # --- quay đầu mở cua sang phải trong nút (04/12/2026): thêm sau các connector k, cũng chỉ cho mô phỏng Python
+    SWING_INFO.clear()
+    surface = road_surface.buffer(0.01)
+    for a in CLOCKWISE:
+        for j0, delta, k, e, radius in uturn_swing_options(a):
+            road_id = uturn_swing_id(a, k, delta)
+            left, n, centre, d, s_arc = uturn_swing_path(a, exit_s[a], j0, delta, k)
+            world = [P(a, s, t) for s, t in centre]
+            bodies = car_body_polygons(world)
+            off_road = [b for b in bodies if not surface.contains(b)]
+            s_c = min(ARMS[a]['stop'], exit_s[a], ARMS[a]['nose']) - UTURN_NOSE_CLEARANCE
+            info = dict(arm=a, j0=j0, delta=delta, k=k, e=e, j=j0 + delta, n=n, d=d, radius=radius,
+                        min_radius=path_min_radius(world), off_road=len(off_road),
+                        deepest_s=min(s for s, _ in centre),
+                        deepest_normal_s=s_c - uturn_radius(a, j0 + delta, k, UTURN_CAR_SUBLANES))
+            min_radius = info['min_radius']
+            if min_radius < UTURN_CAR_RADIUS - 0.05 or off_road:
+                print(f'  cảnh báo: bỏ {road_id} (j0={j0}): bán kính nhỏ nhất {min_radius:.2f} m, '
+                      f'{len(off_road)} vị trí thân xe ngoài mặt đường')
+                continue
+            SWING_INFO[road_id] = info
+            roads.append(feature(LineString(left), id=road_id, kind='connector', arm=a, to_arm=a,
+                                 turn='uturn', num_lanes=n, width=round(n * SUBLANE_W, 2),
+                                 name=f'quay đầu mở cua k={k} s={delta}', k=k, swing=delta, j0=j0))
     return roads, areas, conflict, paved
 
 
@@ -481,22 +763,33 @@ if __name__ == '__main__':
     here =os.path.dirname(os.path.abspath(__file__))
     inc = os.path.join(here, '..', 'simulation', 'python_simulation', 'includes')
     gama_inc = os.path.join(here, '..', '..', 'gama-simulation', 'simulation', 'includes')
-    for target in (inc, gama_inc):
-        os.makedirs(target, exist_ok=True)
+    os.makedirs(inc, exist_ok=True)
+    # Chỉ ghi bản GAMA khi project GAMA có mặt (không tự tạo thư mục mới trong repo).
+    targets = [inc] + ([gama_inc] if os.path.isdir(os.path.dirname(gama_inc)) else [])
     roads, areas, conflict, _ = build()
     for fn, feats in (('roads.geojson', roads), ('areas.geojson', areas)):
         # GAMA lấy schema từ feature đầu tiên → mọi feature phải có cùng bộ thuộc tính, cùng kiểu
+        # Thuộc tính ``k``, ``swing`` và ``j0`` (chỉ connector quay đầu; ``swing`` = Δ, số sublane xe lệch phải trong nút,
+        # ``j0`` = sublane xuất phát của connector mở cua, tính từ dải phân cách) không được điền cho feature cũ: 20 feature cũ giữ
+        # nguyên từng byte, và bản GAMA không có feature quay đầu nên không cần các cột này.
+        extra = ('k', 'swing', 'j0')
         keys = {}
         for f in feats:
             for k, v in f['properties'].items():
-                keys.setdefault(k, 0.0 if isinstance(v, (int, float)) else '')
+                if k not in extra:
+                    keys.setdefault(k, 0.0 if isinstance(v, (int, float)) else '')
         for f in feats:
-            f['properties'] = {k: f['properties'].get(k, d) for k, d in keys.items()}
-        collection = {'type': 'FeatureCollection', 'crs': {'type': 'name', 'properties': {'name': 'EPSG:32648'}},
-                      'features': feats}
-        for target in (inc, gama_inc):
+            f['properties'] = {**{k: f['properties'].get(k, d) for k, d in keys.items()},
+                               **{k: f['properties'][k] for k in extra if k in f['properties']}}
+        for target in targets:
+            # Model GAML chưa có quay đầu: bản GAMA không có connector quay đầu.
+            kept = [f for f in feats if target == inc or f['properties'].get('turn') != 'uturn']
+            collection = {'type': 'FeatureCollection', 'crs': {'type': 'name', 'properties': {'name': 'EPSG:32648'}},
+                          'features': kept}
             with open(os.path.join(target, fn), 'w', encoding='utf-8') as f:
                 json.dump(collection, f, ensure_ascii=False)
+    if gama_inc not in targets:
+        print('bỏ qua bản GAMA: không có thư mục', os.path.normpath(os.path.dirname(gama_inc)))
     # self-check: tổng góc = 360, sublane đúng công thức, vùng xung đột là 1 đa giác hợp lệ
     assert abs(sum(x[2] for x in angles()) - 360) < 1e-6
     assert all(r['properties']['num_lanes'] == n_sub(r['properties']['width']) for r in roads)
@@ -507,4 +800,21 @@ if __name__ == '__main__':
             w = A['w_' + side]
             print(f'{a:4} {side:5} {w:8.1f} {n_sub(w):8d} {w - n_sub(w) * SUBLANE_W:6.2f}')
     print('góc giữa các nhánh kề nhau:', ', '.join(f'{a}-{b} {g:.1f}°' for a, b, g in angles()))
+    print('quay đầu, làn ra ngẫu nhiên: e = j + k (sublane từ dải phân cách), R tâm xe (m)')
+    total = 0
+    for a in ARMS:
+        opts = uturn_options(a)
+        ks = uturn_ks(a)
+        total += len(ks)
+        print(f'  {a}: xe máy ' + ' '.join(f'e={e}(R={r:.2f})' for e, _, _, r in opts['moto']))
+        print(f'      ô tô   ' + ' '.join(f'(e={e},j={j},k={k},R={r:.2f})' for e, j, k, r in opts['car']))
+        print(f'      connector k = {ks}')
+    print(f'  tổng connector quay đầu: {total}')
     print(f'vùng xung đột: {conflict.area:.0f} m²; roads: {len(roads)}; areas: {len(areas)}')
+    print('quay đầu mở cua sang phải (mục 4.5): j0 -> j\' = j0 + Δ, e = j\' + k, d của chữ S, R tâm xe, độ sâu cung (s, m từ O)')
+    for road_id, i in SWING_INFO.items():
+        print(f"  {road_id:14} j0={i['j0']} delta={i['delta']} k={i['k']} e={i['e']} d={i['d']:.2f} m "
+              f"R={i['radius']:.2f} (đo {i['min_radius']:.2f}) sâu nhất s={i['deepest_s']:.2f} "
+              f"(cung thường {i['deepest_normal_s']:.2f}) ngoài mặt đường: {i['off_road']}")
+    assert all(i['off_road'] == 0 and i['min_radius'] >= UTURN_CAR_RADIUS - 0.05 for i in SWING_INFO.values())
+    assert len(SWING_INFO) == sum(len(uturn_swing_options(a)) for a in ARMS), 'có connector mở cua bị bỏ'

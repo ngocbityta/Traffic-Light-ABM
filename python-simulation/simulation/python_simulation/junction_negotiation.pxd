@@ -37,3 +37,9 @@ cdef class Agent:
     cdef public object xy
     cdef public object heading
     cdef public object units
+    cdef public double merge_s
+    cdef public object path_scale
+    cdef public double scale_step
+    cdef public double uturn_wait_line
+    cdef public bint clean_green
+    cdef public double green_left

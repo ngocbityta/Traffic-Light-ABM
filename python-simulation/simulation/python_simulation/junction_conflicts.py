@@ -277,7 +277,8 @@ class ConflictEngine:
         turn = req.turn or (m.turn if m is not None else "left")
         wait_age = max(0.0, now - req.waiting_since) if req.waiting_since is not None else 0.0
         aged_rank = -1 if wait_age >= self.left_wait_priority_after else 0
-        turn_rank = 0 if turn == "through" else (1 if turn == "right" else 2)
+        turn_rank = (0 if turn == "through" else 1 if turn == "right" else
+                     3 if turn == "uturn" else 2)
         if aged_rank < 0:
             return (committed_rank, aged_rank, float(req.waiting_since or 0.0), req.eta(), turn_rank, str(req.vehicle_id))
         return (committed_rank, aged_rank, req.eta(), turn_rank, str(req.vehicle_id))

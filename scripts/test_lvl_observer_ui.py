@@ -220,12 +220,13 @@ class ObserverUiStaticContract(unittest.TestCase):
 const html=fs.readFileSync(0,'utf8');
 const source=(html.match(/<script>([\s\S]*?)<\/script>/)||[])[1];
 assert(source,'inline observer script missing');
-const ids=['map','connectionDot','connectionText','roadCount','vehicleCount','vehicleInfo','phaseLight','phaseName','phaseDesc','cycle','time','created','passed','active','queue','run','pause','step1','step50','reset','rate','seed','mode','decisionStatus','trainActions','actionLvl','actionHdt','message'];
-const elements=Object.fromEntries(ids.map(id=>[id,{id,textContent:'',innerHTML:'',value:id==='rate'?'5':id==='seed'?'1':id==='mode'?'fixed':'',disabled:false,className:'',style:{},listeners:{},addEventListener(type,fn){this.listeners[type]=fn},classList:{add(c){this.owner.className+=(this.owner.className?' ':'')+c},remove(c){this.owner.className=this.owner.className.split(/\s+/).filter(x=>x!==c).join(' ')},toggle(c,on){if(on)this.add(c);else this.remove(c)}}}]));
+const ids=['map','overlay','connectionDot','connectionText','roadCount','vehicleCount','vehicleInfo','phaseLight','phaseName','phaseTimer','phaseDesc','signalHudPhase','signalHudDirection','signalHudTimer','signalHudController','cycle','time','created','passed','active','queue','frNe','frSe','frSw','frNw','queueIntegral','delayIntegral','passRate','nextDecision','run','pause','step1','step50','reset','rate','speedMult','seed','mode','decisionStatus','trainActions','actionLvl','actionHdt','toggleBlinkers','toggleSublanes','zoomCenter','zoomIn','zoomOut','zoomReset','zoomBadge','fpsBadge','activeLanesCount','lampRed','lampYellow','lampGreen','message'];
+const elements=Object.fromEntries(ids.map(id=>[id,{id,textContent:'',innerHTML:'',value:id==='rate'?'5':id==='seed'?'1':id==='speedMult'?'1':id==='mode'?'fixed':'',checked:false,disabled:false,className:'',style:{},listeners:{},addEventListener(type,fn){this.listeners[type]=fn},classList:{add(c){this.owner.className+=(this.owner.className?' ':'')+c},remove(c){this.owner.className=this.owner.className.split(/\s+/).filter(x=>x!==c).join(' ')},toggle(c,on){if(on)this.add(c);else this.remove(c)}}}]));
 for(const e of Object.values(elements))e.classList.owner=e;
 elements.map.getBoundingClientRect=()=>({width:800,height:500,left:0,top:0});elements.map.addEventListener=function(type,fn){this.listeners[type]=fn};
-const ctx={setTransform(){},clearRect(){},beginPath(){},lineTo(){},moveTo(){},stroke(){},fill(){},save(){},restore(){},setLineDash(){},fillText(){},translate(){},rotate(){},fillRect(){},arc(){},roundRect(){}};
-elements.map.getContext=()=>ctx;
+const ctx={setTransform(){},clearRect(){},beginPath(){},closePath(){},lineTo(){},moveTo(){},stroke(){},fill(){},save(){},restore(){},setLineDash(){},fillText(){},translate(){},rotate(){},fillRect(){},strokeRect(){},arc(){},roundRect(){},ellipse(){}};
+elements.map.getContext=kind=>kind==='2d'?ctx:null;
+elements.overlay.getContext=kind=>kind==='2d'?ctx:null;
 const calls=[];let phase='none',cycle=0,mode='fixed',waiting=false,failNext=false;
 const roads={type:'FeatureCollection',features:['NE','SE','SW','NW'].map((arm,i)=>({type:'Feature',geometry:{type:'LineString',coordinates:[[i*10,0],[i*10+5,5]]},properties:{id:arm+'_in',kind:'approach',arm}}))};
 const snapshot=()=>({cycle,time_sec:cycle*.2,phase,mode,dqn_waiting_action:waiting,created:3,passed:1,active:1,queue:0,vehicles:[{id:1,road:'NE_in',progress:.4,lane:0,is_car:false}]});
@@ -237,7 +238,7 @@ const flush=async()=>{for(let i=0;i<12;i++)await new Promise(r=>setImmediate(r))
 const click=async id=>{elements[id].listeners.click?.();await flush()};
 (async()=>{
  await flush();assert.equal(elements.cycle.textContent,'0');assert(elements.phaseLight.className.includes('red'),'none phase badge should be red');
- await click('step1');assert.equal(calls.filter(c=>c.path==='/api/step').at(-1).payload.cycles,1);assert.equal(elements.cycle.textContent,'1');assert.equal(elements.phaseName.textContent,'LVL');
+ await click('step1');assert.equal(calls.filter(c=>c.path==='/api/step').at(-1).payload.cycles,1);assert.equal(elements.cycle.textContent,'1');assert.equal(elements.phaseName.textContent,'XANH LVL');
  await click('step50');assert.equal(calls.filter(c=>c.path==='/api/step').at(-1).payload.cycles,50);assert.equal(elements.cycle.textContent,'51');assert.equal(elements.vehicleCount.textContent,1);assert.equal(elements.created.textContent,'3');
  for(const rate of ['1','5','20']){elements.rate.value=rate;const before=calls.filter(c=>c.path==='/api/step').length;elements.run.listeners.click();await flush();assert.equal(elements.run.disabled,true);assert.equal(elements.pause.disabled,false);const auto=calls.filter(c=>c.path==='/api/step').slice(before);assert(auto.length>=1);assert.equal(auto[0].payload.cycles,Number(rate));elements.pause.listeners.click();await flush();assert.equal(elements.run.disabled,false);assert.equal(elements.pause.disabled,true);const stopped=calls.filter(c=>c.path==='/api/step').length;await new Promise(r=>setTimeout(r,210));assert.equal(calls.filter(c=>c.path==='/api/step').length,stopped,'pause must prevent another automatic request')}
  elements.seed.value='42';await click('reset');assert.equal(calls.filter(c=>c.path==='/api/reset').at(-1).payload.seed,42);assert.equal(elements.cycle.textContent,'0');

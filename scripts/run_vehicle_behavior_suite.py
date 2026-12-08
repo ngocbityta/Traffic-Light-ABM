@@ -75,6 +75,7 @@ class VehicleBehaviorTestSuite:
         sim = LeVanLuongSimulator(flow_per_approach=0)
         sim._create_vehicle("NE", "through", False, 5, 40.0)  # motorbike, desired 40 km/h = 11.11 m/s
         v = sim.vehicles[0]
+        v.speed = 0.0
         initial_speed = v.speed
         sim.step(10)
         self.assert_test(
@@ -147,7 +148,7 @@ class VehicleBehaviorTestSuite:
 
         # MOBIL-01: Cooldown and no unnecessary free-road lane change.
         sim = LeVanLuongSimulator(flow_per_approach=0, train_mode=True)
-        sim._create_vehicle("NE", "through", False, 10, 40)
+        sim._create_vehicle("NE", "through", False, 6, 40)
         sim.step(19)
         lane_at_19 = sim.vehicles[0].lane
         sim.step(1)
@@ -157,7 +158,7 @@ class VehicleBehaviorTestSuite:
         cooldown_elapsed = sim.vehicles[0].time_since_lane_change >= 4.0
         self.assert_test(
             "MOBIL", "MOBIL-01-CooldownEnforcement",
-            lane_at_19 == 10 and lane_at_20 == 10 and lane_at_21 == 10 and cooldown_elapsed,
+            lane_at_19 == 6 and lane_at_20 == 6 and lane_at_21 == 6 and cooldown_elapsed,
             f"Không đổi làn khi chưa đủ 4s hoặc khi không có lợi ích: tick 19={lane_at_19}, tick 20={lane_at_20}, tick 21={lane_at_21}"
         )
 
@@ -213,14 +214,14 @@ class VehicleBehaviorTestSuite:
 
         # MOBIL-06: A lane change in progress follows its smooth lateral trajectory.
         sim = LeVanLuongSimulator(flow_per_approach=0)
-        sim._create_vehicle("NE", "through", False, 10, 40)
+        sim._create_vehicle("NE", "through", False, 7, 40)
         v = sim.vehicles[0]
         v.speed = 8.0
-        v.lane = 9
-        v.lane_change_from = 10
+        v.lane = 6
+        v.lane_change_from = 7
         v.lane_change_progress = 0.0
-        v.start_lateral_shift = v.current_lateral_shift = 8.0
-        v.target_lateral_shift = 7.2
+        v.start_lateral_shift = v.current_lateral_shift = 7 * 1.05
+        v.target_lateral_shift = 6 * 1.05
         v.lateral_duration = 1.0
         sim.step(1)
         shift_1 = v.current_lateral_shift

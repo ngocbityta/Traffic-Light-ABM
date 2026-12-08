@@ -692,13 +692,18 @@ async def amain(args):
             return None
         path = Path(outdir) / "demand" / f"seed_{seed}_h{args.episode_horizon}.csv"
         if args.scenario == "lvl":
-            # The GAMA model has no heavy vehicles: its demand stays two-type.
+            # The GAMA model has no heavy vehicles and no U-turns: its demand
+            # stays two-type with three movements.
             heavy_ratio = (args.simulation_config["heavy_ratio"]
                            if args.backend == "python" else 0.0)
+            p_uturn = (args.simulation_config["p_uturn"]
+                       if args.backend == "python" and args.python_sim_mode == "safe"
+                       else 0.0)
             scale, imbalance = demand_level(seed)
             flows = axis_flows(scale, imbalance)
             digest = generate_lvl_demand(path, seed, args.episode_horizon,
-                                         heavy_ratio=heavy_ratio, flow_by_arm=flows)
+                                         heavy_ratio=heavy_ratio, flow_by_arm=flows,
+                                         p_uturn=p_uturn)
             record_demand(seed, path, digest, (scale, imbalance, flows))
             return lvl_demand_parameters(path)
         digest = generate_demand(path, seed, args.episode_horizon)

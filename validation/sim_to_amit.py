@@ -30,7 +30,7 @@ from python_simulation.trajectory import TrajectoryRecorder, MANEUVERS  # noqa: 
 
 LETTER = {arm: "ABCD"[i] for i, arm in enumerate(ARMS)}
 CLASS = {0: "m", 1: "c", 2: "t"}
-TURN_OFFSET = {"left": 1, "through": 2, "right": 3}
+TURN_OFFSET = {"left": 1, "through": 2, "right": 3, "uturn": 0}  # AMIT: same arm = U
 INCLUDES = SIM / "python_simulation" / "includes"
 
 

@@ -114,9 +114,9 @@ global {
 		list<point> vectors <- [];
 		list<point> side_vectors <- [];
 		loop b over: bearings {
-			float rad <- b * #pi / 180.0;
-			float ux <- sin(rad);
-			float uy <- -cos(rad);
+			// Bearings and GAML trigonometric operators both use degrees.
+			float ux <- sin(b);
+			float uy <- -cos(b);
 			vectors <- vectors + [{ux, uy}];
 			side_vectors <- side_vectors + [{uy, -ux}];
 		}
@@ -282,6 +282,7 @@ global {
 	bool fast_training <- false;
 	string training_reward_mode <- "all";
 	float lane_width <- 0.8 #m;  // Sublane width (motorcycle = 1 sublane = 0.8m; car = 2 sublanes = 1.6m)
+	float max_road_offset <- 0.0 #m;
 	int nb_lanes <- 16;           // 16 sublanes per road direction
 
 	graph road_network;
@@ -656,6 +657,8 @@ global {
 
 	init {
 		do init_doan_network;
+		max_road_offset <- max(road collect (each.num_lanes * each.sublane_width +
+			max([abs(each.shift_start), abs(each.shift_end)])));
 		road_network <- as_driving_graph(road, intersection);
 		ask intersection {
 			priority_roads <- roads_in where (road(each).road_kind = "ground");
@@ -980,17 +983,30 @@ species base_vehicle_species skills: [driving] parallel: false {
 
 	// Rear-end TTC is directional: the follower observes the leader. Filtering
 	// by agent names first discards real conflicts. Crossing conflicts use PET.
-	float following_ttc(base_vehicle_species leader) {
+	point planar_center {
+		return location + {cos(heading + 90) * current_lateral_shift,
+			sin(heading + 90) * current_lateral_shift};
+	}
+
+	// Longitudinal bumper gap (x) and lateral centre separation (y), in metres.
+	point following_clearance(base_vehicle_species leader, point delta) {
+		float along <- delta.x * cos(heading) + delta.y * sin(heading);
+		float cs <- abs(delta.x * sin(heading) - delta.y * cos(heading));
+		return {along - (vehicle_length + leader.vehicle_length) / 2.0, cs};
+	}
+
+	float following_closing_speed(base_vehicle_species leader, point clearance) {
 		float direction_diff <- abs(heading - leader.heading);
 		if (direction_diff > 180.0) { direction_diff <- 360.0 - direction_diff; }
-		point delta <- leader.location - location;
-		float along <- delta.x * cos(heading) + delta.y * sin(heading);
-		float lateral <- abs(delta.x * sin(heading) - delta.y * cos(heading));
-		float gap <- along - (vehicle_length + leader.vehicle_length) / 2.0;
-		float closing <- speed - leader.speed * cos(direction_diff);
-		if (direction_diff > 30.0 or lateral >= (vehicle_width + leader.vehicle_width) / 2.0 or
-			gap <= 0.0 or closing <= 0.5) { return 99.0; }
-		return gap / closing;
+		if (direction_diff > 30.0 or clearance.x <= 0.0 or
+			clearance.y >= (vehicle_width + leader.vehicle_width) / 2.0) { return 0.0; }
+		return speed - leader.speed * cos(direction_diff);
+	}
+
+	float following_ttc(base_vehicle_species leader) {
+		point clearance <- following_clearance(leader, leader.planar_center() - planar_center());
+		float closing <- following_closing_speed(leader, clearance);
+		return closing > 0.5 ? clearance.x / closing : 99.0;
 	}
 
 	// HIỂN THỊ CHUYỂN LÀN MƯỢT MÀ (SMOOTHERSTEP)
@@ -1505,24 +1521,25 @@ species base_vehicle_species skills: [driving] parallel: false {
 
 		// Each following pair is counted by its rear vehicle, independent of names.
 		list<base_vehicle_species> severe_now <- [];
-		list<base_vehicle_species> neighbors <- base_vehicle_species at_distance 15.0 #m;
+		point center <- planar_center();
+		float radius <- 15.0 #m;
+		// The spatial index stores driving-skill locations on road reference lines.
+		list<base_vehicle_species> neighbors <- base_vehicle_species at_distance
+			(radius + abs(current_lateral_shift) + max_road_offset);
 		loop target_v over: neighbors {
 			if (target_v != self and target_v.final_target != nil and
 				abs(surface_height() - target_v.surface_height()) < 2.5) {
-				float bearing <- self.location direction_to target_v.location;
-				float angle_diff <- abs(heading - bearing);
-				if (angle_diff > 180.0) { angle_diff <- 360.0 - angle_diff; }
-
-				if (angle_diff < 45.0) {
-					float rel_speed <- self.speed - target_v.speed;
-					float gap <- distance_to(self.location, target_v.location) - (self.vehicle_length / 2.0 + target_v.vehicle_length / 2.0);
-
-					if (rel_speed > 0.5 and gap > 0.0) {
-						float ttc <- following_ttc(target_v);
+				point delta <- target_v.planar_center() - center;
+				if (delta.x^2 + delta.y^2 <= radius^2) {
+					point clearance <- following_clearance(target_v, delta);
+					float rel_speed <- following_closing_speed(target_v, clearance);
+					if (rel_speed > 0.5) {
+						float gap <- clearance.x;
+						float ttc <- gap / rel_speed;
 						if (ttc < min_ttc_experienced) { min_ttc_experienced <- ttc; }
 
 						// Do lech tam CS (Centerline Separation - Das & Maurya 2020)
-						float cs <- abs((target_v.location.x - self.location.x) * sin(heading) - (target_v.location.y - self.location.y) * cos(heading));
+						float cs <- clearance.y;
 
 						// Nguong an toan dong ttc_star
 						float ttc_star <- 3.0; // O to
@@ -1657,10 +1674,8 @@ species base_vehicle_species skills: [driving] parallel: false {
 	// TÍNH TOÁN TỌA ĐỘ HIỂN THỊ CHUẨN THEO LÀN VÀ ĐỘ LỆCH TÂM
 	point compute_position {
 		if (current_road != nil) {
-			point shift_pt <- {cos(heading + 90) * current_lateral_shift,
-				sin(heading + 90) * current_lateral_shift};
 			float elevation <- 1.6;
-			return location + shift_pt + {0,0,elevation + surface_height()};
+			return planar_center() + {0,0,elevation + surface_height()};
 		} else { return location; }
 	}
 

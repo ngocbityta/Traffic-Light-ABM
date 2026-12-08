@@ -52,12 +52,14 @@ def _training_sim_config(training_summary):
 
     Runs from before heavy vehicles existed have no ``heavy_ratio``: they
     trained on motorbikes and cars only, so they are evaluated the same way.
+    Runs from before U-turns existed (29/11/2026) have no ``p_uturn``: 0.
     """
     config = training_summary.get("training_config", {}).get("simulation_config")
     if config is None:
         return saved_driving_behavior({})
     config = saved_driving_behavior(config)
     config.setdefault("heavy_ratio", 0.0)
+    config.setdefault("p_uturn", 0.0)
     return config
 
 
@@ -261,11 +263,16 @@ async def amain(args):
                     demand_path = os.path.join(os.path.dirname(os.path.abspath(args.output)),
                                                "demand", f"seed_{seed}_h{args.episode_horizon}.csv")
                     if args.scenario == "lvl":
-                        # Same vehicle mix as the simulator configuration;
-                        # the GAMA model has no heavy vehicles.
+                        # Same vehicle mix and U-turn share as the simulator
+                        # configuration; the GAMA model has neither heavy
+                        # vehicles nor U-turns.
                         generate_lvl_demand(demand_path, seed, args.episode_horizon,
                                             heavy_ratio=(env.sim_config["heavy_ratio"]
                                                          if args.backend == "python" else 0.0),
+                                            p_uturn=(env.sim_config["p_uturn"]
+                                                     if args.backend == "python" and
+                                                     getattr(env, "python_sim_mode", "safe") == "safe"
+                                                     else 0.0),
                                             flow_by_arm=axis_flows(args.demand_scale,
                                                                    args.axis_imbalance))
                         parameters = lvl_demand_parameters(demand_path)
