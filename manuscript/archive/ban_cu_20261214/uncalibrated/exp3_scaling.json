@@ -1,0 +1,96 @@
+{
+  "native": [
+    {
+      "flow": 600,
+      "mean_active": 26.61,
+      "max_active": 36,
+      "ticks": 500,
+      "wall_s": 0.885,
+      "ms_per_tick": 1.771,
+      "realtime_x": 112.96
+    },
+    {
+      "flow": 1200,
+      "mean_active": 55.04,
+      "max_active": 69,
+      "ticks": 500,
+      "wall_s": 1.988,
+      "ms_per_tick": 3.977,
+      "realtime_x": 50.29
+    },
+    {
+      "flow": 1800,
+      "mean_active": 97.37,
+      "max_active": 113,
+      "ticks": 500,
+      "wall_s": 5.498,
+      "ms_per_tick": 10.996,
+      "realtime_x": 18.19
+    },
+    {
+      "flow": 2400,
+      "mean_active": 138.07,
+      "max_active": 160,
+      "ticks": 500,
+      "wall_s": 9.235,
+      "ms_per_tick": 18.47,
+      "realtime_x": 10.83
+    },
+    {
+      "flow": 3000,
+      "mean_active": 173.1,
+      "max_active": 187,
+      "ticks": 500,
+      "wall_s": 13.317,
+      "ms_per_tick": 26.633,
+      "realtime_x": 7.51
+    }
+  ],
+  "pure_python": [
+    {
+      "flow": 600,
+      "mean_active": 26.61,
+      "max_active": 36,
+      "ticks": 500,
+      "wall_s": 1.505,
+      "ms_per_tick": 3.01,
+      "realtime_x": 66.45
+    },
+    {
+      "flow": 1200,
+      "mean_active": 55.04,
+      "max_active": 69,
+      "ticks": 500,
+      "wall_s": 3.119,
+      "ms_per_tick": 6.238,
+      "realtime_x": 32.06
+    },
+    {
+      "flow": 1800,
+      "mean_active": 97.37,
+      "max_active": 113,
+      "ticks": 500,
+      "wall_s": 7.766,
+      "ms_per_tick": 15.532,
+      "realtime_x": 12.88
+    },
+    {
+      "flow": 2400,
+      "mean_active": 138.07,
+      "max_active": 160,
+      "ticks": 500,
+      "wall_s": 11.911,
+      "ms_per_tick": 23.822,
+      "realtime_x": 8.4
+    },
+    {
+      "flow": 3000,
+      "mean_active": 173.1,
+      "max_active": 187,
+      "ticks": 500,
+      "wall_s": 17.472,
+      "ms_per_tick": 34.943,
+      "realtime_x": 5.72
+    }
+  ]
+}

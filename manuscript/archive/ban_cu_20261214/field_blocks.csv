@@ -1,0 +1,10 @@
+session,block,metric,observed_total,observed_n,model_total,model_n,baseline_total,baseline_n
+,,left_stopped,,,,,,
+,,through_stopped,,,,,,
+,,short_pet,,,,,,
+,,evasion,,,,,,
+,,traversal,,,,,,
+,,riders_per_gap,,,,,,
+,,yielding,,,,,,
+,,yield_brier,,,,,,
+,,trajectory_mae,,,,,,

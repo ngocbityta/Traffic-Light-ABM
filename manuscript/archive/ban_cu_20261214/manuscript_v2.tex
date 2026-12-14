@@ -1,0 +1,564 @@
+\documentclass[final,3p,11pt]{elsarticle}
+
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\geometry{a4paper,textwidth=172mm,textheight=248mm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{algpseudocode}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\pdfstringdefDisableCommands{\def\corref#1{}\def\cnotenum#1{}}
+\emergencystretch=1.5em
+\renewcommand{\topfraction}{0.92}
+\renewcommand{\bottomfraction}{0.85}
+\renewcommand{\textfraction}{0.06}
+\renewcommand{\floatpagefraction}{0.86}
+\setlength{\bibsep}{1pt}
+\setlength{\textfloatsep}{6pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\setlength{\intextsep}{6pt plus 2pt minus 2pt}
+
+\journal{Simulation Modelling Practice and Theory}
+
+\definecolor{OkabeBlue}{HTML}{165980}
+\definecolor{OkabeOrange}{HTML}{B34700}
+\definecolor{OkabeTeal}{HTML}{007A5A}
+\definecolor{OkabeSlate}{HTML}{4A5860}
+
+\newtheorem{lemma}{Lemma}
+% Placeholder for field values still to be entered by the author (remove before submission).
+\newcommand{\fieldtodo}[1]{\textcolor{red}{[#1]}}
+
+\begin{document}
+
+\begin{frontmatter}
+
+\title{Collective left turns and stopped time at a motorcycle-dominated signalized intersection: A paired microsimulation study}
+
+\author[inst1]{Manh-Khai Tran\corref{cor1}}
+\cortext[cor1]{Corresponding author.}
+\ead{\fieldtodo{corresponding author e-mail}}
+\address[inst1]{Department of Civil and Transport Engineering, Hanoi University, Hanoi, Vietnam}
+
+\begin{abstract}
+At two-phase signalized intersections dominated by motorcycles, unprotected left turners often cross in groups behind a leader who has accepted a gap, and opposing through vehicles that advance into the group can trap trailing riders inside the intersection box. We quantify this mechanism with a sublane microsimulation of the Le Van Luong--Hoang Dao Thuy intersection in Hanoi under fixed-time control. A common-random-numbers $2\times2$ factorial design toggles two counterfactual negotiation rules, left-turn group claiming and opposing keep-clear stopping, on eight matched arrival schedules at 1,800 and 3,000 vehicles/h/arm. Enabling both rules reduces left-turn stopped time inside the box in all 16 matched pairs ($-3.72$ and $-20.85$ vehicle-minutes over six cycles), but transfers part of the burden to opposing through traffic ($+0.92$ and $+8.02$ vehicle-minutes) and raises the share of crossing pairs with post-encroachment time below 1.0\,s by 0.39 and 0.41 percentage points. At high demand the two rules interact positively on completed trips ($+46.6$, 95\% CI $+7.8$ to $+85.5$), yet neither the net change in completed trips ($-3.4$, 95\% CI $-56.5$ to $+49.7$) nor the change in total vehicle time in the network differs detectably from zero at either demand. The inside-box relief persists over 12 cycles ($-4.03$ vehicle-minutes/cycle), under an alternate 53/37\,s phase split, and under cautious braking and gap priors. A cross-site benchmark on AMIT-SI drone trajectories shows that motorcycle braking and critical gaps require local calibration, and we specify the field observables and held-out tests that this calibration requires.
+\end{abstract}
+
+\begin{highlights}
+\item A matched-arrival 2x2 factorial isolates two left-turn negotiation rules.
+\item Both rules cut left-turn stopped time in the box in all 16 matched pairs.
+\item The relief shifts delay to opposing through traffic and adds short-PET pairs.
+\item Completed trips and total time in the network show no detectable net change.
+\item Relief persists over 12 cycles, a 53/37 s split, and cautious behavior priors.
+\end{highlights}
+
+\begin{keyword}
+Mixed traffic microsimulation \sep Motorcycle-dominated traffic \sep Left-turn group gap acceptance \sep Intersection keep-clear rule \sep Surrogate safety measures \sep Common random numbers \sep Factorial experiment
+\end{keyword}
+
+\end{frontmatter}
+
+%\linenumbers
+
+\section{Introduction}
+\label{sec:intro}
+
+Urban signalized intersections across Southeast Asia operate with dense, motorcycle-dominated mixed traffic sharing undivided or weakly channeled road space with passenger cars, buses, and trucks~\cite{lee2009,tuan2010}. Under fixed-time two-phase signal control—such as at the skewed four-arm Le Van Luong--Hoang Dao Thuy intersection in Hanoi—unprotected left-turning and median U-turning streams share the green phase directly with opposing through traffic. Because motorcycles differ substantially from four-wheeled vehicles in footprint, turning radius, and lateral agility, traffic signals regulate approach admission at the stop line but leave microscopic space allocation inside the intersection box to continuous multi-agent interaction.
+
+Managing and modeling these internal interactions pose four practical challenges. First, motorcycles filter through narrow lateral spaces, pack across multiple sublanes, and enter the box in left-turning platoons while opposing vehicles decelerate, yield, or weave around stalled riders~\cite{tuan2010,minh2012}. Once a leading left turner accepts a gap, an opposing through vehicle advancing into an interstitial space can sever the platoon and trap trailing riders across opposing lanes. Second, heavy vehicles executing tight turning maneuvers sweep wider paths through rear-axle off-tracking~\cite{aashto2011}, shrinking usable clearance for adjacent motorcycles in ways missed by point-mass spacing. Third, coupling free lateral evasion with intersecting turning streams at high demand risks cyclic waiting deadlocks or subtle footprint overlaps unless geometric separation and wait-graph cycle resolution are enforced without artificial vehicle deletions. Fourth, evaluating performance solely via aggregate vehicle exits conceals asymmetric delay transfers across conflicting streams and changes in exposure-normalized close encounters.
+
+Existing research has addressed parts of this problem along two complementary lines, yet an explicit methodological gap remains. On the kinematic track, strip- and sublane-based architectures~\cite{oketch2000,lee2009,mathew2015,lopez2018} alongside continuous two-dimensional social-force and self-driven particle models~\cite{kanagaraj2018,sun2019} succeeded in reproducing longitudinal--lateral filtering, oblique following, and lane-free queue compression along road segments. However, corridor-level sublane kinematics alone do not couple bounded lateral turning geometry, two-axle rigid off-tracking, and non-blocking multi-agent conflict resolution inside complex signalized junctions. On the behavioral-intersection track, Tuan and Shimizu~\cite{tuan2010} formalized binary logit left-turn group gap acceptance in Hanoi, Minh et al.~\cite{minh2012} modeled stop-line queue maneuvers, Trinh et al.~\cite{trinh2018} analyzed motorcycle yielding via two-player games, Sil et al.~\cite{sil2018} studied median U-turn merging, Saval et al.~\cite{saval2023} validated agent-based GAMA intersection rules against travel observations in Hanoi, and two-dimensional crossing models~\cite{ma2017,zhao2023paths} captured turning path dispersion. More recently, motorcycle-specific external driver models have been added to commercial simulators to evaluate motorcycle boxes~\cite{wichitphongsa2025}, intersection models have been calibrated against drone trajectories at the level of individual signal cycles~\cite{tsioutis2026,barmpounakis2020,hollander2008}, and open UAV trajectory datasets of heterogeneous, area-based traffic have been released~\cite{ali2025uav}. None of these studies isolates platoon-level left-turn coordination inside the box. What remains unresolved across these contributions is a controlled, geometrically consistent isolation of downstream collective path coordination: prior models treat crossing decisions largely at the individual leader level or calibrate aggregate corridor outcomes, leaving unquantified how much stopped time, throughput interaction, and surrogate conflict proximity arise specifically from left-turn platoon claiming versus opposing keep-clear path preservation when arrival schedules, baseline gap probabilities, and fixed signal timing are held strictly invariant.
+
+To bridge this gap, this paper develops a four-layer behavioral microsimulation framework under strictly fixed-time two-phase control ($90\text{ s}$ cycle) and designs a paired common-random-numbers (CRN) factorial experiment on the Le Van Luong--Hoang Dao Thuy geometry. Rather than conflating driving rules with adaptive signal control, we toggle left-turn group claiming and opposing keep-clear path preservation independently—alongside per-zone U-turn creeping and lateral row spreading—under matched arrival hashes to isolate each mechanism's operational and surrogate safety effects. Specifically, we address three core research questions:
+\begin{description}
+\item[RQ1.] How do left-turn group claiming and keep-clear path preservation, individually and jointly, affect left-turn stopped time and completed trips?
+\item[RQ2.] How much stationary burden shifts to opposing through traffic, and how do exposure-normalized crossing ($\text{PET}$) and car-following ($\text{MTTC}$) conflict rates respond?
+\item[RQ3.] How robust are these effects across extended horizons, behavioral priors, phase splits, U-turn demand, directional imbalance, and heavy-vehicle share?
+\end{description}
+We treat the two left-turn rules as counterfactual behavioral regimes rather than as observed behavior: the experiment asks what each rule changes when riders and drivers adopt it, for example under keep-clear markings or enforcement, while Section~\ref{sec:video_pipeline} specifies the field observables that identify which regime describes Hanoi traffic. The paper makes three contributions. First, it provides a geometrically consistent sublane simulator in which group claiming and keep-clear stopping can be switched independently while arrivals, gap draws, and signal timing stay fixed. Second, it decomposes the operational and surrogate-safety effects of the two rules, including their interaction, and shows that the relief inside the box is accompanied by a transfer of delay to opposing through traffic and by more short post-encroachment times. Third, it links every simulated outcome to a field observable and a held-out test, so that the same event extractor can score the model once local video data are processed.
+
+The simulator is deterministic and runs at $5\text{ Hz}$ ($\Delta t = 0.2\text{ s}$), $7.51$--$112.96$ times faster than real time. Built on surveyed metric geometry discretized into $1.05\text{ m}$ sublanes, it couples multi-class IDM/MOBIL following, heading-cone motorcycle filtering, $C^2$ quintic four-wheel gap seeking, and two-axle SU-30 tractrix kinematics with iterative depth-first waiting-graph cycle breaking and a three-stage Separating Axis Theorem (SAT) collision guard, while logging movement-specific stationary dwell and $5\text{ Hz}$ surrogate safety indicators. Simulation outputs are checked against HCM/Webster analytical limits, high-demand horizon, split, and parameter-stress runs following STRESS-ABM~\cite{monks2019}, and an external proxy benchmark on Taiwan AMIT-SI UAV trajectories~\cite{wong2024} paired with a staged video-based validation protocol~\cite{dowling2004}.
+
+Section~\ref{sec:model} details the four-layer simulator (notation in Table~\ref{tab:nomenclature}). Section~\ref{sec:design} presents the CRN experimental design and verification audits, Section~\ref{sec:results} reports the simulation results, and Section~\ref{sec:discussion} discusses delay relocation, the efficiency--safety trade-off, and threats to validity. Section~\ref{sec:video_pipeline} describes the Hanoi video data and the trajectory extraction pipeline, Section~\ref{sec:validation} reports the AMIT-SI benchmark and the local validation protocol, and Section~\ref{sec:conclusions} concludes. Appendix~\ref{app:verification} documents the verification and reproducibility audit.
+
+\begin{table}[tbp]
+\centering
+\caption{Primary mathematical notation across Layers~1--4.}
+\label{tab:nomenclature}
+\scriptsize
+\begin{tabular}{@{}lp{5.1cm}@{\hspace{1.0em}}lp{5.1cm}@{}}
+\toprule
+Symbol & Definition & Symbol & Definition \\
+\midrule
+$\Delta t$ & Simulation time step ($0.2\text{ s}$, 5\,Hz) & $\Delta y$ & Sublane strip width ($1.05\text{ m}$) \\
+$s_i, y_i, v_i$ & Longitudinal progress, lateral shift, speed & $a, b, T, s_0$ & IDM accel, comfort decel, headway, gap \\
+$w(u), L_{\text{lat}}$ & Quintic $C^2$ lateral shift and span & $R(s), \chi$ & Path radius and arc-length scale factor \\
+$W_b, R_f, R_r$ & Wheelbase, front radius, rear off-tracking & $T_g, \text{EWT}$ & Conflict gap and experienced wait time (s) \\
+$\mathcal{Z}, \tau_{\text{claim}}$ & Conflict zone set and claim window ($5.0\text{ s}$) & $\tau_{\text{sq}}, \tau_{\text{wd}}$ & Squeeze ($8.0\text{ s}$) and withdrawal ($0.5\text{ s}$) \\
+$C, g_{\text{LVL}}, g_{\text{HDT}}$ & Fixed cycle ($90\text{ s}$), greens ($39, 43\text{ s}$) & $W_A$ & Integral stationary veh-min in zone $A$ \\
+$\text{PET}, \text{MTTC}$ & Post-encroachment time and modified TTC (s) & $v_{\text{cap}}, \theta_{\max}$ & Curve speed cap and lateral heading slope \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Four-layer behavioral microsimulation framework}
+\label{sec:model}
+
+Fig.~\ref{fig:arch} summarizes the closed-loop per-tick coupling across Layers~1--4 strictly under a fixed $90\text{ s}$ signal plan.
+
+\begin{figure}[tbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.55cm and 0.65cm,
+    box/.style={rectangle, rounded corners=3pt, draw=OkabeBlue, fill=OkabeBlue!6, thick, align=center, font=\footnotesize, minimum height=1.25cm, text width=3.25cm},
+    rulebox/.style={rectangle, rounded corners=3pt, draw=OkabeOrange, fill=OkabeOrange!7, thick, align=center, font=\footnotesize, minimum height=1.25cm, text width=3.55cm},
+    arr/.style={-{Stealth[length=2.2mm]}, thick, color=OkabeSlate}
+]
+\node[box] (L1) {\textbf{Layer 1: Geometry}\\EPSG:32648 GeoJSON\\$1.05\text{ m}$ sublanes, curved connectors, zones $\mathcal{Z}$};
+\node[box, right=of L1] (L2) {\textbf{Layer 2: Dynamics}\\IDM/MOBIL, filtering, $C^2$ paths, SU-30 tractrix, 3-stage SAT guard};
+\node[rulebox, right=of L2] (L3) {\textbf{Layer 3: Negotiation}\\Logit gaps, group claim, keep-clear, DFS cycle break, U-turn};
+\node[box, right=of L3] (L4) {\textbf{Layer 4: Fixed Plan \& SSM}\\$90\text{ s}$ cycle, yellow/countdown, stationary $W_A$, 5\,Hz SSMs};
+
+\draw[arr] (L1) -- (L2);
+\draw[arr] (L2) -- (L3);
+\draw[arr] (L3) -- (L4);
+\draw[arr, rounded corners=4pt] (L4.south) -- ++(0,-0.45) -| node[pos=0.25, below, font=\scriptsize, color=OkabeSlate]{$\Delta t = 0.2\text{ s}$ state update, 2-D SAT footprint audit, and $W_A$ / SSM logging} (L1.south);
+\end{tikzpicture}
+}
+\caption{Closed-loop four-layer simulation architecture operating strictly under a fixed $90\text{ s}$ signal plan.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Layer 1: GeoJSON network geometry and sublane strip discretization}
+\label{sec:layer1}
+
+Roadways and conflict footprints derive directly from an EPSG:32648 metric GeoJSON layout of the four-arm Le Van Luong ($\text{LVL}$, NE--SW) and Hoang Dao Thuy ($\text{HDT}$, SE--NW) intersection in Hanoi (Fig.~\ref{fig:site}). Each arm comprises an inbound approach, an asymmetric exit leg, and movement-specific curved connectors for through, left-turn, right-turn, and median U-turn paths. Cross-sections are discretized laterally into parallel $\Delta y = 1.05\text{ m}$ sublane strips \citep{mathew2015}: $\text{NE}_{\text{in}}$ ($130.25\text{ m}$, $12$ strips, $12.60\text{ m}$; exit $123.52\text{ m}$, $12.60\text{ m}$), $\text{SE}_{\text{in}}$ ($121.55\text{ m}$, $12$ strips, $12.60\text{ m}$; exit $123.56\text{ m}$, $8.40\text{ m}$), $\text{SW}_{\text{in}}$ ($125.15\text{ m}$, $12$ strips, $12.60\text{ m}$; exit $122.44\text{ m}$, $11.55\text{ m}$), and $\text{NW}_{\text{in}}$ ($124.67\text{ m}$, $11$ strips, $11.55\text{ m}$; exit $126.67\text{ m}$, $9.45\text{ m}$). Connectors map $(s,y)$ onto planar poses $(x,y,\theta)$ with curvature radius $R(s)$ and arc-length scaling $\chi(s,y) = \|\partial\mathbf{r}/\partial s\|$ clamped in $[0.5,\,16.0]$ across $0.105\text{ m}$ fine lateral bins. Pairwise connector overlaps define the directed conflict-zone set $\mathcal{Z} = \{z = (a_{\text{in}},a_{\text{out}},b_{\text{in}},b_{\text{out}})\}$ entering Layer~3.
+
+\begin{figure}[tbp]
+    \centering
+    \includegraphics[width=0.90\textwidth]{fig1_site_geometry.pdf}
+    \caption{Site geometry extracted from EPSG:32648 GeoJSON data (source: \texttt{roads.geojson}, \texttt{areas.geojson}). (a)~Four-arm network showing asymmetric sublane widths ($11$--$12$ strips of $1.05\text{ m}$) relative to the zoom window. (b)~Central conflict box with stop lines, medians, and representative U-turn, left-turn, and opposing through connectors.}
+    \label{fig:site}
+\end{figure}
+
+\subsection{Layer 2: Multi-class vehicle dynamics, lateral filtering, and rigid-axle mechanics}
+\label{sec:layer2}
+
+\subsubsection{Longitudinal following, MOBIL sublane selection, and curved speed caps}
+The fleet comprises motorized two-wheelers (\texttt{MC}), passenger cars (\texttt{Car}), and a unified heavy-vehicle class (\texttt{HV}) representing a $59:41$ urban truck--bus mix (Table~\ref{tab:fleet}). Longitudinal acceleration obeys the discrete Intelligent Driver Model (IDM) at $\Delta t = 0.2\text{ s}$ \citep{treiber2000}:
+\begin{equation}
+\dot{v}_i = a_i \left[ 1 - \left(\frac{v_i}{v_{0,i}}\right)^4 - \left(\frac{s_i^*(v_i,\Delta v_i)}{s_{\text{gap},i}}\right)^2 \right], \qquad
+s_i^*(v_i,\Delta v_i) = s_{0,i} + \max\!\left(0,\; v_i T_i + \frac{v_i \Delta v_i}{2\sqrt{a_i b_i}}\right),
+\label{eq:idm}
+\end{equation}
+paired with incentive-based sublane selection adapted from MOBIL \citep{kesting2007} and a curved-connector speed ceiling $v_{\text{cap}}(s) = \min\!\big(v_{\text{road}},\, \sqrt{a_{\text{lat},i}\, R(s)}\big)$ propagated upstream under comfortable braking deceleration.
+
+\begin{table}[tbp]
+\centering
+\caption{Fleet dimensions, IDM parameters, and axle geometry implemented in \texttt{python\_sim.py}.}
+\label{tab:fleet}
+\scriptsize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+Class & Mix (\%) & $L\times W$ (m) & $v_0 \pm \sigma$ (km/h) & $T$ (s) & $s_0$ (m) & $a$ ($\text{m/s}^2$) & $b$ ($\text{m/s}^2$) & $R_{\min}$ (m) & $a_{\text{lat}}$ ($\text{m/s}^2$) \\
+\midrule
+Motorbike (\texttt{MC}) & $85.0$ & $1.90 \times 0.70$ & $40.0 \pm 5.0$ & $0.60$ & $0.30$ & $2.00$ & $3.00$ & -- & -- \\
+Passenger car (\texttt{Car}) & $13.5$ & $4.50 \times 1.70$ & $50.0 \pm 5.0$ & $1.20$ & $1.00$ & $2.50$ & $3.00$ & $6.4$ & -- \\
+Heavy (\texttt{HV})$^{\mathrm{a}}$ & $1.5$ & $9.00 \times 2.45$ & $50.0 \pm 2.5$ & $1.50$ & $1.00$ & $1.25$ & $2.70$ & $11.6$ & $1.50$ \\
+\bottomrule
+\end{tabular}
+\par\smallskip\noindent\raggedright\scriptsize
+$^{\mathrm{a}}$Single-unit AASHTO SU-30 axle split: front overhang $1.20\text{ m}$, wheelbase $W_b = 6.10\text{ m}$, rear overhang $1.70\text{ m}$ ($L = 9.00\text{ m}$) \cite{aashto2011}.
+\end{table}
+
+\subsubsection{Motorcycle lateral filtering and four-wheel \texorpdfstring{$C^2$}{C2} quintic trajectories}
+Lateral mechanics are class-differentiated. Motorcycles ($85\%$ of demand) execute red-light queue percolation, dynamic inter-vehicle gap seeking, and junction evasive shifts across adjacent sublane strips within a forward-coupled heading cone of $\pm 30^\circ$ ($\tan 30^\circ$ lateral-to-longitudinal displacement limit), suppressing unphysical sideways sliding at rest while permitting stopped riders below $0.3\text{ m/s}$ a low-speed walking shuffle of $0.5\text{ m/s}$. By contrast, four-wheeled vehicles executing voluntary queue gap seeking (\texttt{FourWheelGap}) or mandatory lane merges follow a $C^2$ quintic smoothstep trajectory over longitudinal span $L_{\text{lat}}$ \citep{naseri2017}:
+\begin{equation}
+w(u) = w_0 + (w_1 - w_0)\left(10u^3 - 15u^4 + 6u^5\right), \qquad u = \operatorname{clip}\!\left(\frac{s - s_{\text{start}}}{L_{\text{lat}}},\, 0,\, 1\right),
+\label{eq:quintic}
+\end{equation}
+where displacement $d = |w_1 - w_0|$ determines the minimum feasible span at cruise speed $v_{\text{cr}} = \min(v_{\text{prof}}, \max(1.0, v))$:
+\begin{equation}
+L_{\text{lat}} = \max\!\left\{ 2.0,\; \frac{1.875\,d}{\tan\theta_{\max}},\; \sqrt{6\,d\,R_{\min}},\; \frac{1.875\,d\,v_{\text{cr}}}{v_{y,\max}},\; \sqrt{\frac{6\,d\,v_{\text{cr}}^2}{a_{y,\max}}} \right\},
+\label{eq:qlat_len}
+\end{equation}
+bounding offset slope ($\theta_{\max} = 0.30\text{ rad}$ for cars, $0.12\text{ rad}$ for heavy vehicles) and curvature (Fig.~\ref{fig:mechanics}(b)):
+
+\begin{lemma}[Spatial derivatives of the lateral offset]
+For $d=|w_1-w_0|$ and $L=L_{\mathrm{lat}}>0$, the maximum magnitude of the spatial slope is $15d/(8L)$ and that of the second spatial derivative is $10d/(\sqrt{3}L^2)$.
+\end{lemma}
+\begin{proof}
+Write $w=w_0+(w_1-w_0)S(u)$, with $u=(s-s_{\mathrm{start}})/L$ on $[0,1]$. Then $S'(u)=30u^2(1-u)^2$ attains $15/8$ at $u=1/2$, while the extrema of $S''(u)=60u(1-u)(1-2u)$ occur at $u=(1\pm1/\sqrt{3})/2$ with magnitude $10/\sqrt{3}$. The chain rule with respect to $s$ gives the stated bounds, and both derivatives vanish outside $[0,1]$.
+\end{proof}
+By Eq.~\eqref{eq:qlat_len}, the profile slope stays within $\tan\theta_{\max}$ and its second spatial derivative stays bounded by both $1/R_{\min}$ and $a_{y,\max}/v_{\mathrm{cr}}^2$; physical world-coordinate curvature additionally incorporates connector path curvature.
+
+\subsubsection{Two-axle rigid tractrix off-tracking and three-stage body safety guard}
+For two-axle heavy vehicles, the front-axle centerline follows the sublane path while the rear-axle point updates along a discrete-step tractrix at spacing $W_b = 6.10\text{ m}$:
+\begin{equation}
+\mathbf{p}_{\text{rear}}^{(k)} = \mathbf{p}_{\text{front}}^{(k)} - W_b \, \frac{\mathbf{p}_{\text{front}}^{(k)} - \mathbf{p}_{\text{rear}}^{(k-1)}}{\left\|\mathbf{p}_{\text{front}}^{(k)} - \mathbf{p}_{\text{rear}}^{(k-1)}\right\|_2}.
+\label{eq:tractrix}
+\end{equation}
+At $R_{\min} = 11.6\text{ m}$, steady circular geometry $R_r = \sqrt{R_f^2 - W_b^2}$ gives $R_r = 9.9\text{ m}$ and an inner rear tire radius of $8.7\text{ m}$, matching the $8.6\text{ m}$ AASHTO SU-30 design minimum \citep{aashto2011} (Fig.~\ref{fig:mechanics}(c)).
+
+Every per-tick kinematic update passes through a three-stage discrete collision guard: (1)~longitudinal conflict clamping on approaches, exits, connectors, and seams; (2)~a bisection body guard that scales back overlapping longitudinal--lateral tick segments against a $1\text{ cm}$ Separating Axis Theorem (SAT) polygon margin; and (3)~a post-commit zero-clearance SAT check that restores any remaining contacting pair to its non-overlapping tick-start state and zeroes speed.
+
+\begin{figure}[tbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{fig2_kinematics_mechanics.pdf}
+    \caption{Layer~2 and Layer~3 core mechanics (source: simulation specification and \texttt{exp4\_diagnostics.json}). (a)~Binary logit gap-acceptance probability across total gap $T_g$ for motorcycles ($N_{\mathrm{mc}}=1$, $EWT = 0$ and $10\text{ s}$) and cars ($v_i = 4\text{ m/s}$). (b)~Normalized quintic $C^2$ trajectory $S(u)$ and scaled derivatives $S'(u)/(15/8)$ and $S''(u)/6$. (c)~Simulated rigid $9.0\text{ m} \times 2.45\text{ m}$ heavy-vehicle footprint sequence during a right turn showing front- and rear-axle tractrix off-tracking.}
+    \label{fig:mechanics}
+\end{figure}
+
+\subsection{Layer 3: Conflict-zone negotiation, turning rules, and deadlock resolution}
+\label{sec:layer3}
+
+\subsubsection{Heterogeneous gap acceptance and non-lane turning coordination}
+Crossing maneuvers (left turns and U-turns) evaluate opposing green through traffic via the binary logit model of Tuan and Shimizu~\cite{tuan2010} (Fig.~\ref{fig:mechanics}(a)), using one persistent hash draw per $(i,j)$ pair for left turns and a persistent per-driver threshold for whole-path U-turns:
+\begin{equation}
+V_{i,j} = \beta_{T_g} T_g + \beta_{\text{EWT}}\,\text{EWT}_i + \beta_{\text{mc}}\,N_{\mathrm{mc},i} + \beta_{v_1} v_i + \beta_0, \qquad P_{\text{accept}}(i,j) = \frac{1}{1 + \exp(-V_{i,j})},
+\label{eq:logit_gap}
+\end{equation}
+where $T_g$ is opposing entry time minus turning clearance time, $v_i$ is turning vehicle speed (m/s), $\text{EWT}_i$ is experienced waiting time (s), and $N_{\mathrm{mc},i} \ge 1$ is same-connector motorcycle group size. Baseline parameters are $(2.449,-0.045,0.198,0.0,-2.257)$ for motorcycles and $(2.887,0.127,0.0,0.165,-4.225)$ for cars. Four toggleable coordination rules operate inside the conflict box:
+\begin{enumerate}
+    \item \emph{Left-turn group claim} (\texttt{group\_claim}): Pending left turners within $\text{group\_gap} = 4.0\text{ m}$ on a shared corridor chain into a platoon once any member holds a conflict zone against an approaching through vehicle; followers retain a shared claim for up to $\tau_{\text{claim}} = 5.0\text{ s}$ while opposing traffic yields comfortably ($50\%$ max decel), withdrawing idle front claims after $\tau_{\text{wd}} = 0.5\text{ s}$.
+    \item \emph{Keep-clear path preservation} (\texttt{left\_keep\_clear}): Yielding through or right-turning vehicles stop strictly upstream of the crossing path of every remaining queued left-turn platoon member inside the box rather than rolling into interstitial gaps.
+    \item \emph{Lateral row spreading} (\texttt{spreading}): Queued left turners spread across up to \texttt{left\_row\_width} $= 5$ inner sublanes, while held through riders spread toward the outer kerb clear of opposing left-turn storage.
+    \item \emph{Per-zone U-turn creeping vs.\ whole-path commitment} (\texttt{uturn\_creep\_claim} vs.\ \texttt{Ref-UTurn}): Under \texttt{Full}, U-turners creep across individual conflict zones at $\le 1.0\text{ m/s}$ and claim downstream zones sequentially; under \texttt{Ref-UTurn}, U-turners wait upstream until all conflict zones along their entire U-turn path clear jointly~\citep{sil2018}.
+\end{enumerate}
+Disabling \texttt{group\_claim} and \texttt{left\_keep\_clear} in the factorial design removes only the shared claim window and keep-clear stop rule while retaining the individual logit model, $N_{\mathrm{mc},i}$, and leader-following behavior; a purely individual-gap baseline is reserved for empirical comparison.
+
+\subsubsection{Priority ordering, waiting-graph cycle breaking, and Algorithm 1}
+Cross-claim stalls are governed by priority timeouts and graph cycle breaking (Algorithm~1): \texttt{box\_clear} holds new-phase entries behind residual leftovers, \texttt{reclaim\_after} ($2.0\text{ s}$ motorcycles, $3.0\text{ s}$ cars) allows starved major through vehicles to reclaim stagnant claims, and \texttt{starve\_window} $= 20.0\text{ s}$ prioritizes severely delayed leftovers. When mutual waits form closed rings across connector footprints and conflict claims, an iterative depth-first search on the directed waiting graph (\texttt{\_break\_cycles}) permanently flips the longest-held non-physical wait edge per cycle (and triggers \texttt{squeeze\_after} $= 8.0\text{ s}$ hold release when both bodies stand in a zone). Vehicles still pinned by cross-movement bodies after extended connector standstill initiate knot-escape steering in $0.175\text{ m}$ increments up to $1.05\text{ m}$ (motorcycles) or $0.525\text{ m}$ (cars) to bypass corner lockups.
+
+\begin{center}
+\begin{minipage}{\textwidth}
+\hrule height 0.9pt
+\vspace{4pt}
+\noindent\textbf{Algorithm 1:} Per-tick four-layer update and junction conflict resolution ($\Delta t = 0.2\text{ s}$, fixed-time boundary).
+\par\vspace{3pt}\hrule\vspace{4pt}
+\footnotesize
+\begin{algorithmic}[1]
+\State Advance fixed-time signal clock ($C = 90\text{ s}$); apply Chiou--Chang 7\,s green countdown and Law~36/2024 yellow stop-or-go filter.
+\State Refresh curved-connector speed caps $v_{\text{cap}}(s)$ and two-axle rigid tractrix rear-axle states Eq.~\eqref{eq:tractrix}.
+\State Collect vehicles approaching or occupying connectors into priority-ordered negotiation agents.
+\If{\texttt{spreading} active} Assign inner/kerb row shifts and $C^2$ quintic paths Eqs.~\eqref{eq:quintic}--\eqref{eq:qlat_len}. \EndIf
+\State Evaluate logit gaps Eq.~\eqref{eq:logit_gap}, update \texttt{group\_claim} ($\le 5.0\text{ s}$), withdraw idle claims ($\ge 0.5\text{ s}$), and enforce \texttt{left\_keep\_clear} upstream stops.
+\State Resolve U-turn holds (per-zone creep $\le 1.0\text{ m/s}$ vs.\ whole-path) and break waiting-graph cycles via iterative DFS and \texttt{squeeze\_after} ($8.0\text{ s}$).
+\State Execute permitted gap evasion, IDM acceleration Eq.~\eqref{eq:idm}, and three-stage SAT body guard; update positions and log 5\,Hz trajectories.
+\end{algorithmic}
+\vspace{4pt}
+\hrule height 0.9pt
+\end{minipage}
+\end{center}
+
+\subsubsection{Physical progress boundaries and post-step footprint audit}
+When a hold expires or flips, the negotiator can reassign right-of-way, yet unconditional exit-time bounds still require non-saturated downstream receiving links; \texttt{squeeze\_after} therefore bounds decision reassessment rather than downstream clearance. After each $0.2\text{ s}$ step, an independent polygon audit tests all connector vehicle pairs from distinct incoming arms with intersecting bounding boxes using zero-clearance separating axes (same-arm vehicles, road links, and inter-step paths fall outside this connector audit).
+
+\subsection{Layer 4: Fixed-time signals, efficiency accounting, and 5~Hz SSMs}
+\label{sec:layer4}
+
+The fixed $90\text{ s}$ cycle allocates $43\text{ s}$ to Le Van Luong and $47\text{ s}$ to Hoang Dao Thuy, each ending in $4\text{ s}$ of yellow ($39$ and $43\text{ s}$ displayed green, zero all-red). Approaching drivers obey two compliance rules: (i)~a $7.0\text{ s}$ green-countdown binary logit cutoff ($U = 0.5908 + 0.5436\,T - 0.0906\,D + 0.0718\,V$~\cite{chiou2010}), and (ii)~Vietnam Law No.~36/2024/QH15~\cite{law2024vn} yellow stopping unless stopping from $\tau_r = 1.00\text{ s}$ exceeds emergency deceleration ($b_{\max} = 6.0\text{ m/s}^2$, with uncrossed committed tokens voided at opposing green onset), while right turns proceed cautiously on red.
+
+For each spatial zone $A$ (left-turn connectors, U-turn connectors, U-turn approach zone $\le 15\text{ m}$ upstream, through connectors, or whole network), stationary burden integrates stopped vehicle-minutes below $1.0\text{ km/h}$:
+\begin{equation}
+W_A = \frac{\Delta t}{60} \sum_{k=1}^{K} \sum_{i \in \mathcal{V}_k} \mathbf{1}\!\left\{v_{i,k} < \frac{1.0}{3.6}\right\} \mathbf{1}_{i,k \in A}.
+\label{eq:dwell}
+\end{equation}
+At $5\text{ Hz}$ ($\Delta t = 0.2\text{ s}$), surrogate safety recording computes crossing post-encroachment time ($\text{PET}$, normalized per $100$ adjacent cross-movement passage pairs sorted by conflict-point entry time and per $100$ completed trips for sensitivity)~\cite{allen1978} and car-following modified time-to-collision ($\text{MTTC} < 1.5\text{ s}$, normalized per $1,000$ leader--follower sample frames)~\cite{hayward1972,minderhoud2001,ozbay2008}.
+
+\section{Experimental design and verification protocol (STRESS-ABM)}
+\label{sec:design}
+
+Table~\ref{tab:exp_design} summarizes the simulation suite following STRESS-ABM~\citep{monks2019}. Primary runs model an $85\%$ motorcycle, $13.5\%$ car, and $1.5\%$ heavy fleet with $20\%$ left, $20\%$ right, $6.67\%$ U-turn, and $53.33\%$ through movements. Using common random numbers (CRN), every variant within a demand--seed block replays identical SHA-256-verified arrival schedules, classes, and turning assignments over two warm-up cycles ($900\text{ ticks}$) and six observation cycles ($2,700\text{ ticks}$); because warm-up queues evolve under each variant's active rules, comparisons capture both queue formation and observation discharge. For outcome $Y$, paired inference reports $\bar d \pm t_{0.975,n-1} s_d / \sqrt{n}$ on within-seed contrasts $d_i = Y_{i,\mathrm{Full}} - Y_{i,\mathrm{Ref}}$, dividing event counts by exposure prior to differencing.
+
+Three targeted high-demand ($3,000\text{ veh/h/arm}$) robustness checks stress-test the primary left-turn findings (\texttt{Full} vs.\ \texttt{No-Claim}): (i)~doubling observation to $12$ cycles on fresh seeds $401$--$404$; (ii)~transferring $10\text{ s}$ of green from HDT to LVL ($43/47\text{ s} \to 53/37\text{ s}$) on cycles $1$--$6$ of seeds $401$--$404$; and (iii)~jointly lowering motorcycle comfort deceleration ($3.0 \to 2.0\text{ m/s}^2$) while shifting conditional 50\% critical gaps $+1.0\text{ s}$ rightward on seeds $201$--$204$.
+
+\begin{table}[tbp]
+\centering
+\caption{Simulation suite overview ($39$ theoretical runs, $96$ primary/factorial runs, $24$ robustness runs, $44$ sensitivity + $10$ scaling runs, and diagnostic replays).}
+\label{tab:exp_design}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}llllX@{}}
+\toprule
+Experiment & Design / Variants & Seeds & Horizon (warm + obs) & Recorded outcomes \\
+\midrule
+Exp 1: Theory & Car-only vs.\ mix; $q \in [300,2400]$ & $1$--$3$ & $600+2400$ ticks & $39$ runs: saturation flow ($S$, $S/W$) vs.\ IDM/HCM; delay vs.\ Webster \\
+Exp 2: Ablation & \texttt{Full}, \texttt{No-Claim}, \texttt{No-Spread}, \texttt{Ref-UTurn} & $101$--$108, 201$--$208$ & $900+2700$ ticks & $64$ CRN runs ($1,800$ \& $3,000\text{ veh/h/arm}$); $W_A$, exits, $\text{PET}$, $\text{MTTC}$ \\
+Exp 2b: Factorial & $(\text{claim},\text{keep\_clear}) \in \{(1,0),(0,1)\}$ & $101$--$108, 201$--$208$ & $900+2700$ ticks & $32$ CRN runs isolating main effects \& interaction with \texttt{No-Claim}/\texttt{Full} \\
+Robustness (2d--f) & Horizon (12 cyc), Split ($53/37\text{ s}$), Stress & $401$--$404, 201$--$204$ & $900+2700/5400$ & $24$ CRN runs at $3,000\text{ veh/h/arm}$ testing horizon, split, and parameter shifts \\
+Exp 3: Sensitivity & U-turn $0$--$10\%$, HV $0$--$3\%$, $+20\%$ HDT & $301$--$304$ & $600+1800$ ticks & $44$ runs at $2,400\text{ veh/h/arm}$ + $10$ matched 500-tick runtime scaling runs \\
+Diagnostics & \texttt{Full}, \texttt{No-Claim}, \texttt{Ref-UTurn}, HV & $101, 202, 3$ & Frame / trace & Lockup frame ($t=398.4\text{ s}$), Seed 202 dwell traces, SU-30 tractrix \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Before interpretation, an automated audit (Appendix~\ref{app:verification}) checks vehicle conservation, arrival parity across matched variants, the absence of vehicle removals and of residual body overlaps, and bit-level replay of archived runs.
+
+Sample size follows from the paired design. With $n=8$ matched seeds per demand level, a paired Student-$t$ interval has $t_{0.975,7}=2.365$; the primary left-turn contrasts have half-widths of $1.63$ and $5.69$ vehicle-minutes (Table~\ref{tab:ablation}), well below the effects they bound. We designate left-turn stopped time inside the box as the primary outcome; through-traffic burden, completed trips, and surrogate safety measures are secondary outcomes, reported as estimates with uncertainty rather than as confirmatory tests, so no multiplicity correction is applied.
+
+\section{Simulation results and behavioral mechanisms}
+\label{sec:results}
+
+\subsection{Experiment 1: Saturation flow and delay-scaling verification}
+\label{sec:res_exp1}
+
+Table~\ref{tab:theory} and Fig.~\ref{fig:theory} benchmark Layer~1--2 capacity and delay scaling against analytical theory. Single-column IDM optimization for cars yields $q_{\max} = 1,851\text{ pc/h}$ at $v^* = 9.01\text{ m/s}$, closely matching the $1,900\text{ pc/h/ln}$ HCM base rate \citep{trb2022}. Across simulated approaches, car-only discharge averages $1,295\text{ veh/h}$ per $3.375\text{ m}$ lane equivalent ($314.9$--$442.1\text{ veh/h/m}$) because internal turning conflicts and downstream exit bottlenecks—most notably on $\text{SE}$ whose $8.40\text{ m}$ exit limits discharge to $3,968\text{ veh/h}$ despite a $12.60\text{ m}$ approach—constrain full-width discharge. Switching to the $85\%$ motorcycle fleet nearly doubles approach saturation flow to $8,873$--$11,510\text{ veh/h}$ ($704.2$--$940.8\text{ veh/h/m}$) and clears $24.0$--$33.3$ vehicles during the first $10\text{ s}$ of green via sublane packing. From $300$ to $2,400\text{ veh/h/arm}$, simulated excess non-right travel time rises monotonically above low-flow signal baselines ($42.55\text{ s}$ LVL, $45.48\text{ s}$ HDT), reaching $+8.23\text{ s}$ (LVL) and $+5.39\text{ s}$ (HDT) vs.\ Webster's $+3.77\text{ s}$ and $+3.73\text{ s}$ analytical increments \citep{webster1958}. Webster's formula assumes lane-based, undersaturated approaches without turning conflicts, so it serves here as a check on the direction and order of magnitude of delay growth rather than as a calibration target; the larger simulated increments are consistent with the left-turn and U-turn interactions that the formula omits.
+
+\begin{table}[tbp]
+\centering
+\caption{Experiment~1 saturated discharge verification across approaches (means $\pm$ SD over seeds 1--3; fixed $90\text{ s}$ cycle).}
+\label{tab:theory}
+\footnotesize
+\resizebox{\textwidth}{!}{\input{table_theory}}
+\end{table}
+
+\begin{figure}[tbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{fig3_theory_verification.pdf}
+    \caption{Theoretical verification of simulated saturation discharge and delay curves (source: \texttt{exp1\_theory.json}). (a)~Car-only vs.\ mixed saturation flow per metre ($\pm 1\text{ SD}$) vs.\ HCM $563\text{ veh/h/m}$ ($1,900 / 3.375$). (b--c)~Excess non-right travel time above the $300\text{ veh/h/arm}$ baseline ($\pm 1\text{ SD}$) vs.\ Webster's analytical delay increment.}
+    \label{fig:theory}
+\end{figure}
+
+\subsection{Experiment 2: Behavioral ablation and \texorpdfstring{$2\times 2$}{2x2} left-turn factorial decomposition}
+\label{sec:res_ablation}
+
+Enabling both left-turn rules consistently cuts inside-box left-turn stopped time across all 16 matched pairs, falling from $7.67$ to $3.95\text{ veh-min}$ at $1,800\text{ veh/h/arm}$ and from $42.39$ to $21.55\text{ veh-min}$ at $3,000\text{ veh/h/arm}$ (Table~\ref{tab:ablation}, Fig.~\ref{fig:ablation}). Opposing through traffic simultaneously accumulates $+0.92$ and $+8.02\text{ veh-min}$, respectively, shifting network totals by $-3.00\;[-5.00,\,-1.01]$ and $-44.54\;[-127.72,\,$\allowbreak$+38.64]$~veh-min. Seed~202 at $t = 398.4\text{ s}$ visualizes the mechanism (Fig.~\ref{fig:snapshots}): disabling the rules traps $53$ connector vehicles ($26$ stopped), whereas \texttt{Full} holds $23$ inside ($2$ stopped).
+
+Table~\ref{tab:factorial} isolates individual and interactive rule effects. At moderate demand, \texttt{group\_claim} alone accounts for $-3.45\text{ veh-min}$ of the $-3.72\text{ veh-min}$ combined reduction. At high demand, adding \texttt{left\_keep\_clear} to active claiming reduces left-turn box dwell by a further $8.42\;[-13.46,\,-3.38]$~veh-min and generates a $+46.6\;[+7.8,\,+85.5]$-trip factorial interaction on completed trips because unguarded opposing traffic rolls into interstitial gaps and pins outer riders (\texttt{Claim only} $-44.8$ trips), yet the net change from $(0,0)$ to $(1,1)$ remains statistically indistinguishable from zero ($-3.4\;[-56.5,\,+49.7]$~trips). Elsewhere, per-zone U-turn creeping cuts green approach hold dwell ($2.42 \to 1.59\text{ veh-min}$) and box dwell ($0.52 \to 0.26\text{ veh-min}$) at $1,800\text{ veh/h/arm}$, and spreading lowers total dwell by $2.02\;[1.25,\,2.79]\text{ veh-min}$, whereas high-demand CIs widen across realizations.
+
+\begin{table}[tbp]
+\centering
+\caption{Paired behavioral rule effects on stationary vehicle-minutes and completed trips (\texttt{Full} minus \texttt{Ref.}, $n=8$ seeds per demand, $95\%$ Student-$t$ CI; source: \texttt{exp2\_ablation\_paired.csv}).}
+\label{tab:ablation}
+\footnotesize
+\resizebox{\textwidth}{!}{\input{table_ablation}}
+\end{table}
+
+\begin{table}[tbp]
+\centering
+\caption{Orthogonal $2\times 2$ factorial decomposition of \texttt{group\_claim} ($x_1$) and \texttt{left\_keep\_clear} ($x_2$) on left-turn box dwell and completed trips ($n=8$ seeds per cell; source: \texttt{exp2\_ablation\_paired.csv}, \texttt{left\_turn\_factorial.csv}).}
+\label{tab:factorial}
+\footnotesize
+\resizebox{\textwidth}{!}{\input{table_factorial}}
+\end{table}
+
+\begin{figure}[tbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{fig4_ablation_efficiency.pdf}
+    \caption{Paired efficiency comparisons across 1,800 and 3,000 veh/h/arm ($n=8$ CRN seeds, open markers show seed differences, filled markers show mean $\pm 95\%$ CI; source: \texttt{exp2\_ablation\_paired.csv}, \texttt{left\_turn\_factorial.csv}).}
+    \label{fig:ablation}
+\end{figure}
+
+\begin{figure}[tbp]
+    \centering
+    \includegraphics[width=0.88\textwidth]{fig6_mechanism_snapshots.pdf}
+    \caption{Spatial lockup snapshots and cumulative trace mechanisms at 3,000 veh/h/arm (Seed~202; source: \texttt{exp4\_diagnostics.json}). (a--b)~Connector polygon occupancy at $t=398.4\text{ s}$ ($23$ inside / $2$ stopped under \texttt{Full} vs.\ $53$ inside / $26$ stopped under \texttt{No-Claim}). (c--d)~Cumulative left-turn and U-turn dwell verifying trace-log agreement.}
+    \label{fig:snapshots}
+\end{figure}
+
+\subsection{Experiment 2 Safety: Exposure-normalized SSMs and collision diagnostics}
+\label{sec:res_ssm}
+
+Normalizing crossing gaps by eligible cross-movement pairs ($8,985$--$9,102$ at $1,800\text{ veh/h/arm}$; $11,945$--$12,674$ at $3,000\text{ veh/h/arm}$) and car-following conflicts by leader--follower sample frames ($102.7\text{k}$--$103.6\text{k}$ and $315.7\text{k}$--$352.3\text{k}$) reveals distinct safety trade-offs (Table~\ref{tab:ssm}, Fig.~\ref{fig:ssm}). Enabling both left-turn rules raises pooled $\text{PET} < 1.0\text{ s}$ rates from $1.47\%$ to $1.86\%$ ($1,800$) and $2.35\%$ to $2.75\%$ ($3,000$), corresponding to mean within-seed paired shifts of $+0.39$ and $+0.41$ percentage points ($7/8$ and $6/8$ seeds positive), while overlapping conflict occupancy ($\text{PET} \le 0.0\text{ s}$) spans zero at both demands. At $1,800\text{ veh/h/arm}$, the combined left-turn rules also cut short following events ($\text{MTTC} < 1.5\text{ s}$) by $0.71\;[0.14,\,1.29]$ per $1,000$ frames, whereas lateral spreading increases car-following proximity at both demands. Sensitivity checks on the same archived trajectories confirm the positive short-PET shift when raising the threshold to $1.5\text{ s}$ ($+0.55\;[+0.25,\,+0.85]$, $8/8$ seeds at $1,800$; $+0.65\;[+0.16,\,+1.13]$, $7/8$ seeds at $3,000$) or normalizing per $100$ completed trips ($+3.41\;[+1.60,\,+5.22]$ and $+3.36\;[+0.76,\,+5.96]$). The post-step polygon audit records $0/64$ different-arm connector overlaps; a separate 1-D longitudinal projection logs negative clearances in three high-demand runs ($25$, $2$, and $11$ samples) due to laterally offset vehicles.
+
+\begin{table}[tbp]
+\centering
+\caption{Exposure-normalized surrogate safety measures (\texttt{Full} minus \texttt{Ref.}, $n=8$ seeds per demand, $95\%$ CI; source: \texttt{exp2\_ablation\_paired.csv}).}
+\label{tab:ssm}
+\footnotesize
+\resizebox{\textwidth}{!}{\input{table_ssm}}
+\end{table}
+
+\begin{figure}[tbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{fig5_ssm_safety_tradeoff.pdf}
+    \caption{Exposure-normalized safety trade-offs across rule groups at 1,800 and 3,000 veh/h/arm ($n=8$ CRN seeds, mean $\pm 95\%$ CI; source: \texttt{exp2\_ablation\_paired.csv}).}
+    \label{fig:ssm}
+\end{figure}
+
+\subsection{High-demand robustness: Extended horizon, phase split, and parameter stress}
+\label{sec:res_robustness}
+
+Table~\ref{tab:robustness} consolidates three targeted robustness checks at $q = 3,000\text{ veh/h/arm}$ (\texttt{Full} minus \texttt{No-Claim}). Across fresh seeds $401$--$404$ extended to $12$ cycles (Panel~A), inside-box left-turn relief persists cleanly in cycles $7$--$12$ ($-4.07\;[-5.17,\,-2.96]$ vs.\ $-4.00\;[-8.50,\,+0.50]$~veh-min/cycle in cycles $1$--$6$; 12-cycle pooled mean $-4.03\;[-5.74,\,-2.33]$~veh-min/cycle), with departures rising by $+11.23\;[+0.78,\,+21.68]$~veh/cycle and opposing through stopped time varying around zero ($-0.32\;[-3.54,\,+2.89]$~veh-min/cycle). Transferring $10\text{ s}$ of green from HDT to LVL ($53/37\text{ s}$ split) preserves a clear negative left-turn contrast ($-3.28\;[-5.04,\,-1.53]$~veh-min/cycle), with the cross-plan contrast shift ($+0.72\;[-3.13,\,+4.56]$) spanning zero.
+
+Under the joint cautious perturbation on seeds $201$--$204$ ($-1.0\text{ m/s}^2$ motorcycle braking deceleration and $+1.0\text{ s}$ conditional critical-gap shift, Panel~B), inside-box left-turn relief retains its magnitude and precision ($-19.71\;[-27.13,\,-12.29]$ vs.\ $-21.79\;[-35.00,\,-8.57]\text{ veh-min}$), whereas opposing through delay burden inflates with wide uncertainty ($+16.75\;[-4.67,\,+38.17]$ vs.\ $+3.77\;[+2.63,\,+4.90]\text{ veh-min}$) and the short-PET shift narrows slightly ($+0.27$ vs.\ $+0.43$ per $100$ pairs). Across all $96$ horizon cycle windows, $48$ alternate-split cycles, and $8$ stress runs, vehicle removals and unresolved body-guard contacts remain identically zero. Together, Table~\ref{tab:robustness} shows that inside-box left-turn relief is structurally robust, whereas the magnitude of opposing through spillover and throughput gain depends on behavioral priors and arrival realizations.
+
+\begin{table}[tbp]
+\centering
+\caption{High-demand robustness checks (\texttt{Full} minus \texttt{No-Claim} at $3,000\text{ veh/h/arm}$, $95\%$ paired Student-$t$ CI; sources: \texttt{horizon\_check.csv}, \texttt{signal\_split.csv}, \texttt{behavioral\_stress.csv}).}
+\label{tab:robustness}
+\footnotesize
+\resizebox{\textwidth}{!}{\input{table_robustness}}
+\end{table}
+
+\subsection{Experiment 3: Sensitivity to demand composition and computational scaling}
+\label{sec:res_sens}
+
+Across $44$ runs at $2,400\text{ veh/h/arm}$ (Fig.~\ref{fig:sensitivity}(a)--(b)), per-zone U-turn creeping reduces green approach dwell monotonically with U-turn share ($-0.61\;[-1.76,\,+0.54]$ at $3.33\%$, $-1.39\;[-2.26,\,-0.53]$ at $6.67\%$, and $-2.08\;[-3.66,\,-0.50]\text{ veh-min}$ at $10.0\%$) and remains negative under a $+20\%$ HDT cross-street imbalance ($-1.30\;[-2.67,\,+0.07]\text{ veh-min}$). Raising heavy-vehicle share from $0\%$ to $3.0\%$ increases network-wide stopped time by $+16.0\%$ ($186.55 \to 216.33\text{ veh-min}$) and left-turn connector dwell by $+39.9\%$ ($5.59 \to 7.82\text{ veh-min}$) while reducing 6-min completed trips ($950.0 \to 934.5\text{ veh}$). Compiling core kernels with Cython~3.3.1 (Fig.~\ref{fig:sensitivity}(c)) sustains $112.96\times$ real-time speed at $600\text{ veh/h/arm}$ ($1.771\text{ ms/tick}$) and $7.51\times$ at $3,000\text{ veh/h/arm}$ ($26.633\text{ ms/tick}$ across $173.1$ mean active vehicles).
+
+\begin{figure}[tbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{fig7_sensitivity_scaling.pdf}
+    \caption{Behavioral sensitivity and runtime scaling (Experiment~3). (a)~U-turn green dwell relief ($n=4$ seeds, $95\%$ CI) across U-turn shares and $+20\%$ HDT imbalance at $2,400\text{ veh/h/arm}$. (b)~Stopped time across $0\%$--$3.0\%$ heavy-vehicle shares ($\pm 1\text{ SD}$). (c)~Cython~3.3.1 vs.\ pure Python 500-tick step runtime.}
+    \label{fig:sensitivity}
+\end{figure}
+
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{Relief inside the box versus net delay}
+The primary outcome measures where vehicles stand still, so a rule that moves stopping from inside the box to upstream of it could reduce the outcome without reducing delay. The archived runs allow a direct check (\texttt{Full} minus \texttt{No-Claim}, column \texttt{system\_time\_s} of \texttt{exp2\_ablation\_paired.csv}). At $1,800\text{ veh/h/arm}$, network-wide stopped time falls by $3.00\;[-5.00,\,-1.01]$~veh-min, close to the inside-box left-turn reduction net of the through-traffic increase ($-3.72+0.92=-2.80$), so at moderate demand the relief is not simply relocated upstream. Total vehicle time spent in the network during the observation window, however, changes by only $-1.14\;[-4.15,\,+1.88]$~veh-min against a reference of $798.1$~veh-min. At $3,000\text{ veh/h/arm}$ the corresponding changes are $-44.54\;[-127.72,\,+38.64]$~veh-min of stopped time and $-34.7\;[-148.2,\,+78.8]$~veh-min of time in the network (reference $1,783.9$~veh-min). Within the precision of eight matched seeds, the rules therefore change where and how long vehicles stand across conflicting paths and redistribute delay between movements, without a detectable change in total time spent at the intersection. The practical benefit is fewer vehicles standing across opposing paths when the phase changes (Fig.~\ref{fig:snapshots}), not a capacity gain.
+
+\subsection{Efficiency--safety trade-off}
+Group claiming lets followers enter behind the leader while opposing vehicles yield, which shortens the separation between successive crossing streams. The increase in pairs with $\text{PET}<1.0\text{ s}$ holds at a $1.5\text{ s}$ threshold and per completed trip, while overlapping occupancy ($\text{PET}\le 0.0\text{ s}$) shows no detectable change (Table~\ref{tab:ssm}). In the simulation, crossings therefore become closer but not more overlapping. Simulated surrogate measures alone do not establish crash risk~\cite{gettman2003}, so this shift is a target for field verification rather than a safety finding. For practice, the factorial results suggest that keep-clear treatments, such as box markings or enforcement against opposing vehicles entering the left-turn path, matter most at high demand, where they offset the throughput loss associated with group claiming alone ($-44.8$ trips, 95\% CI $-98.1$ to $+8.6$; Table~\ref{tab:factorial}). Such treatments should be assessed together with the delay they impose on opposing through traffic.
+
+\subsection{Which regime describes Hanoi traffic?}
+The \texttt{No-Claim} and \texttt{Full} variants bracket two behavioral regimes, and field data are needed to identify which applies. Three observables discriminate between them: the number of left turners crossing per accepted gap, the share of opportunities in which opposing drivers yield to a crossing group, and the frequency with which opposing through vehicles stop inside the path of a queued left-turn group. Tuan and Shimizu~\cite{tuan2010} documented group crossing in Hanoi, which supports the claiming regime, but the keep-clear behavior of opposing drivers has not been measured. Table~\ref{tab:field_obs} lists these observables with the other field quantities used for calibration and validation.
+
+\subsection{Threats to validity}
+\emph{Internal validity.} Waiting-graph cycle breaking, squeeze release, and knot-escape steering are model devices without a direct field counterpart; if they acted at different rates across variants, they could contribute to the contrasts. Body-guard corrections do not differ detectably between variants in the 12-cycle runs ($+0.04\;[-63.78,\,+63.87]$ vehicle-ticks per cycle). \emph{Construct validity.} Inside-box stopped time depends on the conflict-box polygon and the $1.0\text{ km/h}$ threshold; the same definitions are applied to simulation and video through one event extractor. \emph{External validity.} Demand is symmetric across arms, turning shares and fleet mix are assumed, the signal plan is a design choice rather than the observed plan, the dedicated bus rapid transit lane on Le Van Luong is not represented, and red-light running is absent. The gap-acceptance coefficients date from 2010, and the A01 benchmark indicates that simulated acceptance is too permissive ($T_{c,50}$ of $4.50$ vs.\ $6.08\text{ s}$); the $+1.0\text{ s}$ stress shift covers only part of this $1.58\text{ s}$ difference. Results from one intersection should not be generalized without calibration on local data.
+
+\section{Hanoi video data and trajectory extraction}
+\label{sec:video_pipeline}
+
+To calibrate behavioral parameters locally and evaluate model fidelity without perspective distortion or manual counting bias, empirical field collection relies on an end-to-end video acquisition and trajectory extraction pipeline (Fig.~\ref{fig:field_protocol}) aligned directly with the simulator's $5\text{ Hz}$ coordinate and event definitions.
+
+\subsection{Video recordings and spatial ground control}
+Video was recorded at the Le Van Luong--Hoang Dao Thuy intersection on \fieldtodo{dates} during \fieldtodo{peak and off-peak time windows}, using \fieldtodo{camera type, number of cameras, mounting height or UAV altitude} at \fieldtodo{frame rate} fps. The recordings contain \fieldtodo{number} complete signal cycles in \fieldtodo{number} independent sessions and cover \fieldtodo{length} m of each inbound approach, the stop lines, the median U-turn openings, and the central box. Signal timings were read from \fieldtodo{signal head view or controller record} with a measured cycle of \fieldtodo{value} s; where the observed plan differs from the simulated $90\text{ s}$ plan, the simulation is re-run with the observed plan before any comparison. \fieldtodo{Number} ground control points surveyed in UTM Zone~48N (\texttt{EPSG:32648}) anchor the projection.
+
+\subsection{Perspective homography, multi-class tracking, and 5~Hz track smoothing}
+For each camera angle, a planar projective homography $\mathbf{H} \in \mathbb{R}^{3\times 3}$ projects image pixels $(u,v)$ onto metric \texttt{EPSG:32648} road coordinates $(X,Y)$ matching Section~\ref{sec:layer1}, targeting static-checkpoint reprojection $\text{RMSE} < 0.25\text{ m}$. Detection and multi-object tracking (\fieldtodo{detector and tracker}) classify agents into motorized two-wheelers (\texttt{MC}), passenger cars (\texttt{Car}), and heavy vehicles (\texttt{HV}) using projected physical footprints. Raw $25$--$30\text{ Hz}$ tracks undergo Savitzky--Golay or Rauch--Tung--Striebel smoothing to remove pixel differentiation noise before $5\text{ Hz}$ resampling ($\Delta t = 0.2\text{ s}$) for speed $v(t)$, longitudinal acceleration $a(t)$, and lateral shift $y(t)$. On a manually labelled sample of \fieldtodo{number} vehicles, class-wise detection recall was \fieldtodo{values}, and automated movement counts differed from manual counts by \fieldtodo{value}\%; the share of tracks excluded for occlusion or truncation is reported for each observable.
+
+\subsection{Behavioral event extraction and pending field dataset schema}
+Reprojected $5\text{ Hz}$ trajectories pass through the identical event extractor used for simulation and external benchmarks: (i)~15-min directional flows, cycle queues, and approach discharge $S/W$; (ii)~unstopped stop-line speeds $v_{\text{stop}}$ and per-rider minimum acceleration $a_{\min}$; (iii)~left-turn gap opportunities (accepted and rejected $T_g$, group size $N_{\mathrm{mc}}$, opposing yielding outcome, and riders turning per gap, with dual-observer labeling on a cross-check subset); and (iv)~inside-box stationary dwell $W_A$ ($v < 1.0\text{ km/h}$) and $\text{PET} < 1.0\text{ s}$ pairs alongside explicit exclusion logs for occluded or truncated tracks. Table~\ref{tab:field_obs} lists every extracted observable with its role. Observables marked I replace assumed simulation inputs before any scoring, those marked C are used only on calibration sessions, and those marked V are scored only on held-out sessions (Section~\ref{sec:validation}).
+
+\begin{table}[tbp]
+\centering
+\caption{Field observables extracted from the Hanoi video and their role in the model (I: input that replaces an assumed value; C: calibration target; V: held-out validation target).}
+\label{tab:field_obs}
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}lXcX@{}}
+\toprule
+Group & Observable and definition & Role & Model quantity \\
+\midrule
+Demand & Volumes per approach $\times$ movement (left, through, right, U-turn) $\times$ class, 15-min bins & I & Arrival rates, turning shares, fleet mix \\
+ & Heavy-vehicle split (truck, ordinary bus, BRT bus) & I & \texttt{HV} class composition \\
+ & Arrival headways or 1-min counts per approach within the cycle & I & Arrival process (platooned vs.\ random) \\
+Control and geometry & Cycle, green, yellow, all-red and countdown per phase, by time of day & I & $C$, $g_{\text{LVL}}$, $g_{\text{HDT}}$ \\
+ & Lane widths, BRT lane, stop lines, median openings, prohibited movements & I & Layer~1 geometry \\
+Left-turn negotiation & Each opposing gap: size $T_g$, accepted or rejected, group size, waiting time, leader class & C & Logit model, Eq.~\eqref{eq:logit_gap} \\
+ & Left turners crossing per accepted gap; headways within the crossing group & C/V & \texttt{group\_gap}, $\tau_{\text{claim}}$ \\
+ & Opposing yielding to a crossing group; opposing stops inside a queued left-turn path & V & Rule regime (\texttt{No-Claim} vs.\ \texttt{Full}) \\
+Discharge and kinematics & Saturation flow per metre, start-up lost time, headway by queue position, by class & C & IDM $a$, $T$, $s_0$ \\
+ & Free-flow speed, unstopped stop-line speed, minimum longitudinal acceleration & C & $v_0$, $b$ \\
+Performance & Stopped time inside the box per cycle by movement ($v<1.0\text{ km/h}$) & V & $W_A$, Eq.~\eqref{eq:dwell} \\
+ & Stop-line-to-exit traversal time and control delay per vehicle, by movement and class & V & Travel time, delay \\
+ & End-of-red queue; vehicles remaining in the box at the onset of conflicting green & V & Queue, \texttt{box\_clear} \\
+Safety and compliance & Crossing pairs with $\text{PET}<1.0\text{ s}$ and their exposure; evasive manoeuvres & V & $\text{PET}$ rate \\
+ & Red-light entries, right turns on red, wrong-way riding & I/V & Behaviors not yet modelled \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+
+\begin{figure}[tbp]
+\centering
+\resizebox{0.96\textwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.38cm and 0.42cm,
+    st/.style={rectangle, rounded corners=3pt, draw=OkabeTeal, fill=OkabeTeal!6, thick, align=center, font=\footnotesize, minimum height=2.05cm, text width=3.85cm},
+    arr/.style={-{Stealth[length=2.2mm]}, thick, color=OkabeSlate}
+]
+\node[st] (S1) {\textbf{1. Video Acquisition}\\[2pt]4K@25/30fps ($\ge 18$ peak + $\ge 18$ off-peak cycles); signal logs \& $\ge 6$ GCPs};
+\node[st, right=of S1] (S2) {\textbf{2. Metric Homography}\\[2pt]Planar $\mathbf{H}$ to \texttt{EPSG:32648} ($\text{RMSE} < 0.25\text{ m}$); shared simulator grid};
+\node[st, right=of S2] (S3) {\textbf{3. Detection \& 5\,Hz Tracks}\\[2pt]Classify \texttt{MC}/\texttt{Car}/\texttt{HV}; multi-object tracking \& Savitzky--Golay filter};
+\node[st, right=of S3] (S4) {\textbf{4. Event \& SSM Schema}\\[2pt]Gaps $T_g$, yielding, $W_A$, $\text{PET} < 1.0\text{ s}$ into \texttt{field\_blocks.csv}};
+\draw[arr] (S1) -- (S2);
+\draw[arr] (S2) -- (S3);
+\draw[arr] (S3) -- (S4);
+\end{tikzpicture}
+}
+\caption{Four-stage computer-vision video acquisition, metric homography projection, and $5\text{ Hz}$ behavioral extraction pipeline for Hanoi field validation.}
+\label{fig:field_protocol}
+\end{figure}
+
+\section{External trajectory benchmark and planned local validation}
+\label{sec:validation}
+
+\subsection{Cross-site proxy benchmark on AMIT-SI trajectories}
+Archived UAV trajectories from Taiwan's public AMIT-SI dataset (site \texttt{A01}~\cite{wong2024}) provide an external cross-site benchmark using an identical event extractor on our Hanoi geometry under \texttt{A01}-like inputs ($1,500\text{ veh/h/arm}$, $68\%$ motorcycles, $6\%$ heavy vehicles, matched phase splits). Unstopped median motorcycle stop-line speed matches closely ($8.67$ vs.\ $8.70\text{ m/s}$, Table~\ref{tab:external}), whereas minimum longitudinal acceleration ($-2.68$ vs.\ $-1.26\text{ m/s}^2$), fitted 50\% left-turn acceptance gap ($4.50$ vs.\ $6.08\text{ s}$; $31\%$ of $180$ simulated $3$--$4\text{ s}$ gaps accepted vs.\ $7\%$ of $58$ at \texttt{A01}), and width-normalized discharge ($+28.4\%$) diverge systematically, identifying braking deceleration and critical-gap thresholds as primary local calibration targets.
+
+\begin{table}[tbp]
+\centering
+\caption{External proxy comparison between \texttt{AMIT-SI} site \texttt{A01} and uncalibrated \texttt{A01}-like simulation (sources: \texttt{layer3\_comparison.csv}, \texttt{sim\_amit\_like\_summary.json}).}
+\label{tab:external}
+\footnotesize
+\input{table_external}
+\end{table}
+
+\subsection{Planned calibration, held-out comparison, and empirical placeholder}
+Before parameter fitting, the Hanoi video sessions are split across separate days (or disjoint cycle blocks if one session is available) into calibration and held-out sets. Both an individual-gap baseline (group terms and follower overrides disabled) and the full group-enabled model are calibrated on identical training sessions and frozen before scoring held-out observations across yielding Brier scores, riders crossing per gap, and the five validation gates in Table~\ref{tab:gates} (adapted from Dowling et al.~\cite{dowling2004}).
+
+\medskip
+\InputIfFileExists{local_validation.tex}{}{\noindent\textbf{[Empirical field validation pending]} Site-specific Hanoi field counts, trajectory errors, and held-out model-vs.-baseline comparisons extracted via the Section~\ref{sec:video_pipeline} pipeline will be inserted here upon completion of video processing.}
+
+\begin{table}[tbp]
+\centering
+\caption{Assessment criteria for planned Stage~3 Hanoi validation on held-out signal cycles.}
+\label{tab:gates}
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}llX@{}}
+\toprule
+Validation Level & Observable / Distribution & Target criterion \\
+\midrule
+Macroscopic conservation & Directional counts (15-min intervals) & $\text{GEH} < 5.0$ for $\ge 85\%$ of movements \cite{dowling2004} \\
+Queue \& saturation discharge & Cycle queue lengths \& $S/W$ & $\text{RMSPE} < 15\%$; mean $S/W$ within $\pm 10\%$ \\
+Unstopped kinematics & Stop-line speed $v_{\text{stop}}$ \& $a_{\min}$ & 15th/50th/85th speed percentile errors; $|a_{\min,\text{sim}}-a_{\min,\text{obs}}| < 0.5\text{ m/s}^2$ \\
+Crossing gap acceptance & Critical left-turn gap $T_{c,50}$ & Binned acceptance + Brier score vs.\ baseline; $|T_{c,\text{sim}} - T_{c,\text{obs}}| < 0.8\text{ s}$ \\
+Surrogate safety \& box dwell & $\text{PET} < 1.0\text{ s}$ rate \& inside dwell & Block-bootstrap uncertainty intervals across held-out sessions \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Conclusions and limitations}
+\label{sec:conclusions}
+
+\subsection{Conclusions}
+Coupling left-turn group claiming with upstream keep-clear stopping consistently cuts inside-box left-turn stopped time across both moderate ($-3.72$~veh-min) and high ($-20.85$~veh-min) demands under fixed-time two-phase control. That relief persists over a 12-cycle horizon ($-4.03$~veh-min/cycle), an alternate $53/37\text{ s}$ split ($-3.28$~veh-min/cycle), and cautious braking/gap priors ($-19.71$~veh-min), while shifting stationary burden to opposing through traffic ($+0.92$ and $+8.02$~veh-min) and raising short crossing-gap frequency ($\text{PET} < 1.0\text{ s}$ by $+0.39$ and $+0.41$ percentage points). A positive trip interaction ($+46.6$ trips) coexists with uncertain net throughput ($-3.4$ trips), and total vehicle time in the network shows no detectable change at either demand. The rules therefore act mainly on where vehicles stand across conflicting paths and on how delay is shared between movements, which is why such rules must be evaluated jointly across movements and conflict proximity rather than by aggregate departures alone.
+
+\subsection{Limitations and scope}
+\label{sec:limitations}
+Six boundary conditions frame these conclusions. (1)~All runs use one fixed $90\text{ s}$ plan on one four-arm Hanoi intersection, isolating behavioral negotiation from actuated or adaptive control. (2)~Demand is symmetric across arms, and turning shares, fleet mix, and the signal plan are assumed rather than observed; the dedicated BRT lane on Le Van Luong, red-light running, and pedestrians are not represented. (3)~Behavioral parameters are uncalibrated: the logit coefficients come from 2010 Hanoi data, and the A01 benchmark (Table~\ref{tab:external}) shows overly permissive gap acceptance and harsher motorcycle braking than observed. (4)~Finite 6- and 12-cycle high-demand horizons retain cycle-boundary queue carry-over, and the stress test perturbs braking and critical gap jointly rather than decomposing parametric variance. (5)~Deadlock-resolution devices have no direct field counterpart, and heavy vehicles are rigid $9.0\text{ m}$ SU-30 units representing a $59:41$ truck--bus blend. (6)~Surrogate safety measures computed in simulation indicate conflict proximity, not crash frequency. Until the Hanoi calibration and held-out tests in Table~\ref{tab:gates} are completed, the results describe mechanisms and directions of effect rather than site-specific magnitudes for engineering use.
+
+\section*{CRediT authorship contribution statement}
+\textbf{Manh-Khai Tran}: Conceptualization, Methodology, Software, Validation, Formal analysis, Investigation, Data curation, Writing -- original draft, Writing -- review \& editing, Visualization.
+
+\section*{Declaration of competing interest}
+The author declares that they have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
+
+\section*{Funding}
+This research did not receive any specific grant from funding agencies in the public, commercial, or not-for-profit sectors.
+
+\section*{Data availability}
+Simulation sources, deterministic demand generators, archived outputs, and plotting and verification scripts are available at \fieldtodo{public repository URL and archived DOI}, with replay instructions in \texttt{REPRODUCE.txt} and \texttt{replay\_provenance.txt}. Processed Hanoi field observables will be released at the same location \fieldtodo{subject to any data-protection restriction on raw video}. The external AMIT-SI trajectory dataset is publicly archived separately~\cite{wong2024}.
+
+\appendix
+\section{Verification and reproducibility audit}
+\label{app:verification}
+Verification audits in the replication scripts \texttt{figures.py} and \texttt{replay\_provenance.txt} confirm internal consistency before interpretation: (i)~under the pinned simulator snapshot documented in \texttt{REPRODUCE.txt} (\texttt{27286d7}), 33 selected replay records across primary, factorial, horizon, stress, and sensitivity blocks match archived outputs identically; (ii)~\texttt{figures.py} programmatically verifies vehicle balance ($\text{active}_{\text{start}} + \text{arrivals} = \text{exits} + \text{removals} + \text{active}_{\text{end}}$), exact movement exit sums, SHA-256 arrival parity across matched blocks, zero vehicle removals ($0/96$ ablation/factorial, $0/96$ horizon cycle records, $0/48$ signal-split cycles, $0/8$ stress runs), exact Seed~202 integral parity ($<6\times 10^{-4}\text{ veh-min}$), and $0/64$ primary plus $0/8$ stress connector SAT overlaps; and (iii)~nine automated test suites covering negotiation, 2-D SAT geometry, curve kinematics, heavy vehicles, native backend, and SSMs confirm code-level invariants ($144/145$ passing tests on the current repository revision, with $1$ profiling-build skip).
+
+{\footnotesize
+\bibliographystyle{elsarticle-num}
+\bibliography{references_v2}
+}
+
+\end{document}

@@ -1,0 +1,77 @@
+Moved from manuscript/elsevier to manuscript/mo_phong on 14/12/2026. These files reproduce the uncalibrated runs (Appendix C of the paper).
+
+Reproducing manuscript tables, figures, and simulation datasets
+================================================================
+
+Build from archived outputs (no simulation required)
+---------------------------------------------------
+Run from the GAMA repository root:
+  MPLCONFIGDIR=/tmp/gama-mpl python3 manuscript/mo_phong/figures.py
+  (field_results.py was replaced by manuscript/elsevier/field_to_tex.py)
+  (cd manuscript/elsevier && latexmk -pdf manuscript.tex)
+Figures require numpy, scipy and matplotlib. LaTeX requires elsarticle, lmodern and TikZ.
+The video input is initially empty. See FIELD_RESULTS.txt before entering observations.
+
+Replay simulator outputs in isolation
+-------------------------------------
+Use simulator revision 27286d775915ea4a8407da18b592087fe580f18e for the paper replay.
+Revision 962a91f changes the simulator and yields different results on the same demand.
+The following commands export the pinned sources to a new directory, copy the paper
+drivers and archived CSVs, build the matching native backend and replay selected
+archived blocks. Neither the working checkout nor the paper's CSVs are overwritten.
+
+  paper_python="$PWD/train/venv/bin/python"
+  paper_stage=$(sh manuscript/mo_phong/prepare_replay.sh)
+  "$paper_python" "$paper_stage/python-simulation/scripts/build_native.py"
+  OPENBLAS_NUM_THREADS=1 "$paper_python" "$paper_stage/manuscript/elsevier/check_replay.py"
+
+Reference interpreter: CPython 3.11.11 with Cython 3.3.1, numpy and setuptools.
+check_replay.py compares recorded scientific columns, including demand hashes, against
+archived CSV rows. Runtime is excluded. See replay_provenance.txt for verification scope.
+The check can be run before regeneration; full simulation drivers overwrite their own
+output files in the isolated directory. For steps 2--3a below use:
+  cd "$paper_stage"
+
+2. Regenerate primary simulation datasets (Experiments 1-4)
+   "$paper_python" manuscript/mo_phong/run_experiments.py --workers 8
+   Outputs:
+     - manuscript/mo_phong/exp1_theory.json        (IDM/HCM saturation flow and Webster delay curves)
+     - manuscript/mo_phong/exp2_ablation_paired.csv (64 paired CRN runs across 4 variants x 2 demands x 8 seeds)
+     - manuscript/mo_phong/exp3_sensitivity.csv     (44 runs: U-turn share, heavy share, axis imbalance)
+     - manuscript/mo_phong/exp3_scaling.json        (500-tick matched Cython vs. pure-Python benchmarks)
+     - manuscript/mo_phong/exp4_diagnostics.json    (heavy tractrix trace, seed 202 traces, spatial frames)
+
+3. Regenerate repeat U-turn check and left-turn 2x2 factorial runs
+   "$paper_python" manuscript/mo_phong/experiment.py
+   "$paper_python" manuscript/mo_phong/left_turn_factorial.py --workers 8
+   Outputs:
+     - manuscript/mo_phong/paired_runs.csv          (32 runs verifying zone vs. reference U-turn rules)
+     - manuscript/mo_phong/left_turn_factorial.csv  (32 runs isolating group_claim x left_keep_clear)
+
+3a. Run additional paired sensitivity checks (native interpreter)
+   OPENBLAS_NUM_THREADS=1 "$paper_python" manuscript/mo_phong/horizon_check.py
+   OPENBLAS_NUM_THREADS=1 "$paper_python" manuscript/mo_phong/behavioral_stress.py
+   horizon_check.csv records each cycle of eight 18-minute observed runs.
+   behavioral_stress.csv records eight 9-minute runs on matched primary arrival schedules.
+   OPENBLAS_NUM_THREADS=1 "$paper_python" manuscript/mo_phong/signal_split.py
+   signal_split.csv records six observed cycles per run under an alternate 53/37 phase split.
+   These scripts leave the primary data intact. Step 4 can use the archived CSVs directly.
+
+4. Verify archival tables and figures (return to the original repository root first)
+   MPLCONFIGDIR=/tmp/mpl python3 manuscript/mo_phong/figures.py
+   Checks the seed design and common schedules, primary and factorial conservation,
+   movement-level exit accounting, paired reproduction records and trace integrals.
+   The sensitivity CSV lacks the vehicle stock columns needed for a conservation test.
+   Writes:
+     - table_theory.tex, table_ablation.tex, table_factorial.tex, table_ssm.tex, table_external.tex,
+       table_pet_checks.tex, table_horizon.tex, table_behavioral_stress.tex, table_signal_split.tex
+     - fig1_site_geometry.pdf .. fig7_sensitivity_scaling.pdf
+
+5. Regression tests on the pinned sources (cd "$paper_stage" first)
+   PYTHONPATH=python-simulation/simulation:python-simulation/tests "$paper_python" -m unittest test_group_claim_20261129 test_keep_clear_20261130 test_ssm test_vehicle_geometry test_uturn_creep_20261204 test_uturn_creep_claim_20261205 test_heavy_vehicles_20261116 test_native_backend
+   LVL_PURE_PYTHON=1 PYTHONPATH=python-simulation/simulation:python-simulation/tests "$paper_python" -m unittest test_curve_kinematics_20261204
+
+6. Compile both PDFs (from the original repository root)
+   cd manuscript/elsevier
+   latexmk -pdf -interaction=nonstopmode -halt-on-error manuscript.tex
+   latexmk -pdf -interaction=nonstopmode -halt-on-error huong_dan_phan_bien.tex
