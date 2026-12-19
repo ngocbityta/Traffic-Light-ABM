@@ -1,0 +1,107 @@
+% =====================================================================
+% Mục 3.3.2 (sec:uturn): công thức, hình và bảng tham số, viết sẵn LaTeX.
+% Chép từng khối vào manuscript.tex, trong khung \ownerpart{Duy}, xen giữa
+% các đoạn văn Duy viết. File này KHÔNG được \input ở đâu.
+% Ký hiệu khớp với Eq.~\eqref{eq:logit_gap}: T_g, EWT_i, P_accept(i,j), j.
+% Không dùng U (đã dùng ở mục 3.4), tau (tau_claim...), T (IDM headway).
+% =====================================================================
+
+
+% ---------------------------------------------------------------------
+% Đoạn 1 — (U1) chọn sublane ra. Đặt sau câu nói sublane ra được rút
+% một lần khi sinh xe.
+% ---------------------------------------------------------------------
+\begin{equation}
+P_i(e) = \frac{q^{\,e-e_{\min}}}{\sum_{e' \in \mathcal{E}_i} q^{\,e'-e_{\min}}},
+\qquad e \in \mathcal{E}_i \subseteq \{e_{\min}, \dots, e_{\min}+3\},
+\label{eq:uturn_exit}
+\end{equation}
+where $\mathcal{E}_i$ is the set of exit sublanes open to motorcycle $i$, $e_{\min}$ is the one nearest the median and $q = 0.5$. Eq.~\eqref{eq:uturn_exit} is a multinomial logit whose utility falls linearly with the distance from the innermost exit sublane~\cite{benakiva1985}. With four options it gives shares of 53, 27, 13 and 7\%. Cars draw uniformly from at most three exit pairs in the middle of the exit road.
+
+
+% ---------------------------------------------------------------------
+% Đoạn 2 — (U3) khe T_g của xe quay đầu. Đặt sau câu định nghĩa đối thủ.
+% ---------------------------------------------------------------------
+\begin{equation}
+\begin{aligned}
+T_{g,ij} &= t_j - t_i, \qquad
+T_{g,i}^{*} = \min_j T_{g,ij}, \\
+t_j &=
+\begin{cases}
+d_j / v_j, & v_j \ge 2~\text{m/s}, \\
+\mathcal{T}(d_j;\, v_j,\, a_j,\, v_{0,j}), & \text{otherwise},
+\end{cases}
+\qquad
+t_i = \mathcal{T}\!\left(d_i;\ \min(v_i, v_{0,i}),\ \tfrac{1}{2}a_i,\ v_{0,i}\right),
+\end{aligned}
+\label{eq:uturn_gap}
+\end{equation}
+where $d_j$ is the distance from the front of $j$ to the conflict zone, $d_i$ is the distance $i$ must travel to leave the zone, plus its length $L_i$ when it crosses the stream, and $\mathcal{T}(d; v, a, v_{\max})$ is the time to cover $d$ from speed $v$, accelerating at $a$ up to $v_{\max}$. The U-turner uses half its acceleration, as a margin of caution.
+
+
+% ---------------------------------------------------------------------
+% Đoạn 2 — (U4) EWT và luật đi. Đặt sau (U3), trước câu nói xe đã đi thì
+% cam kết.
+% ---------------------------------------------------------------------
+\begin{equation}
+\text{EWT}_i = \min\!\left(\text{EWT}_{\max},\ t^{\text{wait}}_i + t_{j^*} + \frac{L^{\text{pl}}_{j^*}}{\max(v_{j^*},\, 2~\text{m/s})}\right),
+\qquad
+i \text{ goes} \iff \xi_i < P_{\text{accept}}(i, j^{*}),
+\label{eq:uturn_ewt}
+\end{equation}
+where $j^{*}$ is the opposing vehicle with the smallest gap $T_{g,i}^{*}$, $t^{\text{wait}}_i$ is the time $i$ has waited, $L^{\text{pl}}_{j^*}$ is the length of the platoon of through vehicles following $j^{*}$ within 4.0~m, and $\text{EWT}_{\max} = 40$~s. $\text{EWT}_i$ is frozen once $i$ moves ($v_i \ge 0.1$~m/s). $P_{\text{accept}}$ is Eq.~\eqref{eq:logit_gap} evaluated at $T_{g,i}^{*}$ and $\text{EWT}_i$. Each driver draws one number $\xi_i \sim \mathcal{U}(0,1)$ for its whole trip, unlike left turners, which draw one per opposing vehicle.
+
+
+% ---------------------------------------------------------------------
+% Đoạn 3 — (U6) điều kiện claim. Đặt sau câu nói xe quay đầu nhích tới
+% sát vùng bị chặn.
+% ---------------------------------------------------------------------
+\begin{equation}
+\text{$i$ claims the zone against $j$}
+\iff
+\underbrace{z_i^{\text{in}} - s_i \le d_{\text{claim}}}_{\text{$i$ is at the zone}}
+\ \wedge\
+\underbrace{\frac{v_j^2}{2\,\phi\, b^{\text{emg}}_j} \le z_j^{\text{in}} - s_j - s_{0,j}}_{\text{$j$ can still stop}},
+\label{eq:uturn_claim}
+\end{equation}
+where $z_i^{\text{in}}$ and $z_j^{\text{in}}$ are the entry points of the zone on the paths of $i$ and $j$, $d_{\text{claim}} = 2$~m, $b^{\text{emg}}_j$ is the emergency deceleration of $j$ (7.5~m/s$^2$) and $\phi = 0.6$, the same share as in group claiming. A vehicle already inside the zone is never claimed against. The rule follows the cooperative merging of~\cite{hidas2005}.
+
+
+% ---------------------------------------------------------------------
+% Hình (chưa chốt: thêm hình riêng, hay chỉ trỏ tới Fig.~\ref{fig:site}b).
+% Nếu thêm: đặt ngay sau đoạn văn đầu tiên nhắc tới nó.
+% ---------------------------------------------------------------------
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.60\textwidth]{fig_uturn.pdf}
+    \caption{U-turn paths at a median opening, drawn to scale from the simulator. Thin lines are the centre lines of the exit options (four for motorcycles, three for cars). The shaded bands are the two movements a U-turner meets: left turners from the same approach and opposing through traffic.}
+    \label{fig:uturn}
+\end{figure}
+
+
+% ---------------------------------------------------------------------
+% Bảng tham số (chưa chốt: bảng riêng, hay gộp vào Table~\ref{tab:fleet}).
+% ---------------------------------------------------------------------
+\begin{table}[!htbp]
+\centering
+\caption{Parameters of the U-turn model.}
+\label{tab:uturn}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Parameter & Value & Source \\
+\midrule
+Gap-acceptance coefficients & Eq.~\eqref{eq:logit_gap} & \cite{tuan2010}, taken from left turners \\
+Exit-sublane decay $q$ (motorcycles) & 0.5 & assumed; form from~\cite{benakiva1985} \\
+Exit options, motorcycle / car & at most 4 / 3 & assumed \\
+Car start sublane & third from the median & assumed \\
+Safe deceleration floor $b_{\text{safe}}$ & 3~m/s$^2$ & assumed \\
+$\text{EWT}_{\max}$ & 40~s & assumed \\
+Platoon spacing & 4.0~m & as in group claiming \\
+Creep speed & 1.0~m/s & assumed \\
+Claim distance $d_{\text{claim}}$ & 2~m & assumed \\
+Share of emergency deceleration $\phi$ & 0.6 & as in group claiming \\
+Lateral acceleration on the arc $a_{\text{lat}}$ & 3~m/s$^2$ & as for other turns \\
+\bottomrule
+\end{tabular}
+\end{table}
