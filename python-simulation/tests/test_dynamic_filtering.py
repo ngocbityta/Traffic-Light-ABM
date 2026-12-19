@@ -2,6 +2,7 @@
 import unittest
 
 from python_simulation.python_sim import LeVanLuongSimulator, SUBLANE_WIDTH
+from python_simulation.vehicle_geometry import LATERAL_CLEARANCE
 
 
 class DynamicFilteringTests(unittest.TestCase):
@@ -28,7 +29,7 @@ class DynamicFilteringTests(unittest.TestCase):
         if moving_edge:
             edge = sim.vehicles[2]
             edge.start_lateral_shift = edge.current_lateral_shift
-            edge.target_lateral_shift = 4.0
+            edge.target_lateral_shift = (first + 1) * SUBLANE_WIDTH
             edge.lane_change_progress = 0.0
             edge.lateral_duration = 0.4
         return sim, ego
@@ -83,7 +84,7 @@ class DynamicFilteringTests(unittest.TestCase):
                              ego.lateral_duration))
         self.assertEqual(outcomes[0], outcomes[1])
         lane, target, progress, actual, duration = outcomes[0]
-        self.assertEqual(lane, 3)
+        self.assertEqual(lane, sim.roads["SE_in"]["num_lanes"] // 4)
         self.assertNotEqual(target, ego.lane * SUBLANE_WIDTH)
         self.assertGreater(progress, 0.0)
         self.assertGreater(actual, lane * SUBLANE_WIDTH)
@@ -107,7 +108,8 @@ class DynamicFilteringTests(unittest.TestCase):
             if passed:
                 break
         self.assertTrue(passed, "rider should clear both slower flanking leaders")
-        self.assertGreater(min_clearance, 0.3)
+        # At 0.80 m sublanes the nominal adjacent motorbike gap is 0.10 m.
+        self.assertGreater(min_clearance, LATERAL_CLEARANCE)
         self.assertNotEqual(ego.current_lateral_shift, ego.lane * SUBLANE_WIDTH)
 
     def test_same_initial_gap_closing_boundary_defers_lateral_entry(self):
@@ -126,7 +128,8 @@ class DynamicFilteringTests(unittest.TestCase):
                                 *(self._body_clearance(ego, leader) for leader in flanks))
             self.assertAlmostEqual(ego.current_lateral_shift, base, places=6)
             self.assertAlmostEqual(ego.target_lateral_shift, base, places=6)
-        self.assertGreater(min_clearance, 0.14)
+        # At 0.80 m sublanes the nominal adjacent motorbike gap is 0.10 m.
+        self.assertGreater(min_clearance, LATERAL_CLEARANCE)
 
     def test_disabled_flag_and_blocked_outlet_keep_lane_centre(self):
         for enabled, outlet in ((False, False), (True, True)):

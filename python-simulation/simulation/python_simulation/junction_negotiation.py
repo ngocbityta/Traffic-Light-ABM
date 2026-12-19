@@ -47,6 +47,11 @@ except ImportError:
     else:
         from _native import cython
 
+if __package__:
+    from .vehicle_geometry import LATERAL_CLEARANCE, SUBLANE_WIDTH
+else:
+    from vehicle_geometry import LATERAL_CLEARANCE, SUBLANE_WIDTH
+
 TURN_RANK = {"through": 0, "right": 1, "left": 2, "uturn": 3}
 # A left-turn group holds the gap only against a through vehicle moving at
 # least this fast (m/s): see NegotiationParams.group_claim_window.
@@ -3077,7 +3082,7 @@ class SimulatorAdapter:
         else:
             base, spec = movement_id.split("@", 1)
             lane, occupied = (int(x) for x in spec.split(":"))
-            shift = (lane + (occupied - 1) / 2.0) * 1.05
+            shift = (lane + (occupied - 1) / 2.0) * SUBLANE_WIDTH
             half_width = self.sim._half_width_by_occupied[occupied]
         road = self.sim._geometry_roads[base]
         n = max(2, int(math.ceil(road.length / self.sample_step)) + 1)
@@ -3105,8 +3110,8 @@ class SimulatorAdapter:
                     occupied = sim._occupied[kind]
                     width = sim.vehicle_params[kind]["width"]
                     length = sim.vehicle_params[kind]["length"]
-                    for lane in range(max(0, road["num_lanes"] - occupied + 1)):
-                        shift = (lane + (occupied - 1) / 2.0) * 1.05
+                    for lane in range(max(0, sim._lane_count(road_id, kind) - occupied + 1)):
+                        shift = (lane + (occupied - 1) / 2.0) * SUBLANE_WIDTH
                         half = width / 2.0
                         if occupied > 1:
                             half += self._sweep(road_id, shift, length, self.sweep_car)
@@ -3242,7 +3247,7 @@ class SimulatorAdapter:
                 # It will drive the sublane it is mapped to (a heavy vehicle
                 # swings out on a right turn).
                 lane = sim._mapped_lane(v, v.lane, f"{v.arm}_in", base)
-                ref = (lane + (v.occupied - 1) / 2.0) * 1.05
+                ref = (lane + (v.occupied - 1) / 2.0) * SUBLANE_WIDTH
             half = self._body_half(v, base, ref)
             if getattr(v, "wheelbase", 0.0) > 0.0:
                 rigid_offset = self._rigid_band(v, base, ref)[0]
@@ -3258,10 +3263,10 @@ class SimulatorAdapter:
         else:
             shift = sim._continuous_seam_pose(f"{v.arm}_in", base, v.current_lateral_shift)[1]
             lane = sim._mapped_lane(v, v.lane, f"{v.arm}_in", base)
-            target = (lane + (v.occupied - 1) / 2.0) * 1.05
-            n_lanes = sim.roads[base]["num_lanes"]
-            min_shift = (v.occupied - 1) / 2.0 * 1.05
-            max_shift = (n_lanes - 1 - (v.occupied - 1) / 2.0) * 1.05
+            target = (lane + (v.occupied - 1) / 2.0) * SUBLANE_WIDTH
+            n_lanes = sim._lane_count(base, v.kind)
+            min_shift = (v.occupied - 1) / 2.0 * SUBLANE_WIDTH
+            max_shift = (n_lanes - 1 - (v.occupied - 1) / 2.0) * SUBLANE_WIDTH
             if (min_shift - 0.05 <= shift <= max_shift + 0.05 and
                     not (getattr(v, "wheelbase", 0.0) > 0.0 and abs(shift - target) > 0.3)):
                 lo = hi = shift
@@ -3282,7 +3287,7 @@ class SimulatorAdapter:
             if g is ag:
                 continue
             other_lo, other_hi = g.connector_span
-            reach = ag.half_width + g.half_width + 0.1
+            reach = ag.half_width + g.half_width + LATERAL_CLEARANCE
             # Space in the destination band all the way to the
             # leader's shoulder, including a closing rear vehicle.
             if (g.back < leader.front + ag.min_gap and
@@ -3315,7 +3320,7 @@ class SimulatorAdapter:
                 continue
             leaders = [g for g in queue if g.front > ag.front and
                        g.back - ag.front <= self.negotiator.p.group_gap and
-                       not self.negotiator.laterally_apart(ag, g, margin=0.1)]
+                       not self.negotiator.laterally_apart(ag, g, margin=LATERAL_CLEARANCE)]
             if not leaders:
                 continue
             leader = min(leaders, key=lambda g: (g.back, g.vid))
@@ -3324,9 +3329,9 @@ class SimulatorAdapter:
                 continue
             for dl in (1, -1, 2, -2):
                 lane = v.lane + dl
-                if not 0 <= lane <= self.sim.roads[road]["num_lanes"] - v.occupied:
+                if not 0 <= lane <= self.sim._lane_count(road, v.kind) - v.occupied:
                     continue
-                target = (lane + (v.occupied - 1) / 2.0) * 1.05
+                target = (lane + (v.occupied - 1) / 2.0) * SUBLANE_WIDTH
                 lo, hi = sorted((v.current_lateral_shift, target))
                 duration = v.lane_change_duration(hi - lo)
                 if not self._queue_pocket_clear(ag, leader, queue, target, lo, hi, duration):
@@ -3361,14 +3366,14 @@ class SimulatorAdapter:
         into it locked the box for 25 s.
         """
         sim = self.sim
-        in_lanes = sim.roads[f"{arm}_in"]["num_lanes"]
+        in_lanes = sim._lane_count(f"{arm}_in", "motorbike")
         first, final = sim._through_corridor(in_lanes)
 
         def mapped(lane):
             # Sublane of the connector the corridor sublane leads to (the
             # continuous seam mapping, as ``_mapped_lane`` in safe mode).
-            shift = sim._continuous_seam_pose(f"{arm}_in", road, lane * 1.05)[1]
-            return int(round(shift / 1.05))
+            shift = sim._continuous_seam_pose(f"{arm}_in", road, lane * SUBLANE_WIDTH)[1]
+            return int(round(shift / SUBLANE_WIDTH))
 
         low = 0 if self.negotiator.p.through_rows_wide else max(0, mapped(first))
         return low, mapped(final)
@@ -3391,7 +3396,6 @@ class SimulatorAdapter:
         place opens.
         """
         p = self.negotiator.p
-        n_lanes = self.sim.roads[road]["num_lanes"]
         row_front = max((g.front for g in queue if g.speed < 1.0 and g.road == road),
                         default=None)
         if row_front is None or row_front + 0.5 >= self.sim.roads[road]["length"]:
@@ -3422,7 +3426,7 @@ class SimulatorAdapter:
                     if g is ag:
                         continue
                     lo_g, hi_g = g.connector_span
-                    if max(lo_g - shift, shift - hi_g, 0.0) >= half + g.half_width + 0.1:
+                    if max(lo_g - shift, shift - hi_g, 0.0) >= half + g.half_width + LATERAL_CLEARANCE:
                         continue
                     if g.front <= ag.back:
                         continue  # behind
@@ -3437,18 +3441,25 @@ class SimulatorAdapter:
                 continue  # not held: it simply rolls on
             ahead = [g for g in queue if g is not ag and g.front > ag.front and
                      g.back - ag.front <= held_gap + ag.min_gap and
-                     not self.negotiator.laterally_apart(ag, g, margin=0.1)]
+                     not self.negotiator.laterally_apart(ag, g, margin=LATERAL_CLEARANCE)]
             if not ahead or min(ahead, key=lambda g: g.back).speed >= 1.0:
                 continue
             best = None
+            n_lanes = self.sim._lane_count(road, v.kind)
+            kind_low = low
+            if high is None:
+                # Left-row width counts from the inner edge of the lanes
+                # usable by this class, not across a banned strip.
+                public = self.sim.roads[road]["num_lanes"]
+                kind_low = low + n_lanes - public
             top = n_lanes - v.occupied if high is None else min(high, n_lanes - v.occupied)
             if four and high is not None:
                 top = min(top, high - v.occupied + 1)
             for dl in (1, -1, 2, -2, 3, -3):
                 lane = v.lane + dl
-                if not low <= lane <= top:
+                if not kind_low <= lane <= top:
                     continue
-                target = (lane + (v.occupied - 1) / 2.0) * 1.05
+                target = (lane + (v.occupied - 1) / 2.0) * SUBLANE_WIDTH
                 free = room(target, ag.half_width)
                 if free - max(0.0, own) < 1.5:
                     continue
@@ -3484,7 +3495,7 @@ class SimulatorAdapter:
                     other_lo, other_hi = g.connector_span or (g.connector_shift, g.connector_shift)
                     if (g.back < ag.front + max(0.0, ag.speed - g.speed) * duration and
                             g.front > ag.back - max(0.0, g.speed - ag.speed) * duration and
-                            max(lo - other_hi, other_lo - hi) < ag.half_width + g.half_width + 0.1 and
+                            max(lo - other_hi, other_lo - hi) < ag.half_width + g.half_width + LATERAL_CLEARANCE and
                             not self.sim._moving_away(ag.lateral_shift, target,
                                                       other_lo, other_hi)):
                         blocked = True
@@ -3965,14 +3976,14 @@ class SimulatorAdapter:
             foes = [ag_by_vid[f] for f in blockers[ag.vid] if f in ag_by_vid]
             if not foes:
                 continue
-            n_lanes = sim.roads[road]["num_lanes"]
+            n_lanes = sim._lane_count(road, v.kind)
             prog = v.position - v.approach_end
             best = None
             for dl in (1, -1, 2, -2):
                 lane = v.lane + dl
                 if not 0 <= lane <= n_lanes - v.occupied:
                     continue
-                target = (lane + (v.occupied - 1) / 2.0) * 1.05
+                target = (lane + (v.occupied - 1) / 2.0) * SUBLANE_WIDTH
                 lo, hi = min(v.current_lateral_shift, target), max(v.current_lateral_shift, target)
                 # physical room on the connector beside / ahead of the bike
                 room = True
@@ -3984,7 +3995,7 @@ class SimulatorAdapter:
                         continue
                     olo = min(o.current_lateral_shift, o.target_lateral_shift)
                     ohi = max(o.current_lateral_shift, o.target_lateral_shift)
-                    if max(lo - ohi, olo - hi, 0.0) < v.half_width + o.half_width + 0.1:
+                    if max(lo - ohi, olo - hi, 0.0) < v.half_width + o.half_width + LATERAL_CLEARANCE:
                         room = False
                         break
                 if not room:
@@ -4023,7 +4034,7 @@ class SimulatorAdapter:
         v.lane_change_from = v.lane
         v.lane = lane
         v.start_lateral_shift = v.current_lateral_shift
-        v.target_lateral_shift = (lane + (v.occupied - 1) / 2.0) * 1.05
+        v.target_lateral_shift = (lane + (v.occupied - 1) / 2.0) * SUBLANE_WIDTH
         v.lane_change_progress = 0.0
         v.time_since_lane_change = 0.0
         dist = abs(v.target_lateral_shift - v.start_lateral_shift)
@@ -4230,7 +4241,7 @@ class SimulatorAdapter:
                 allowed |= {"cut_tail", "swerve"}
             if will_front:
                 allowed |= {"run_in_front", "run_in_front_forced"}
-            n_lanes = sim.roads[road]["num_lanes"]
+            n_lanes = sim._lane_count(road, v.kind)
             cur = v.current_lateral_shift
             lat_cap = 1.75 if v.occupied == 1 else 0.9
             cone = p.lateral_cone_moto if v.occupied == 1 else p.lateral_cone_car
@@ -4242,7 +4253,7 @@ class SimulatorAdapter:
                     lane = v.lane + dl
                     if not 0 <= lane <= n_lanes - v.occupied:
                         continue
-                    target = (lane + (v.occupied - 1) / 2.0) * 1.05
+                    target = (lane + (v.occupied - 1) / 2.0) * SUBLANE_WIDTH
                     dist = abs(target - cur)
                     # Bezier lateral profile: peak rate 1.5 x mean rate.
                     duration = max(0.4, 1.5 * dist / max(lat_speed, 1e-6))
@@ -4275,7 +4286,7 @@ class SimulatorAdapter:
                         olo = min(o.current_lateral_shift, o.target_lateral_shift)
                         ohi = max(o.current_lateral_shift, o.target_lateral_shift)
                         if max(lo - ohi, olo - hi, 0.0) < (sim._half_width(v) +
-                                                           sim._half_width(o) + 0.1):
+                                                           sim._half_width(o) + LATERAL_CLEARANCE):
                             room = False
                             break
                     if not room:
@@ -4376,7 +4387,7 @@ class SimulatorAdapter:
                 continue
             o_lo = min(o.current_lateral_shift, o.target_lateral_shift)
             o_hi = max(o.current_lateral_shift, o.target_lateral_shift)
-            reach = half + sim._half_width(o) + 0.1
+            reach = half + sim._half_width(o) + LATERAL_CLEARANCE
             if any(max(t - o_hi, o_lo - t, 0.0) < reach for t in shifts):
                 return False
         return True
@@ -4439,8 +4450,8 @@ class SimulatorAdapter:
                 continue
             fresh = next(m for m in blockers if (g.vid, m.vid) not in seen)
             order = (1, -1, 2, -2) if self._side_of(g, fresh) < 0 else (-1, 1, -2, 2)
-            n_lanes = sim.roads[v.road]["num_lanes"]
-            first, last = sim._left_corridor(sim.roads[v.in_road]["num_lanes"], v.occupied)
+            n_lanes = sim._lane_count(v.road, v.kind)
+            first, last = sim._left_corridor(sim._lane_count(v.in_road, v.kind), v.occupied)
             base = v.conn_road
             half = self._body_half(v, base, 0.0)
             best = None
@@ -4448,18 +4459,18 @@ class SimulatorAdapter:
                 lane = v.lane + k
                 if not 0 <= lane <= n_lanes - v.occupied:
                     continue
-                target = (lane + (v.occupied - 1) / 2.0) * 1.05
+                target = (lane + (v.occupied - 1) / 2.0) * SUBLANE_WIDTH
                 if on_conn:
                     # The approach sublane the connector sublane comes from.
                     shift_in = sim._inverse_seam_shift(v.in_road, base, target)
-                    approach_lane = int(round(shift_in / 1.05 - (v.occupied - 1) / 2.0))
+                    approach_lane = int(round(shift_in / SUBLANE_WIDTH - (v.occupied - 1) / 2.0))
                 else:
                     approach_lane = lane
                 if not first <= approach_lane <= last:
                     continue
                 duration = v.lane_change_duration(abs(target - v.current_lateral_shift))
                 step = 1 if k > 0 else -1
-                passed = [(v.lane + j * step + (v.occupied - 1) / 2.0) * 1.05
+                passed = [(v.lane + j * step + (v.occupied - 1) / 2.0) * SUBLANE_WIDTH
                           for j in range(1, abs(k) + 1)]
                 if not self._side_clear(v, passed, duration):
                     continue

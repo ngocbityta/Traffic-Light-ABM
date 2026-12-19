@@ -8,7 +8,11 @@ CAR_WIDTH, CAR_LENGTH = 1.7, 4.5
 MOTORBIKE_WIDTH, MOTORBIKE_LENGTH = 0.7, 1.9
 # Trucks and buses merged into one class (see python_sim.DEFAULT_VEHICLE_PARAMS).
 HEAVY_WIDTH, HEAVY_LENGTH = 2.45, 9.0
-SUBLANE_WIDTH = 1.05
+SUBLANE_WIDTH = 0.80
+# Nominal motorbike clearance is SUBLANE_WIDTH - MOTORBIKE_WIDTH = 0.10 m;
+# subtract 0.01 m so IEEE-754 rounding and +-4.4 mm GeoJSON seam-projection
+# offsets do not treat adjacent 0.80 m motorbikes as longitudinally overlapping.
+LATERAL_CLEARANCE = 0.09
 
 
 @dataclass(frozen=True)

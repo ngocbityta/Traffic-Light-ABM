@@ -16,7 +16,7 @@ from test_lane_change_followups_20261128 import _place
 
 def _standing_merger(kind):
     sim = LeVanLuongSimulator(seed=1, flow_per_approach=0)
-    lanes = sim.roads["SW_in"]["num_lanes"]
+    lanes = sim._lane_count("SW_in", kind)
     occupied = sim._occupied[kind]
     _, last = turn_lane_bounds(lanes, occupied, "through")
     lane = min(lanes - occupied, last + 2)

@@ -34,6 +34,15 @@ import math
 
 import numpy as np
 
+try:
+    from .vehicle_geometry import (
+        CAR_WIDTH, HEAVY_WIDTH, MOTORBIKE_WIDTH, SUBLANE_WIDTH,
+    )
+except ImportError:
+    from vehicle_geometry import (
+        CAR_WIDTH, HEAVY_WIDTH, MOTORBIKE_WIDTH, SUBLANE_WIDTH,
+    )
+
 DEFAULT_TTC_THRESHOLD = 1.5
 PET_CRITICAL = 1.0
 PET_SERIOUS = 1.5
@@ -263,7 +272,10 @@ def pet_events(data, conflict_points):
 
 
 # Half body width by sublanes occupied (lane movement ids end in ":<n>").
-_HALF_WIDTH_BY_OCCUPIED = {1: 0.35, 2: 0.85, 3: 1.225}
+_HALF_WIDTH_BY_OCCUPIED = {
+    max(1, math.ceil(w / SUBLANE_WIDTH - 1e-9)): w / 2.0
+    for w in (MOTORBIKE_WIDTH, CAR_WIDTH, HEAVY_WIDTH)
+}
 
 
 def _movement_half_width(data, code):

@@ -44,13 +44,14 @@ def test_connectors_still_end_on_their_exit():
 
 def test_mapped_sublane_matches_the_continuous_shift():
     sim = LeVanLuongSimulator(seed=1, flow_per_approach=0)
-    sim._create_vehicle("NW", "through", "motorbike", 2, 30)
+    first, last = turn_lane_bounds(sim.roads["NW_in"]["num_lanes"], 1, "through")
+    sim._create_vehicle("NW", "through", "motorbike", first, 30)
     bike = sim.vehicles[-1]
     conn = bike.conn_road
-    shift = sim._continuous_seam_pose(bike.in_road, conn, 2 * SUBLANE_WIDTH)[1]
+    shift = sim._continuous_seam_pose(bike.in_road, conn, first * SUBLANE_WIDTH)[1]
     assert abs(shift) < 0.05
-    assert sim._mapped_lane(bike, 2, bike.in_road, conn) == 0
-    assert sim._mapped_lane(bike, 7, bike.in_road, conn) == 5
+    assert sim._mapped_lane(bike, first, bike.in_road, conn) == 0
+    assert sim._mapped_lane(bike, last, bike.in_road, conn) == last - first
 
 
 @pytest.mark.parametrize("arm", ARMS)

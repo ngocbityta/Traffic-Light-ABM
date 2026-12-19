@@ -27,7 +27,8 @@ sys.path.insert(0, str(REPO / "python-simulation" / "simulation"))
 
 from python_simulation import calibration  # noqa: E402
 from python_simulation.python_sim import (ARMS, DEFAULT_VEHICLE_PARAMS, DT,  # noqa: E402
-                                          LeVanLuongSimulator)
+                                          SUBLANE_WIDTH, LeVanLuongSimulator,
+                                          occupied_sublanes)
 
 LANE_WIDTH = 3.375  # m, physical lane width used to count lanes (13.5 m approach = 4 lanes)
 
@@ -53,7 +54,7 @@ def discharge(seeds, arms=ARMS, out=None):
             if ratios[1] is not None:
                 kwargs["heavy_ratio"] = ratios[1]
             runs = [calibration.measure_discharge(seed=s, **kwargs) for s in seeds]
-            width = probe.roads[f"{arm}_in"]["num_lanes"] * 1.05
+            width = probe.roads[f"{arm}_in"]["num_lanes"] * SUBLANE_WIDTH
             out[label][arm] = {
                 "approach_width_m": width,
                 "lanes": width / LANE_WIDTH,
@@ -65,13 +66,15 @@ def discharge(seeds, arms=ARMS, out=None):
     q, v = idm_qmax(DEFAULT_VEHICLE_PARAMS["car"])
     car = out["car_only"]
     per_lane = [a["saturation_flow"] / a["lanes"] for a in car.values()]
-    per_column = [a["saturation_flow"] / (a["approach_width_m"] // 2.1) for a in car.values()]
+    car_occ = occupied_sublanes(DEFAULT_VEHICLE_PARAMS["car"]["width"])
+    car_col_w = car_occ * SUBLANE_WIDTH
+    per_column = [a["saturation_flow"] / (a["approach_width_m"] // car_col_w) for a in car.values()]
     out["car_checks"] = {
         "idm_qmax_per_column": q, "idm_speed_at_qmax": v,
         "sim_per_physical_lane_mean": float(np.mean(per_lane)),
         "sim_per_car_column_mean": float(np.mean(per_column)),
         "hcm_base_per_lane": 1900.0,
-        "note": "car columns = floor(width / 2.1 m): two 1.05 m sublanes per car"}
+        "note": f"car columns = floor(width / {car_col_w:.2f} m): {car_occ} x {SUBLANE_WIDTH:.2f} m sublanes per car"}
     return out
 
 

@@ -26,7 +26,7 @@ sys.path.insert(0, str(BASE_DIR))
 sys.path.insert(0, str(BASE_DIR / "python-simulation" / "simulation"))
 
 from python_simulation.python_sim import (
-    LeVanLuongSimulator, ARMS, DT, road_lengths
+    LeVanLuongSimulator, ARMS, DT, SUBLANE_WIDTH, road_lengths
 )
 from python_simulation.demand import generate_demand
 from train.logic.lvl_env import _observation
@@ -220,8 +220,8 @@ class VehicleBehaviorTestSuite:
         v.lane = 6
         v.lane_change_from = 7
         v.lane_change_progress = 0.0
-        v.start_lateral_shift = v.current_lateral_shift = 7 * 1.05
-        v.target_lateral_shift = 6 * 1.05
+        v.start_lateral_shift = v.current_lateral_shift = 7 * SUBLANE_WIDTH
+        v.target_lateral_shift = 6 * SUBLANE_WIDTH
         v.lateral_duration = 1.0
         sim.step(1)
         shift_1 = v.current_lateral_shift

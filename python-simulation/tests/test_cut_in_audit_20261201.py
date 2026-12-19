@@ -36,14 +36,15 @@ def _claim_pair(follower_speed):
     sim = LeVanLuongSimulator(seed=1, flow_per_approach=0)
     sim._create_vehicle("NW", "through", "car", 1, 30)
     car = sim.vehicles[-1]
-    sim._create_vehicle("NW", "through", "motorbike", 3, 30)
+    sim._create_vehicle("NW", "through", "motorbike", 4, 30)
     bike = sim.vehicles[-1]
-    _place(bike, 100.0, 3, speed=follower_speed)
+    _place(bike, 100.0, 4, speed=follower_speed)
     # A car 1 m ahead in the next band claims the bike's sublane.
-    _place(car, 100.0 + (car.length + bike.length) / 2 + 1.0, 1, shift=1.575)
-    car.merge_claim_shift = 3 * SUBLANE_WIDTH - 0.525
+    _place(car, 100.0 + (car.length + bike.length) / 2 + 1.0, 1,
+           shift=(1 + (car.occupied - 1) / 2.0) * SUBLANE_WIDTH)
+    car.merge_claim_shift = (2 + (car.occupied - 1) / 2.0) * SUBLANE_WIDTH
     sim._neighbor_road_state = {id(bike): ("NW_in", bike.position)}
-    leader, gap, _, _ = sim._neighbors(bike, 3, _lane_maps(sim, "NW_in"))
+    leader, gap, _, _ = sim._neighbors(bike, 4, _lane_maps(sim, "NW_in"))
     return leader, gap, car
 
 

@@ -33,13 +33,13 @@ from unittest import mock
 
 from python_simulation.demand import generate_demand
 from python_simulation.junction_negotiation import NegotiationParams, SimulatorAdapter
-from python_simulation.python_sim import ARMS, DT, LeVanLuongSimulator
+from python_simulation.python_sim import ARMS, DT, SUBLANE_WIDTH, LeVanLuongSimulator
 from python_simulation.sim_config import (
     DEFAULT_CONFIG, load_sim_config, saved_driving_behavior)
 from python_simulation.vehicle_geometry import vehicles_overlap
 
 INF = math.inf
-SUBLANE = 1.05
+SUBLANE = SUBLANE_WIDTH
 
 
 class Scene:
@@ -71,7 +71,7 @@ class Scene:
         """A standing U-turner on its connector, its nose ``front`` m past the
         line (a motorbike on ``SE_SE_k0``, a car on ``SE_SE_k4``)."""
         sim = self.sim
-        u = self.vehicle("uturn", kind, 11 if kind == "motorbike" else 8)
+        u = self.vehicle("uturn", kind, 15 if kind == "motorbike" else 11)
         lane = sim._mapped_lane(u, u.lane, u.in_road, u.conn_road)
         u.road = u.conn_road
         u.lane = lane
@@ -98,7 +98,7 @@ class Scene:
     def rider_on_connector(self, lane, past=0.8, speed=0.0):
         """A left-turning motorbike on its connector sublane ``lane``, its centre
         ``past`` m past the line."""
-        v = self.vehicle("left", "motorbike", 11)
+        v = self.vehicle("left", "motorbike", 15)
         v.road = v.conn_road
         v.lane = lane
         v.current_lateral_shift = v.start_lateral_shift = v.target_lateral_shift = lane * SUBLANE
@@ -150,15 +150,14 @@ class EligibleRiderTests(LeftShiftBase):
     def test_a_standing_left_motorbike_blocked_by_a_standing_u_turner_moves_to_a_free_sublane(self):
         sc = self.scene
         sc.uturner()
-        v = sc.rider(11)
+        v = sc.rider(15)
         events = sc.step()
-        # Sublane 10 is within 1.1 m of the path of the U-turner (the bands of
-        # both riders are 0.45 m wide, the zone margin is 0.2): sublane 9.
+        # Sublane 14 is within the path of the U-turner: move to sublane 13.
         self.assertEqual(len(events), 1)
-        self.assertEqual(v.lane, 9)
-        self.assertEqual(v.lane_change_from, 11)
-        self.assertAlmostEqual(v.target_lateral_shift, 9 * SUBLANE, places=9)
-        self.assertAlmostEqual(v.start_lateral_shift, 11 * SUBLANE, places=9)
+        self.assertEqual(v.lane, 13)
+        self.assertEqual(v.lane_change_from, 15)
+        self.assertAlmostEqual(v.target_lateral_shift, 13 * SUBLANE, places=9)
+        self.assertAlmostEqual(v.start_lateral_shift, 15 * SUBLANE, places=9)
         self.assertEqual(v.lane_change_progress, 0.0)
         self.assertGreater(v.lateral_duration, 0.4)
         _, vid, blocker, k, to_line = events[0]
@@ -174,27 +173,27 @@ class EligibleRiderTests(LeftShiftBase):
         # the U-turner's own, sublane 9 is two sublanes from its path.
         sc = self.scene
         sc.uturner()
-        v = sc.rider(10)
+        v = sc.rider(14)
         sc.step()
-        self.assertEqual(v.lane, 9)
+        self.assertEqual(v.lane, 13)
         self.assertEqual(sc.stats["uturn_left_shift_k-1"], 1)
 
     def test_a_rider_that_is_not_blocked_does_not_move(self):
         # Sublane 9 is clear of the U-turner's body: nothing holds the rider.
         sc = self.scene
         sc.uturner()
-        v = sc.rider(9)
+        v = sc.rider(13)
         self.assertEqual(sc.step(), [])
-        self.assertEqual(v.lane, 9)
+        self.assertEqual(v.lane, 13)
         self.assertEqual(v.lane_change_progress, 1.0)
 
     def test_a_u_turner_far_ahead_does_not_block(self):
         # The nose is beyond the end of the shared zone [0, 3.5] + body length.
         sc = self.scene
         sc.uturner(front=7.0)
-        v = sc.rider(11)
+        v = sc.rider(15)
         self.assertEqual(sc.step(), [])
-        self.assertEqual(v.lane, 11)
+        self.assertEqual(v.lane, 15)
 
     def test_the_move_is_physical_and_completes(self):
         # The existing lateral machinery moves the standing bike at the walking
@@ -202,7 +201,7 @@ class EligibleRiderTests(LeftShiftBase):
         # overlapped on the way.
         sim, sc = self.sim, self.scene
         sc.uturner()
-        v = sc.rider(11)
+        v = sc.rider(15)
         sc.step()
         start = v.current_lateral_shift
         for _ in range(60):
@@ -213,7 +212,7 @@ class EligibleRiderTests(LeftShiftBase):
                 break
         self.assertIn(v, sim.vehicles)
         self.assertEqual(v.lane_change_progress, 1.0)
-        self.assertAlmostEqual(v.current_lateral_shift, 9 * SUBLANE, places=6)
+        self.assertAlmostEqual(v.current_lateral_shift, 13 * SUBLANE, places=6)
         self.assertLess(v.current_lateral_shift, start)
 
 
@@ -223,11 +222,11 @@ class RefusalTests(LeftShiftBase):
         # of bodies but within the zone of the U-turner (next test).
         sc = self.scene
         sc.uturner()
-        v = sc.rider(11)
-        sc.rider(9, to_line=2.0)
+        v = sc.rider(15)
+        sc.rider(13, to_line=2.0)
         self.assertEqual(sc.step(), [])
         self.assertTrue(sc.blocked(v))
-        self.assertEqual(v.lane, 11)
+        self.assertEqual(v.lane, 15)
         self.assertEqual(v.lane_change_progress, 1.0)
 
     def test_a_body_in_the_sublane_it_passes_is_in_the_way_of_a_two_sublane_move(self):
@@ -236,33 +235,33 @@ class RefusalTests(LeftShiftBase):
         # that moves (to sublane 9, a single step); the rider on 11 stays.
         sc = self.scene
         sc.uturner()
-        v = sc.rider(11)
-        w = sc.rider(10, to_line=2.0)
+        v = sc.rider(15)
+        w = sc.rider(14, to_line=2.0)
         events = sc.step()
         self.assertEqual([e[1] for e in events], [w.creation_id])
-        self.assertEqual(w.lane, 9)
-        self.assertEqual(v.lane, 11)
+        self.assertEqual(w.lane, 13)
+        self.assertEqual(v.lane, 15)
         self.assertEqual(v.lane_change_progress, 1.0)
 
     def test_a_body_far_ahead_or_behind_does_not_take_the_band(self):
         sc = self.scene
         sc.uturner()
-        v = sc.rider(11, to_line=6.0)
-        sc.rider(9, to_line=0.3)          # 5.7 m ahead of the rider's nose
-        sc.rider(9, to_line=13.0)         # about 6 m behind it
+        v = sc.rider(15, to_line=6.0)
+        sc.rider(13, to_line=0.3)          # 5.7 m ahead of the rider's nose
+        sc.rider(13, to_line=13.0)         # about 6 m behind it
         self.assertEqual(len(sc.step()), 1)
-        self.assertEqual(v.lane, 9)
+        self.assertEqual(v.lane, 13)
 
     def test_no_move_when_the_shifted_path_still_meets_the_u_turner(self):
         # Sublane 10 is free of bodies (checked) but its path still shares a
         # zone with the standing U-turner; sublane 9 is taken.
         sc = self.scene
         sc.uturner()
-        v = sc.rider(11)
-        sc.rider(9, to_line=2.0)
-        self.assertTrue(sc.ad._side_clear(v, [10 * SUBLANE], 1.0))
+        v = sc.rider(15)
+        sc.rider(13, to_line=2.0)
+        self.assertTrue(sc.ad._side_clear(v, [14 * SUBLANE], 1.0))
         self.assertEqual(sc.step(), [])
-        self.assertEqual(v.lane, 11)
+        self.assertEqual(v.lane, 15)
 
     def zone_only_on(self, movement):
         """The U-turner's body is in a zone of ``movement`` and of no other path."""
@@ -279,36 +278,36 @@ class RefusalTests(LeftShiftBase):
         # it moves.
         sc = self.scene
         sc.uturner()
-        v = sc.rider(11)
+        v = sc.rider(15)
         movement = sc.ad._band_path(v, v.conn_road, False)
         self.assertEqual(v.lane + 1, self.sim.roads[v.in_road]["num_lanes"])
         with self.zone_only_on(movement):
             self.assertEqual(len(sc.step()), 1)
-            self.assertEqual(v.lane, 10)
+            self.assertEqual(v.lane, 14)
         sc.reset()
         sc.uturner()
-        v = sc.rider(11)
-        sc.rider(10, to_line=2.0)
-        sc.rider(9, to_line=2.0)
+        v = sc.rider(15)
+        sc.rider(14, to_line=2.0)
+        sc.rider(13, to_line=2.0)
         with self.zone_only_on(movement):
             self.assertEqual(sc.step(), [])
-        self.assertEqual(v.lane, 11)
+        self.assertEqual(v.lane, 15)
 
     def test_no_move_to_a_sublane_that_is_not_for_left_turns(self):
         # The same scene moves to sublane 9 with the corridor 9-11 and does not
         # with a corridor 10-11: sublane 10 is still within the U-turner's zone.
         sc = self.scene
         sc.uturner()
-        v = sc.rider(11)
+        v = sc.rider(15)
         with mock.patch.object(LeVanLuongSimulator, "_left_corridor",
-                               staticmethod(lambda count, occupied=1: (10, 11))):
+                               staticmethod(lambda count, occupied=1: (14, 15))):
             self.assertEqual(sc.step(), [])
-            self.assertEqual(v.lane, 11)
+            self.assertEqual(v.lane, 15)
         self.assertEqual(sc.ad._left_shift_seen, set())
         v.time_since_lane_change = 5.0
         self.assertEqual(len(sc.step()), 1)
-        self.assertEqual(v.lane, 9)
-        self.assertEqual(self.sim._left_corridor(12), (9, 11))
+        self.assertEqual(v.lane, 13)
+        self.assertEqual(self.sim._left_corridor(16), (13, 15))
 
     def test_a_car_never_moves(self):
         # A car U-turner stands with its nose 2.5 m into the box: its body is in
@@ -318,26 +317,24 @@ class RefusalTests(LeftShiftBase):
         # sublane 11 free beside it.
         sc = self.scene
         sc.uturner(kind="car", front=2.5)
-        v = sc.rider(9, kind="car")
+        v = sc.rider(13, kind="car")
         self.assertEqual(sc.step(), [])
         self.assertTrue(sc.blocked(v))
-        self.assertEqual(v.lane, 9)
+        self.assertEqual(v.lane, 13)
         self.assertEqual(sc.stats.get("uturn_left_shift", 0), 0)
-        # a motorbike on sublane 10 in the same place is blocked too, and it
-        # moves to the free sublane 11
         sc.reset()
         sc.uturner(kind="car", front=2.5)
-        b = sc.rider(10)
+        b = sc.rider(14)
         events = sc.step()
         self.assertTrue(sc.blocked(b))
         self.assertEqual(len(events), 1, events)
-        self.assertEqual(b.lane, 11)
+        self.assertEqual(b.lane, 15)
         self.assertEqual(sc.stats["uturn_left_shift_k+1"], 1)
 
     def test_a_heavy_vehicle_never_moves(self):
         sc = self.scene
         sc.uturner(kind="car", front=4.5)
-        v = sc.rider(7, kind="heavy")
+        v = sc.rider(10, kind="heavy")
         lane = v.lane
         self.assertEqual(sc.step(), [])
         self.assertTrue(sc.blocked(v))
@@ -347,53 +344,53 @@ class RefusalTests(LeftShiftBase):
         sc = self.scene
         creep = sc.ad.negotiator.p.uturn_creep_speed
         sc.uturner(speed=creep + 0.5)
-        v = sc.rider(11)
+        v = sc.rider(15)
         self.assertEqual(sc.step(), [])
-        self.assertEqual(v.lane, 11)
+        self.assertEqual(v.lane, 15)
         # a creeping one (below ``uturn_creep_speed``) does
         sc.reset()
         sc.uturner(speed=creep - 0.2)
-        v = sc.rider(11)
+        v = sc.rider(15)
         self.assertEqual(len(sc.step()), 1)
 
     def test_a_rider_that_rolls_does_not_move(self):
         sc = self.scene
         sc.uturner()
-        v = sc.rider(11, speed=0.8)
+        v = sc.rider(15, speed=0.8)
         self.assertEqual(sc.step(), [])
-        self.assertEqual(v.lane, 11)
+        self.assertEqual(v.lane, 15)
         sc.reset()
         sc.uturner()
-        v = sc.rider(11, speed=0.4)
+        v = sc.rider(15, speed=0.4)
         self.assertEqual(len(sc.step()), 1)
 
     def test_only_a_u_turner_of_its_own_arm_blocks(self):
         sc = self.scene
         u = sc.uturner()
         u.arm = "NW"
-        v = sc.rider(11)
+        v = sc.rider(15)
         self.assertEqual(sc.step(), [])
-        self.assertEqual(v.lane, 11)
+        self.assertEqual(v.lane, 15)
 
     def test_a_through_rider_is_left_alone(self):
         sc = self.scene
         sc.uturner()
-        v = sc.rider(11, turn="through")
+        v = sc.rider(15, turn="through")
         self.assertEqual(sc.step(), [])
-        self.assertEqual(v.lane, 11)
+        self.assertEqual(v.lane, 15)
 
 
 class RuleOfThePairTests(LeftShiftBase):
     def test_once_per_rider_and_u_turner(self):
         sc = self.scene
         sc.uturner()
-        v = sc.rider(11)
+        v = sc.rider(15)
         self.assertEqual(len(sc.step()), 1)
         self.assertEqual(len(sc.ad._left_shift_seen), 1)
 
         def back_where_it_was():
-            v.lane, v.lane_change_from = 11, -1
-            v.current_lateral_shift = v.start_lateral_shift = v.target_lateral_shift = 11 * SUBLANE
+            v.lane, v.lane_change_from = 15, -1
+            v.current_lateral_shift = v.start_lateral_shift = v.target_lateral_shift = 15 * SUBLANE
             v.lane_change_progress = 1.0
             v.time_since_lane_change = 5.0
 
@@ -401,12 +398,12 @@ class RuleOfThePairTests(LeftShiftBase):
         # U-turner still across it: no second move for the same pair.
         back_where_it_was()
         self.assertEqual(len(sc.step()), 1)          # the list of events is cumulative
-        self.assertEqual(v.lane, 11)
+        self.assertEqual(v.lane, 15)
         # Another U-turner is a new pair, and the rider has to get clear of both.
         sc.uturner()
         back_where_it_was()
         self.assertEqual(len(sc.step()), 2)
-        self.assertEqual(v.lane, 9)
+        self.assertEqual(v.lane, 13)
         self.assertEqual(sc.stats["uturn_left_shift"], 2)
         self.assertEqual(len(sc.ad._left_shift_seen), 2)
 
@@ -416,16 +413,16 @@ class RuleOfThePairTests(LeftShiftBase):
         sc.ad.__dict__.pop("_left_shift_seen", None)
         sc.ad.__dict__.pop("left_shift_events", None)
         sc.uturner()
-        v = sc.rider(11)
+        v = sc.rider(15)
         sc.ad.step(DT)
         self.assertEqual(len(sc.ad.left_shift_events), 1)
         self.assertEqual(len(sc.ad._left_shift_seen), 1)
-        self.assertEqual(v.lane, 9)
+        self.assertEqual(v.lane, 13)
 
     def test_the_cool_down_of_other_lateral_moves_applies(self):
         sc = self.scene
         sc.uturner()
-        v = sc.rider(11)
+        v = sc.rider(15)
         v.time_since_lane_change = SimulatorAdapter.LEFT_SHIFT_COOLDOWN - 0.2
         self.assertEqual(sc.step(), [])
         v.time_since_lane_change = SimulatorAdapter.LEFT_SHIFT_COOLDOWN + 0.2
@@ -434,16 +431,16 @@ class RuleOfThePairTests(LeftShiftBase):
     def test_a_rider_in_the_middle_of_a_lateral_move_waits(self):
         sc = self.scene
         sc.uturner()
-        v = sc.rider(11)
+        v = sc.rider(15)
         v.lane_change_progress = 0.5
         self.assertEqual(sc.step(), [])
 
     def test_a_rider_far_from_the_line_is_not_looked_at(self):
         sc = self.scene
         sc.uturner()
-        v = sc.rider(11, to_line=14.0)
+        v = sc.rider(15, to_line=14.0)
         self.assertEqual(sc.step(), [])
-        self.assertEqual(v.lane, 11)
+        self.assertEqual(v.lane, 15)
 
 
 class JustPastTheLineTests(LeftShiftBase):
@@ -464,16 +461,16 @@ class JustPastTheLineTests(LeftShiftBase):
         # cross zone that begins 5 m ahead of the rider, who has not reached it.
         sc = self.scene
         sc.uturner(kind="car", front=4.5)
-        v = sc.rider_on_connector(10, past=0.8)
+        v = sc.rider_on_connector(11, past=0.8)
         events = sc.step()
         self.assertEqual(len(events), 1)
         self.assertTrue(sc.blocked(v))
         self.assertEqual(v.lane, 9)
-        self.assertEqual(v.lane_change_from, 10)
+        self.assertEqual(v.lane_change_from, 11)
         self.assertEqual(v.road, v.conn_road)
         self.assertAlmostEqual(v.target_lateral_shift, 9 * SUBLANE, places=9)
         self.assertEqual(sc.stats["uturn_left_shift_conn"], 1)
-        self.assertEqual(sc.stats["uturn_left_shift_k-1"], 1)
+        self.assertEqual(sc.stats["uturn_left_shift_k-2"], 1)
         first, last = self.sim._left_corridor(self.sim.roads[v.in_road]["num_lanes"])
         approach_lane = int(round(self.sim._inverse_seam_shift(
             v.in_road, v.conn_road, v.target_lateral_shift) / SUBLANE))
@@ -485,10 +482,10 @@ class JustPastTheLineTests(LeftShiftBase):
         # the probes) and does not move.
         sc = self.scene
         sc.uturner(kind="car", front=4.5)
-        v = sc.rider_on_connector(9, past=0.8)
+        v = sc.rider_on_connector(13, past=0.8)
         self.assertEqual(sc.step(), [])
         self.assertFalse(sc.blocked(v))
-        self.assertEqual(v.lane, 9)
+        self.assertEqual(v.lane, 13)
 
     def test_not_when_it_is_already_well_into_the_box(self):
         # The limit is the rule's own, not the zone's: with the U-turner's body
@@ -499,16 +496,17 @@ class JustPastTheLineTests(LeftShiftBase):
         self.assertLess(3.0, limit)
         self.assertGreater(6.0, limit)
         sc.uturner(kind="car", front=4.5)
-        near = sc.rider_on_connector(10, past=3.0)
-        with self.own_zone_only("SE_SW#10.50:0.35"):
+        near = sc.rider_on_connector(11, past=3.0)
+        band = f"SE_SW#{round(11 * SUBLANE / 0.15) * 0.15:.2f}:0.45"
+        with self.own_zone_only(band):
             self.assertEqual(len(sc.step()), 1)
-        self.assertEqual(near.lane, 9)
+        self.assertEqual(near.lane, 10)
         sc.reset()
         sc.uturner(kind="car", front=4.5)
-        far = sc.rider_on_connector(10, past=6.0)
-        with self.own_zone_only("SE_SW#10.50:0.35"):
+        far = sc.rider_on_connector(11, past=6.0)
+        with self.own_zone_only(band):
             self.assertEqual(sc.step(), [])
-        self.assertEqual(far.lane, 10)
+        self.assertEqual(far.lane, 11)
         self.assertEqual(far.lane_change_progress, 1.0)
 
 
@@ -516,10 +514,10 @@ class SwitchTests(LeftShiftBase):
     def test_off_keeps_todays_behavior(self):
         sc = self.scene
         sc.uturner()
-        v = sc.rider(11)
+        v = sc.rider(15)
         sc.ad.negotiator.p.uturn_left_shift = False
         self.assertEqual(sc.step(), [])
-        self.assertEqual(v.lane, 11)
+        self.assertEqual(v.lane, 15)
         self.assertEqual(v.lane_change_progress, 1.0)
         self.assertNotIn("uturn_left_shift", sc.stats)
 

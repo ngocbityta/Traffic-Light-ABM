@@ -155,7 +155,7 @@ class ThroughRowBandTests(unittest.TestCase):
             lo_n, hi_n = narrow._through_row_band(road, road[:2])
             self.assertEqual(lo_w, 0)
             self.assertEqual(hi_w, hi_n)
-            self.assertLess(hi_w, wide.sim.roads[road]["num_lanes"] - 1)
+            self.assertLess(hi_w, wide.sim._lane_count(road, "motorbike") - 1)
 
 
 if __name__ == "__main__":

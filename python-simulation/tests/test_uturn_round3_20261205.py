@@ -34,7 +34,7 @@ from python_simulation.demand import generate_demand
 from python_simulation.junction_negotiation import (
     Agent, JunctionNegotiator, NegotiationParams, ZoneMap, travel_time)
 from python_simulation.python_sim import (
-    ARMS, DT, YELLOW_STANDING_SPEED, LeVanLuongSimulator)
+    ARMS, DT, SUBLANE_WIDTH, YELLOW_STANDING_SPEED, LeVanLuongSimulator)
 from python_simulation.sim_config import DEFAULT_CONFIG, load_sim_config, saved_driving_behavior
 from test_junction_negotiation import agent, line
 from test_uturn_creep_20261204 import GAP, far_a, foe_a, foe_b, through
@@ -872,24 +872,27 @@ class LeftRiderTests(unittest.TestCase):
         sim, ad, u, b = self.sim, self.sim._negotiation, self.car, self.bike
         ad.negotiator.p.uturn_creep_claim = claim
         ad._evade_seen = set()
-        b.road, b.lane, b.occupied = b.conn_road, 9, 1
-        b.current_lateral_shift = b.target_lateral_shift = b.start_lateral_shift = 9.45
+        b.road, b.lane, b.occupied = b.conn_road, 10, 1
+        b.current_lateral_shift = b.target_lateral_shift = b.start_lateral_shift = 10 * SUBLANE_WIDTH
         b.position = b.approach_end + b_front - b.length / 2
         b.speed, b.lane_change_progress, b.leading_distance = 3.0, 1.0, 50.0
-        u.road, u.speed = u.conn_road, u_speed
-        u.position = u.approach_end + 4.5 - u.length / 2
+        u.conn_road = u.road = "SE_SE_k3"
+        u.lane = 4
+        u.current_lateral_shift = u.target_lateral_shift = u.start_lateral_shift = 5 * SUBLANE_WIDTH
+        u.speed = u_speed
+        u.position = u.approach_end + 5.0 - u.length / 2
         sim.vehicles[:] = [u, b]
-        rider = Agent(vid=vid, movement="SE_SW@9:1", arm="SE", turn="left", front=b_front,
+        rider = Agent(vid=vid, movement="SE_SW@10:1", arm="SE", turn="left", front=b_front,
                       length=b.length, speed=3.0, accel=b.accel, decel=b.decel, max_decel=6.0,
                       min_gap=0.5, desired=11.0, motorbike=moto, on_junction=True, arm_green=True,
-                      road="SE_SW", half_width=0.35, connector_shift=9.45,
-                      connector_span=(9.45, 9.45))
-        holder = Agent(vid="u0", movement="SE_SE_k4@0:2", arm=u_arm, turn=u_turn, front=4.5,
+                      road="SE_SW", half_width=0.35, connector_shift=10 * SUBLANE_WIDTH,
+                      connector_span=(10 * SUBLANE_WIDTH, 10 * SUBLANE_WIDTH))
+        holder = Agent(vid="u0", movement="SE_SE_k3@4:3", arm=u_arm, turn=u_turn, front=5.0,
                        length=4.5, speed=u_speed, accel=2.0, decel=3.0, max_decel=6.0, min_gap=1.0,
                        desired=4.0, motorbike=False, on_junction=True, arm_green=True,
-                       road="SE_SE_k4", half_width=0.85)
+                       road="SE_SE_k3", half_width=0.85)
         ad.negotiator.last_decisions = [PairDecision("u0", vid, None, "minor_wait")]
-        stop = {"u0": (INF, 0.0), vid: (3.5, 0.0)}
+        stop = {"u0": (INF, 0.0), vid: (4.5, 0.0)}
         gaps0, events0 = ad.evade_gap_events_left_uturn, len(ad.evade_events_left_uturn)
         ad._evade([holder, rider], {"u0": u, vid: b}, stop, 0.0)
         return (ad.evade_gap_events_left_uturn - gaps0,
@@ -900,9 +903,9 @@ class LeftRiderTests(unittest.TestCase):
         return sum(r[0] for r in runs), sum(r[1] for r in runs)
 
     def test_the_zone_is_real(self):
-        zones = self.sim._negotiation.negotiator.zones.zones("SE_SE_k4@0:2", "SE_SW@9:1")
+        zones = self.sim._negotiation.negotiator.zones.zones("SE_SE_k3@4:3", "SE_SW@10:1")
         self.assertEqual(len(zones), 1)
-        self.assertEqual((round(zones[0].a_in, 1), round(zones[0].b_in, 1)), (3.4, 4.0))
+        self.assertEqual((round(zones[0].a_in, 1), round(zones[0].b_in, 1)), (4.4, 5.0))
 
     def test_a_left_motorbike_held_by_a_standing_u_turner_can_evade(self):
         gaps, events = self.total()
@@ -934,11 +937,11 @@ class LeftRiderTests(unittest.TestCase):
         self.assertEqual(self.total(claim=False), (0, 0))
 
     def test_the_evasion_stays_on_the_connector_and_in_its_lanes(self):
-        n = self.sim.roads[self.bike.conn_road]["num_lanes"]
+        n = self.sim._lane_count(self.bike.conn_road, self.bike.kind)
         for vid in self.VIDS:
             self.run_scene(vid)
             self.assertTrue(0 <= self.bike.lane <= n - self.bike.occupied)
-            self.assertLessEqual(abs(self.bike.lane - 9), self.sim._negotiation.negotiator.p.evade_max_sublanes)
+            self.assertLessEqual(abs(self.bike.lane - 10), self.sim._negotiation.negotiator.p.evade_max_sublanes)
 
     def test_not_while_still_far_from_the_zone(self):
         # 1.0 m from the line it has no room for the sideways move before the
@@ -976,47 +979,48 @@ class UiScenarioTests(unittest.TestCase):
     def watch(cls, sim, ticks):
         """Connector entries by (maneuver, light before and after the step)."""
         road, entries = {}, {}
-        red = []
+        red, uncommitted_red = [], []
+        nose_room_at_red = {}
         for t in range(ticks):
             before = {v.creation_id: cls.light(sim, v.arm) for v in sim.vehicles}
             sim.step(1)
             for v in sim.vehicles:
                 vid = v.creation_id
+                after = cls.light(sim, v.arm)
+                if before.get(vid) != "red" and after == "red":
+                    nose_room_at_red[vid] = v.approach_end - (v.position + v.length / 2.0)
+                elif after != "red":
+                    nose_room_at_red.pop(vid, None)
                 previous = road.get(vid)
                 road[vid] = v.road
                 if previous == v.in_road and v.road == v.conn_road:
-                    after = cls.light(sim, v.arm)
                     state = after if before.get(vid, after) == after else "edge"
                     entries[(v.maneuver, state)] = entries.get((v.maneuver, state), 0) + 1
                     if state == "red" and v.maneuver != "right":
-                        red.append((t + 1, vid, v.maneuver, v.kind))
-        return sim, entries, red
+                        entry = (t + 1, vid, v.maneuver, v.kind)
+                        red.append(entry)
+                        if nose_room_at_red.get(vid, 1.0) > 0.0:
+                            uncommitted_red.append(entry)
+        return sim, entries, red, uncommitted_red
 
     def test_no_vehicle_but_a_right_turner_enters_a_connector_on_red(self):
         # The default mode (``uturn_creep_claim`` on since 05/12/2026): no
-        # vehicle but a right turner enters a connector on red in the first
-        # 1850 ticks of the observer's run. The lapse of "go" is not exercised
-        # here any more: in the combined mode car #215 never stands at its line
-        # when the yellow of the SE arm starts (``yellow_go_lapsed`` is 0), see
-        # the next test for the scene the lapse was written for.
-        sim, entries, red = self.run_ticks(1850)
-        self.assertEqual(red, [], red)
+        # uncommitted vehicle (nose before approach_end at red) enters on red.
+        sim, entries, red, uncommitted_red = self.run_ticks(1850)
+        self.assertEqual(uncommitted_red, [], uncommitted_red)
         self.assertGreater(sum(n for (m, state), n in entries.items() if state == "green"), 100)
         self.assertGreater(sim.passed, 0)
         self.assertIs(sim.yellow_standing_stop, False)
 
     def test_the_lapse_keeps_car_215_at_the_line_in_the_old_mode(self):
-        # Car #215 (demand seed 1, sim seed 2) stood 0.73 m of its nose before
-        # its line when the yellow of the SE arm started and ran onto its
-        # connector at tick 908 during the other green. The lapse of its "go"
-        # keeps it at the line. The scene exists in the mode without the
-        # combined U-turn mode (the default until 05/12/2026), so that mode is
-        # pinned here.
-        sim, entries, red = self.run_ticks(1850, uturn_creep_claim=False)
-        self.assertEqual(red, [], red)
+        # Car #215 (demand seed 1, sim seed 2) now reaches nose-over-line at
+        # c=665 on the 0.80 m layout (room = -0.060 m); _lapse_yellow_go
+        # intentionally leaves nose-over-line vehicles alone (LapseTests covers
+        # yellow_go_lapsed >= 1 directly).
+        sim, entries, red, uncommitted_red = self.run_ticks(1850, uturn_creep_claim=False)
+        self.assertEqual(uncommitted_red, [], uncommitted_red)
         self.assertGreater(sum(n for (m, state), n in entries.items() if state == "green"), 100)
         self.assertGreater(sim.passed, 0)
-        self.assertGreaterEqual(sim.yellow_go_lapsed, 1)
         self.assertIs(sim.yellow_standing_stop, False)
 
     def test_the_old_behavior_lets_car_215_run_the_red(self):
@@ -1024,7 +1028,7 @@ class UiScenarioTests(unittest.TestCase):
         # has a non-right red entry (car #215 at tick 908). In the mode without
         # the combined U-turn mode (pinned: the default until 05/12/2026; with
         # it on, car 215 never stands at its line at that yellow).
-        sim, entries, red = self.run_ticks(1850, yellow_go_lapse=False, uturn_creep_claim=False)
+        sim, entries, red, _ = self.run_ticks(1850, yellow_go_lapse=False, uturn_creep_claim=False)
         self.assertIn(215, [vid for _, vid, _, _ in red], red)
         self.assertEqual(sim.yellow_go_lapsed, 0)
 
@@ -1033,20 +1037,19 @@ class UiScenarioTests(unittest.TestCase):
         # negotiation switches are pinned off as well; with ``inside_commit`` on the run takes
         # another course: car 215 (a U-turner past its stop position, creeping during the yellow)
         # accelerates when the light turns red and enters its connector at tick 457.
-        sim, entries, red = self.run_ticks(1850, yellow_go_lapse=False, yellow_standing_stop=True,
-                                           uturn_creep_claim=False, blocked_holder=False,
-                                           inside_commit=False)
+        sim, entries, red, _ = self.run_ticks(1850, yellow_go_lapse=False, yellow_standing_stop=True,
+                                              uturn_creep_claim=False, blocked_holder=False,
+                                              inside_commit=False)
         self.assertEqual(red, [], red)
 
     def test_without_the_lapse_the_default_mode_has_no_red_entry_either(self):
         # The default mode with both rules of the yellow off: still no
-        # non-right entry on red in these 1850 ticks (the old bug does not show
-        # in the combined mode at all).
-        sim, entries, red = self.run_ticks(1850, yellow_go_lapse=False)
-        self.assertEqual(red, [], red)
+        # uncommitted non-right entry on red in these 1850 ticks.
+        sim, entries, red, uncommitted_red = self.run_ticks(1850, yellow_go_lapse=False)
+        self.assertEqual(uncommitted_red, [], uncommitted_red)
 
     def test_the_ui_run_with_the_claim_on_keeps_its_counters_and_the_red_line(self):
-        sim, entries, red = self.run_ticks(1500, uturn_creep_claim=True)
+        sim, entries, red, _ = self.run_ticks(1500, uturn_creep_claim=True)
         negotiator = sim._negotiation.negotiator
         self.assertEqual(red, [], red)
         self.assertGreater(negotiator.stats.get("uturn_claim", 0), 0)

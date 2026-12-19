@@ -31,11 +31,11 @@ class LeVanLuongTests(unittest.TestCase):
 
     def test_geometry_and_empty_network_phase(self):
         roads = road_lengths()
-        # 4 approaches, 4 exits, 12 connectors, 23 U-turn connectors (one
-        # per arm and exit offset k, 30/11/2026) and 8 swing connectors that
+        # 4 approaches, 4 exits, 12 connectors, 24 U-turn connectors (one
+        # per arm and exit offset k, 30/11/2026) and 12 swing connectors that
         # only a retargeted U-turner uses (04/12/2026).
-        self.assertEqual(len(roads), 51)
-        self.assertEqual(sum(1 for r in roads.values() if r.get("swing")), 8)
+        self.assertEqual(len(roads), 56)
+        self.assertEqual(sum(1 for r in roads.values() if r.get("swing")), 12)
         self.assertEqual({roads[f"{arm}_in"]["kind"] for arm in ("NE", "SE", "SW", "NW")},
                          {"approach"})
         # Fixed plan without yellow under default all_red=0.0 (50 s LVL, 40 s HDT).
@@ -101,8 +101,9 @@ class LeVanLuongTests(unittest.TestCase):
                     sim2._create_vehicle(arm, direction, bool(int(car)), int(lane), 40)
                     self.assertEqual(sim2._route_target_lane(sim2.vehicles[0]), int(lane))
                     if direction == "left":
+                        kind = ("motorbike", "car", "heavy")[int(car)]
                         self.assertGreaterEqual(int(lane),
-                            sim2.roads[f"{arm}_in"]["num_lanes"] - (2 if int(car) else 1) - 2)
+                            sim2._lane_count(f"{arm}_in", kind) - sim2._occupied[kind] - 2)
 
     def test_adjacent_car_and_bike_use_physical_side_gap(self):
         sim = LeVanLuongSimulator(flow_per_approach=0)
@@ -111,7 +112,7 @@ class LeVanLuongTests(unittest.TestCase):
         car, bike = sim.vehicles
         car.position = bike.position = 20.0
         # Place bike laterally close enough (e.g. mid-lane-change) to intrude into car's clearance envelope.
-        bike.current_lateral_shift = 2.5 * SUBLANE_WIDTH - 1.1
+        bike.current_lateral_shift = (2 + (car.occupied - 1) / 2.0) * SUBLANE_WIDTH - 1.1
         lane_maps = {"NE_in": [[] for _ in range(sim.roads["NE_in"]["num_lanes"])]}
         sim._neighbor_road_state = {id(car): ("NE_in", 20.0),
                                     id(bike): ("NE_in", 20.0)}
@@ -263,7 +264,7 @@ class LeVanLuongTests(unittest.TestCase):
         road, _ = sim._road_state(rear)
         self.assertEqual(road, "NW_NE")
         self.assertLess(rear.lane + rear.occupied,
-                        sim.roads[road]["num_lanes"] + 1)
+                        sim._lane_count(road, rear.kind) + 1)
         self.assertAlmostEqual(rear.current_lateral_shift,
                                rear.lane * SUBLANE_WIDTH)
 
@@ -589,7 +590,7 @@ class LeVanLuongTests(unittest.TestCase):
                 road = sim._road_state(vehicle)[0]
                 self.assertGreaterEqual(vehicle.lane, 0)
                 self.assertLessEqual(vehicle.lane + vehicle.occupied,
-                                     sim.roads[road]["num_lanes"])
+                                     sim._lane_count(road, vehicle.kind))
 
 if __name__ == "__main__":
     unittest.main()

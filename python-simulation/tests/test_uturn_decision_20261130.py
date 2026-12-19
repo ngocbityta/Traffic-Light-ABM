@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from python_simulation.junction_negotiation import (
     Agent, JunctionNegotiator, NegotiationParams, PathSample, ZoneMap, follow_decel,
     travel_time)
-from python_simulation.python_sim import LeVanLuongSimulator, turn_lane_bounds
+from python_simulation.python_sim import SUBLANE_WIDTH, LeVanLuongSimulator, turn_lane_bounds
 from python_simulation.sim_config import load_sim_config
 from test_junction_negotiation import PATHS, agent, line, zmap
 
@@ -144,8 +144,8 @@ class CommitPointTests(unittest.TestCase):
 # 6-11 and 13.
 # ---------------------------------------------------------------------------
 OPP = {"NE": "SW", "SW": "NE", "SE": "NW", "NW": "SE"}
-BODY = {1: 0.35, 2: 0.85}
-BAND = {1: 0.45, 2: 1.45}
+BODY = {1: 0.35, 3: 0.85}
+BAND = {1: 0.45, 3: 1.45}
 _REAL = {}
 
 
@@ -170,11 +170,11 @@ def uturn_option(arm, occ, e):
     return next(o for o in real()._uturn_options[arm, occ] if o["e"] == e)
 
 
-def real_uturner(arm="NE", occ=2, e=5, front=12.88, speed=0.0, vid="9", wait=0.0, **kw):
+def real_uturner(arm="NE", occ=3, e=4, front=12.88, speed=0.0, vid="9", wait=0.0, **kw):
     """U-turner on the real connector with the data the adapter would give."""
     sim = real()
     o = uturn_option(arm, occ, e)
-    shift = round((o["conn_lane"] + (occ - 1) / 2) * 1.05, 6)
+    shift = round((o["conn_lane"] + (occ - 1) / 2) * SUBLANE_WIDTH, 6)
     profile = sim._curve_profile(o["road"], shift)
     base = dict(
         vid=vid, movement=sim._negotiation._band_id(o["road"], shift, shift, BAND[occ]),
@@ -197,7 +197,7 @@ def real_through(arm, sub, d_in, u, speed=11.1, vid="1", occ=1, **kw):
     neg = sim._negotiation.negotiator
     conn = f"{OPP[arm]}_{arm}"
     lane = sim.roads[conn]["num_lanes"] - 1 - sub
-    shift = round((lane + (occ - 1) / 2) * 1.05, 6)
+    shift = round((lane + (occ - 1) / 2) * SUBLANE_WIDTH, 6)
     mv = sim._negotiation._band_id(conn, shift, shift, BAND[occ])
     zone = [z for z in neg.zones.zones(u.movement, mv) if z.kind != "diverge"][0]
     base = dict(vid=vid, movement=mv, arm=OPP[arm], turn="through", front=zone.b_in - d_in,
@@ -315,10 +315,10 @@ class DriverDrawTests(unittest.TestCase):
 
 
 class GeometryTests(unittest.TestCase):
-    MERGE_S = {"NE": (14.9, 16.5, 18.05, 19.65, 21.25, 22.85),
-               "SW": (15.75, 17.3, 18.9, 20.5, 22.1, 23.7),
-               "SE": (6.5, 8.05, 9.65, 11.2, 12.8),
-               "NW": (6.6, 8.2, 9.8, 11.35, 12.95)}
+    MERGE_S = {"NE": (15.05, 16.25, 17.45, 18.65, 19.9, 21.1),
+               "SW": (15.9, 17.1, 18.3, 19.5, 20.75, 21.95),
+               "SE": (6.5, 7.65, 8.85, 10.1),
+               "NW": (6.6, 7.8, 9.0, 10.25)}
 
     def test_b_merge_points(self):
         adapter = real()._negotiation
@@ -326,7 +326,10 @@ class GeometryTests(unittest.TestCase):
             for k, expected in enumerate(values):
                 self.assertAlmostEqual(adapter._merge_point(f"{arm}_{arm}_k{k}"), expected,
                                        delta=0.1, msg=(arm, k))
-        self.assertAlmostEqual(adapter._merge_point("NW_NW_k6"), 16.15, delta=0.1)
+        self.assertAlmostEqual(adapter._merge_point("SE_SE_k6"), 13.7, delta=0.1)
+        self.assertAlmostEqual(adapter._merge_point("SE_SE_k8"), 16.15, delta=0.1)
+        self.assertAlmostEqual(adapter._merge_point("NW_NW_k6"), 13.85, delta=0.1)
+        self.assertAlmostEqual(adapter._merge_point("NW_NW_k8"), 16.3, delta=0.1)
 
     def test_b_relations_over_every_option_and_corridor_position(self):
         sim = real()
@@ -340,20 +343,19 @@ class GeometryTests(unittest.TestCase):
             n_conn = sim.roads[conn]["num_lanes"]
             for o in options:
                 u = real_uturner(arm, occ, o["e"])
-                for focc in (1, 2):
+                for focc in (1, 3):
                     first, last = turn_lane_bounds(n_in, focc, "through")
                     shift_lane = n_conn - n_in
                     for lane in range(max(0, first + shift_lane), last + shift_lane + 1):
-                        shift = round((lane + (focc - 1) / 2) * 1.05, 6)
+                        shift = round((lane + (focc - 1) / 2) * SUBLANE_WIDTH, 6)
                         mv = sim._negotiation._band_id(conn, shift, shift, BAND[focc])
                         f = agent("f", mv, 0.0, 5.0, "through", OPP[arm],
                                   half_width=BODY[focc], motorbike=focc == 1)
                         for z in neg.zones.zones(u.movement, mv):
                             if z.kind != "diverge":
                                 count[neg._uturn_relation(u, f, z)] += 1
-        # 06/12/2026: a car draws its exit from the central pool (one pair
-        # either side of the middle), so the relations shift outwards with it.
-        self.assertEqual(dict(count), {"same": 46, "beside": 8, "swept": 41, "cross": 6})
+        # Central pool (e = 3, 4, 5) with W = 0.80 m and car occ = 3.
+        self.assertEqual(dict(count), {"same": 60, "beside": 4, "swept": 34, "cross": 6})
 
     def test_adapter_gives_uturners_merge_point_and_scale(self):
         cfg = load_sim_config()
@@ -411,26 +413,24 @@ class WorkedExampleTests(unittest.TestCase):
         return {f.vid: path[i] for i, (q, f) in enumerate(items) if i in path}
 
     def test_c_times_gaps_and_braking(self):
-        # Since 06/12/2026 the car exiting at sublane 5 of NE starts two sublanes
-        # off the median (j = 2, connector NE_NE_k3, radius 8.6 m): it stands at
-        # 12.88 m and merges at 19.65 m.
-        self.assertAlmostEqual(self.u.front, 12.88, delta=0.05)
-        self.assertAlmostEqual(self.u.merge_s, 19.65, delta=0.1)
+        # Since 06/12/2026 the car exiting at sublane 4 of NE starts two sublanes
+        # off the median (j = 2, connector NE_NE_k2) at W = 0.80 m: it stands at
+        # 12.77 m and merges at 17.45 m.
+        self.assertAlmostEqual(self.u.front, 12.77, delta=0.05)
+        self.assertAlmostEqual(self.u.merge_s, 17.45, delta=0.1)
         # The speed of the car's U-turn is the cap of its path. With ``curve_kinematics_fix``
-        # that is the local curvature with a 3 % ripple margin: 4.81 m/s (the +-4 m window,
-        # what the switch off still gives: 5.03).
+        # that is the local curvature with a 3 % ripple margin: 5.56 m/s (the +-4 m window,
+        # what the switch off still gives: 5.65).
         sim = real()
-        o = uturn_option("NE", 2, 5)
-        shift = round((o["conn_lane"] + 0.5) * 1.05, 6)
+        o = uturn_option("NE", 3, 4)
+        shift = round((o["conn_lane"] + (3 - 1) / 2) * SUBLANE_WIDTH, 6)
         window = LeVanLuongSimulator(seed=1, flow_per_approach=0, curve_kinematics_fix=False)
         self.assertAlmostEqual(self.u.desired, min(sim._curve_profile(o["road"], shift)[0]), places=9)
-        self.assertAlmostEqual(min(window._curve_profile(o["road"], shift)[0]), 5.03, delta=0.02)
-        self.assertAlmostEqual(self.u.desired, 4.81, delta=0.02)
-        # Times and braking of the worked example at that speed; the swept case is a motorbike
-        # in sublane 4 crossing the U-turner's sweep, the crossing one is in sublane 3. The
-        # near foe (24 m) still needs more than the 3 m/s2 floor.
-        cases = ((3, 45.0, "cross", 4.49, -0.43, 0.67), (4, 38.0, "swept", 5.07, -1.65, 1.80),
-                 (5, 45.0, "same", 4.14, 0.49, 0.92), (5, 24.0, "same", 4.14, -1.40, 3.43))
+        self.assertAlmostEqual(min(window._curve_profile(o["road"], shift)[0]), 5.65, delta=0.02)
+        self.assertAlmostEqual(self.u.desired, 5.56, delta=0.02)
+        # Times and braking of the worked example at that speed and W = 0.80 m.
+        cases = ((3, 45.0, "swept", 4.93, -0.87, 1.04), (4, 38.0, "same", 4.11, 0.01, 1.32),
+                 (5, 45.0, "same", 4.11, 0.56, 0.87), (5, 24.0, "same", 4.11, -1.34, 3.43))
         for sub, d_in, relation, t_u, tg, b_req in cases:
             f, z = real_through("NE", sub, d_in, self.u)
             self.assertEqual(self.neg._uturn_relation(self.u, f, z), relation, sub)
@@ -442,9 +442,9 @@ class WorkedExampleTests(unittest.TestCase):
     def test_c_probabilities_and_decisions(self):
         self.draw(0.30)
         for foes, expected in (
-                (((3, 45.0), (4, 38.0), (5, 45.0)), (0.0002, 0.0025)),
-                (((4, 38.0), (5, 45.0)), (0.0002, 0.0025)),
-                (((5, 45.0),), (0.1001, 0.5851))):
+                (((3, 45.0), (4, 38.0), (5, 45.0)), (0.0020, 0.0248)),
+                (((4, 38.0), (5, 45.0)), (0.0256, 0.2496)),
+                (((5, 45.0),), (0.1183, 0.6297))):
             for wait, p_expected in zip((0.0, 20.0), expected):
                 self.neg = fresh_negotiator()
                 self.draw(0.30)
@@ -657,8 +657,8 @@ class BesideTests(unittest.TestCase):
     def setUp(self):
         self.neg = fresh_negotiator()
         self.neg._driver_draw = lambda vid: 0.5
-        self.u = real_uturner("NE", 1, 2, front=1.0, speed=0.0)
-        self.f, self.zone = real_through("NE", 3, 15.0, self.u, occ=1)
+        self.u = real_uturner("SE", 1, 2, front=1.0, speed=0.0)
+        self.f, self.zone = real_through("SE", 3, 15.0, self.u, occ=1)
         self.u.front = self.zone.a_in - 1.0  # at its decision point
 
     def run_decide(self):
@@ -676,8 +676,8 @@ class BesideTests(unittest.TestCase):
         for who in ("u", "f"):
             neg = fresh_negotiator()
             neg._driver_draw = lambda vid: 0.5
-            u = real_uturner("NE", 1, 2, front=1.0)
-            f, z = real_through("NE", 3, 15.0, u, occ=1)
+            u = real_uturner("SE", 1, 2, front=1.0)
+            f, z = real_through("SE", 3, 15.0, u, occ=1)
             u.front = z.a_in - 1.0
             moving = u if who == "u" else f
             moving.connector_span = (moving.connector_shift, moving.connector_shift + 0.5)
@@ -687,13 +687,13 @@ class BesideTests(unittest.TestCase):
             self.assertLess(stop[u.vid][0], math.inf)
 
     def test_g_a_through_car_in_sublane_3_is_not_beside(self):
-        car, zone = real_through("NE", 3, 15.0, self.u, occ=2, vid="car")
+        car, zone = real_through("SE", 3, 15.0, self.u, occ=3, vid="car")
         self.assertNotEqual(self.neg._uturn_relation(self.u, car, zone), "beside")
 
     def test_g_flag_off_keeps_the_pair(self):
         neg = fresh_negotiator(uturn_gap_v2=False)
-        u = real_uturner("NE", 1, 2, front=1.0)
-        f, z = real_through("NE", 3, 15.0, u, occ=1)
+        u = real_uturner("SE", 1, 2, front=1.0)
+        f, z = real_through("SE", 3, 15.0, u, occ=1)
         u.front = z.a_in - 1.0
         neg._driver_draw = lambda vid: 0.5
         neg.decide([u, f], now=0.0)

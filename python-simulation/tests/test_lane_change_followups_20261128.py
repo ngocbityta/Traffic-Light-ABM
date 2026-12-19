@@ -119,30 +119,37 @@ class HeavyMergeRollTests(unittest.TestCase):
         arm = "NW"   # red at the start (phase LVL)
         self.assertFalse(sim._arm_is_green(arm))
         lanes = sim.roads[f"{arm}_in"]["num_lanes"]
-        sim._create_vehicle(arm, "left", "car", 8, 30)
+        car_occ = sim._occupied["car"]
+        heavy_occ = sim._occupied["heavy"]
+        car_lane = turn_lane_bounds(lanes, car_occ, "left")[0]
+        car_shift = _centre(car_lane, car_occ)
+        sim._create_vehicle(arm, "left", "car", car_lane, 30)
         lead = sim.vehicles[-1]
         stop = sim._stop_position(lead)
         cars = []
         for k in range(3):
             if k:
-                sim._create_vehicle(arm, "left", "car", 8, 30)
+                sim._create_vehicle(arm, "left", "car", car_lane, 30)
             car = sim.vehicles[-1]
-            _place(car, stop - 5.5 * k, 8, shift=9.53)
+            _place(car, stop - 5.5 * k, car_lane, shift=car_shift)
             cars.append(car)
         tail = cars[-1]
-        sim._create_vehicle(arm, "through", "heavy", 5, 30)
+        through_last = turn_lane_bounds(lanes, heavy_occ, "through")[1]
+        truck_lane = through_last + 1
+        sim._create_vehicle(arm, "through", "heavy", truck_lane, 30)
         truck = sim.vehicles[-1]
-        self.assertEqual(truck.occupied, 3)
+        self.assertEqual(truck.occupied, heavy_occ)
         self.assertGreater(truck.wheelbase, 0.0)
-        through_last = turn_lane_bounds(lanes, 3, "through")[1]
-        self.assertLess(through_last, 5)
-        _place(truck, tail.position + 3.24, 5, shift=7.05)
+        self.assertLess(through_last, truck_lane)
+        truck_shift = _centre(truck_lane + 1, heavy_occ) + 0.65 * (
+            _centre(truck_lane, heavy_occ) - _centre(truck_lane + 1, heavy_occ))
+        _place(truck, tail.position + 3.24, truck_lane, shift=truck_shift)
         truck.rear_axle = None
         truck.front_axle_s = float("nan")
         sim._commit_axles()
-        _start_change(truck, 6, 0.35, 7.05)
-        truck.start_lateral_shift = _centre(6, 3)
-        truck.target_lateral_shift = _centre(5, 3)
+        _start_change(truck, truck_lane + 1, 0.35, truck_shift)
+        truck.start_lateral_shift = _centre(truck_lane + 1, heavy_occ)
+        truck.target_lateral_shift = _centre(truck_lane, heavy_occ)
         truck.lateral_duration = 2.3
         truck.merge_wait = 20.0
         start = truck.position

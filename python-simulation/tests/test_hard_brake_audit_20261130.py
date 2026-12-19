@@ -1,5 +1,6 @@
 """One-tick stops found by the 30/11/2026 audit (> 8 m/s^2 in a tick)."""
-from python_simulation.python_sim import LeVanLuongSimulator, DT
+from python_simulation.python_sim import LeVanLuongSimulator, DT, SUBLANE_WIDTH
+from python_simulation.vehicle_geometry import LATERAL_CLEARANCE, polygons_overlap
 from test_lane_change_followups_20261128 import _place
 
 
@@ -32,11 +33,17 @@ def test_opening_gap_is_held_not_restored_in_one_tick():
 
 
 def test_closing_gap_still_keeps_the_road_clearance():
-    # A slower leader: the follower may not close in below the clearance.
+    # A slower leader: bodies must never overlap, and while still laterally
+    # aligned the follower may not close in below the clearance.
     sim, follower, leader = _pair(8.0, 2.0, 6.0)
     for _ in range(30):
         sim.step(1)
-        assert _bumper_gap(sim, follower, leader) >= 0.0
+        assert not any(polygons_overlap(a, b)
+                       for a in sim._body_polygons(follower)
+                       for b in sim._body_polygons(leader))
+        if (abs(follower.current_lateral_shift - leader.current_lateral_shift) <
+                follower.half_width + leader.half_width + LATERAL_CLEARANCE):
+            assert _bumper_gap(sim, follower, leader) >= 0.0
 
 
 def test_overlapping_bodies_get_the_full_clearance():
@@ -69,9 +76,9 @@ def test_standing_car_does_not_slide_sideways_on_an_optional_change():
     car.lane_change_from = 4
     car.lane = 5
     car.start_lateral_shift = car.current_lateral_shift
-    car.target_lateral_shift = car.current_lateral_shift + 1.05
+    car.target_lateral_shift = car.current_lateral_shift + SUBLANE_WIDTH
     car.lane_change_progress = 0.4
-    car.current_lateral_shift += 1.05 * (3 * 0.4 ** 2 - 2 * 0.4 ** 3)  # Bezier profile
+    car.current_lateral_shift += SUBLANE_WIDTH * (3 * 0.4 ** 2 - 2 * 0.4 ** 3)  # Bezier profile
     car.lateral_duration = 2.0
     for _ in range(5):
         position, shift = car.position, car.current_lateral_shift
@@ -106,8 +113,8 @@ def test_road_guard_never_throws_a_body_alongside_backwards():
     _place(bike, 59.4, 3, shift=car.current_lateral_shift - (0.85 + 0.35 + 0.05))
     # Walking its bike over from sublane 2 (half-way through the change).
     bike.lane_change_from = 2
-    bike.start_lateral_shift = 2 * 1.05
-    bike.target_lateral_shift = 3 * 1.05
+    bike.start_lateral_shift = 2 * SUBLANE_WIDTH
+    bike.target_lateral_shift = 3 * SUBLANE_WIDTH
     bike.lane_change_progress = 0.4
     start = {car.creation_id: car.position, bike.creation_id: bike.position}
     sim._resolve_road_conflicts(start)

@@ -32,11 +32,11 @@ class ParameterTests(unittest.TestCase):
         self.assertAlmostEqual(heavy["speed_sd"], car["speed_sd"] / 2)
 
     def test_sublanes_follow_body_width(self):
-        self.assertEqual(OCCUPIED, {"motorbike": 1, "car": 2, "heavy": 3})
+        self.assertEqual(OCCUPIED, {"motorbike": 1, "car": 3, "heavy": 4})
         sim = LeVanLuongSimulator(flow_per_approach=0)
         sim._create_vehicle("NE", "through", "heavy", 3, 50)
         v = sim.vehicles[0]
-        self.assertEqual((v.kind, v.occupied, v.length), ("heavy", 3, 9.0))
+        self.assertEqual((v.kind, v.occupied, v.length), ("heavy", 4, 9.0))
         self.assertAlmostEqual(2 * v.half_width, DEFAULT_VEHICLE_PARAMS["heavy"]["width"])
         self.assertLessEqual(2 * v.half_width, v.occupied * SUBLANE_WIDTH)
         self.assertEqual((v.accel, v.decel, v.gap, v.headway), (1.25, 2.7, 1.0, 1.5))
@@ -218,7 +218,7 @@ class BehaviourTests(unittest.TestCase):
         for road in ("NE_NW", "SW_SE", "NW_SW"):
             lane = sim._heavy_right_lane[road]
             self.assertIsNotNone(lane)
-            shift = (lane + 1) * SUBLANE_WIDTH
+            shift = (lane + (sim._occupied["heavy"] - 1) / 2.0) * SUBLANE_WIDTH
             self.assertGreaterEqual(sim._path_min_radius(road, shift), 11.55)
 
     def test_heavy_vehicles_take_curves_slower(self):
@@ -273,7 +273,7 @@ class OutputTests(unittest.TestCase):
         self.assertTrue((data["is_car"][heavy] == 1).all())
         self.assertTrue(abs(data["half_width"][heavy].min() - 1.225) < 1e-9)
         names = [str(n) for n in data["movement_names"]]
-        code = next(i for i, n in enumerate(names) if n.endswith(":3"))
+        code = next(i for i, n in enumerate(names) if n.endswith(f":{OCCUPIED['heavy']}"))
         self.assertAlmostEqual(ssm._movement_half_width(data, code), 1.225)
         self.assertTrue(ssm._movement_is_car(data, code))
         pairs = ssm.rear_end_pairs(data)

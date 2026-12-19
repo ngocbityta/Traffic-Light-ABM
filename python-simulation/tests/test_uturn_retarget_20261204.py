@@ -36,34 +36,36 @@ from python_simulation.sim_config import DEFAULT_CONFIG, load_sim_config, saved_
 from test_junction_negotiation import agent
 from test_uturn_creep_20261204 import creep_neg, foe_a, through
 
-MOTORBIKE, CAR = 1, 2
+MOTORBIKE, CAR = 1, 3
 R_P = 6.4          # design radius of the swing connectors (scripts/build_layout.py)
-# The 8 swing connectors (arm, k, delta): (j0, e). Nothing below e = 2 at NE and SW.
-# They stay in the layout but no car uses them since 06/12/2026: the exit is
-# drawn from the central pool instead of the outer lanes they approached.
-SWING = {"NE_NE_k1_s1": ("NE", 1, 1, 0, 2),
-         "SE_SE_k2_s1": ("SE", 2, 1, 2, 5), "SE_SE_k0_s2": ("SE", 0, 2, 2, 4),
+# The 12 swing connectors (arm, k, delta): (j0, e).
+SWING = {"NE_NE_k2_s1": ("NE", 2, 1, 0, 3),
+         "NE_NE_k0_s2": ("NE", 0, 2, 0, 2),
+         "NE_NE_k0_s1": ("NE", 0, 1, 1, 2),
+         "SE_SE_k6_s1": ("SE", 6, 1, 1, 8),
+         "SE_SE_k4_s2": ("SE", 4, 2, 1, 7),
+         "SE_SE_k4_s1": ("SE", 4, 1, 2, 7),
+         "SE_SE_k2_s2": ("SE", 2, 2, 2, 6),
          "SW_SW_k1_s1": ("SW", 1, 1, 0, 2),
-         "NW_NW_k4_s1": ("NW", 4, 1, 1, 6), "NW_NW_k2_s2": ("NW", 2, 2, 1, 5),
-         "NW_NW_k2_s1": ("NW", 2, 1, 2, 5), "NW_NW_k0_s2": ("NW", 0, 2, 2, 4)}
+         "NW_NW_k6_s1": ("NW", 6, 1, 1, 8),
+         "NW_NW_k4_s2": ("NW", 4, 2, 1, 7),
+         "NW_NW_k4_s1": ("NW", 4, 1, 2, 7),
+         "NW_NW_k2_s2": ("NW", 2, 2, 2, 6)}
 # Retarget ladder of every (arm, type, start sublane j0): connector ids from the
 # farthest exit to the nearest.
 LADDERS = {
     ("NE", MOTORBIKE, 0): ["k3", "k2", "k1", "k0"],
-    # Cars start from j0 = 2 on every arm since 06/12/2026 and their exits are
-    # the central pool, so the ladder is the three normal connectors of the
-    # pool; no swing rung remains.
-    ("NE", CAR, 2): ["k4", "k3", "k2"],
+    ("NE", CAR, 2): ["k3", "k2", "k1"],
     ("SE", MOTORBIKE, 0): ["k3", "k2", "k1", "k0"],
-    ("SE", CAR, 2): ["k2", "k1", "k0"],
+    ("SE", CAR, 2): ["k3", "k2", "k1"],
     ("SW", MOTORBIKE, 0): ["k3", "k2", "k1", "k0"],
     ("SW", CAR, 2): ["k3", "k2", "k1"],
     ("NW", MOTORBIKE, 0): ["k3", "k2", "k1", "k0"],
-    ("NW", CAR, 2): ["k2", "k1", "k0"],
+    ("NW", CAR, 2): ["k3", "k2", "k1"],
 }
-# SHA-256 of the 43 features of roads.geojson that are not swing connectors (the
-# 20 original ones and the 23 connectors of 29/11/2026), sorted keys.
-BASE_ROADS_DIGEST = "0c4bb21b1d0c7e25f9458d850dcd3a131ebaa0773af2138b96c91959caee724f"
+# SHA-256 of the 44 features of roads.geojson that are not swing connectors (the
+# 20 original ones and the 24 connectors), sorted keys.
+BASE_ROADS_DIGEST = "cdd664df96b25cdcf6a8a237098edf73c122a571dc4d8ecf24891c7b6ff1c3ba"
 SCRIPTS = ROOT.parents[1] / "scripts"
 
 
@@ -130,7 +132,7 @@ class LayoutTests(unittest.TestCase):
 
     def test_old_features_are_untouched(self):
         old = [f for f in self.features if "swing" not in f["properties"]]
-        self.assertEqual(len(old), 43)
+        self.assertEqual(len(old), 44)
         digest = hashlib.sha256(json.dumps(old, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
         self.assertEqual(digest, BASE_ROADS_DIGEST)
         # ... and the new properties ``k`` and ``swing`` are only on connectors.
@@ -147,10 +149,10 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual((props["kind"], props["turn"], props["arm"], props["to_arm"],
                               props["k"], props["swing"], props["j0"]),
                              ("connector", "uturn", arm, arm, k, delta, j0))
-            # A narrow road made for cars: two sublanes, the car in its only lane.
-            self.assertEqual((props["num_lanes"], props["width"]), (2, 2.1), ident)
+            # A narrow road made for cars: three sublanes, the car in its only lane.
+            self.assertEqual((props["num_lanes"], props["width"]), (3, 2.4), ident)
             road = sim.roads[ident]
-            self.assertEqual((road["num_lanes"], road["swing"], road["j0"]), (2, delta, j0))
+            self.assertEqual((sim._lane_count(ident, "motorbike"), road["swing"], road["j0"]), (3, delta, j0))
             self.assertEqual(uturn_connector_id(arm, k), ident.rsplit("_s", 1)[0])
             # The car: sublane j' = j0 + delta of the arc of connector k, exit e = j' + k.
             self.assertEqual(j0 + delta + k, e, ident)
@@ -206,7 +208,8 @@ class LadderTests(unittest.TestCase):
                 self.assertEqual(exits, sorted(set(exits), reverse=True), (arm, occupied, j0))
                 for o in rungs:
                     self.assertEqual(o["j"], j0)
-                    self.assertEqual(o["lane"], sim.roads[f"{arm}_in"]["num_lanes"] - occupied - j0)
+                    kind = "motorbike" if occupied == 1 else "car"
+                    self.assertEqual(o["lane"], sim._lane_count(f"{arm}_in", kind) - occupied - j0)
                     self.assertEqual(o.get("swing", 0), int(sim.roads[o["road"]].get("swing", 0)))
                     if "swing" in o:
                         self.assertEqual(int(sim.roads[o["road"]]["j0"]), j0)
@@ -221,7 +224,7 @@ class LadderTests(unittest.TestCase):
             for o in options:
                 self.assertIs(ladders[o["j"]][[r["e"] for r in ladders[o["j"]]].index(o["e"])], o)
         # Exits of the draw (swing options excluded): SE cars use the pool.
-        self.assertEqual([o["e"] for o in sim._uturn_options["SE", CAR]], [2, 3, 4])
+        self.assertEqual([o["e"] for o in sim._uturn_options["SE", CAR]], [3, 4, 5])
 
     def test_same_draws_with_and_without_the_switch(self):
         draws = []
@@ -229,7 +232,7 @@ class LadderTests(unittest.TestCase):
             sim = LeVanLuongSimulator(seed=5, flow_per_approach=0, uturn_retarget=retarget)
             draws.append([(arm, kind, sim._draw_uturn_option(arm, kind, sim._uturn_options[arm, occupied])["e"])
                           for _ in range(40) for arm in ARMS
-                          for kind, occupied in (("motorbike", 1), ("car", 2))
+                          for kind, occupied in (("motorbike", MOTORBIKE), ("car", CAR))
                           if (arm, occupied) in sim._uturn_options])
         self.assertEqual(draws[0], draws[1])
         self.assertGreater(len(draws[0]), 100)
@@ -247,12 +250,12 @@ class LadderTests(unittest.TestCase):
                     sim.vehicles.clear()
                     self.assertEqual((v.conn_road, v.uturn_k, v.uturn_exit, v.lane),
                                      (o["road"], o["k"], o["e"], o["lane"]))
-                    n_conn = sim.roads[o["road"]]["num_lanes"]
-                    n_out = sim.roads[v.out_road]["num_lanes"]
+                    n_conn = sim._lane_count(o["road"], kind)
+                    n_out = sim._lane_count(v.out_road, kind)
                     if "swing" in o:
                         self.assertEqual(o["conn_lane"], n_conn - occupied)   # alone in its road
                     else:
-                        self.assertEqual(o["conn_lane"], n_conn - occupied - o["j"])
+                        self.assertEqual(o["conn_lane"], n_out - occupied - o["e"])
                     self.assertEqual(sim._mapped_lane(v, v.lane, v.in_road, v.conn_road), o["conn_lane"])
                     # The exit sublane counted from the median is e = j + delta + k.
                     exit_lane = sim._mapped_lane(v, o["conn_lane"], v.conn_road, v.out_road)
@@ -291,7 +294,7 @@ class LadderTests(unittest.TestCase):
             for o in rungs:
                 if "swing" not in o:
                     continue
-                shift = (o["conn_lane"] + 0.5) * SUBLANE_WIDTH
+                shift = (o["conn_lane"] + (CAR - 1) / 2.0) * SUBLANE_WIDTH
                 caps, scales = sim._curve_profile(o["road"], shift)
                 self.assertLess(max(scales), 1.3, o["road"])
                 self.assertGreater(min(scales), 0.8, o["road"])
@@ -323,23 +326,23 @@ class RetargetTests(unittest.TestCase):
                       if o["road"] == road_id(arm, tail))
         return make_uturner(sim, arm, kind, option)
 
-    def test_se_car_k2_then_k1_then_k0_and_no_further(self):
+    def test_se_car_k3_then_k2_then_k1_and_no_further(self):
         sim = self.sim
-        v = self.new("SE", "car", "k2")
+        v = self.new("SE", "car", "k3")
         lane, position = v.lane, v.position
-        self.assertEqual((v.uturn_exit, v.uturn_want), (4, 4))
-        expected = (("SE_SE_k1", 1, 3), ("SE_SE_k0", 0, 2))
+        self.assertEqual((v.uturn_exit, v.uturn_want), (5, 5))
+        expected = (("SE_SE_k2", 2, 4), ("SE_SE_k1", 1, 3))
         for conn, k, e in expected:
             option = sim._retarget_uturn(v)
             self.assertEqual(option["road"], conn)
             self.assertEqual((v.conn_road, v.uturn_k, v.uturn_exit), (conn, k, e))
             # The wanted exit is kept, the start sublane never changes.
-            self.assertEqual((v.uturn_want, v.lane, v.position, v.road), (4, lane, position, "SE_in"))
+            self.assertEqual((v.uturn_want, v.lane, v.position, v.road), (5, lane, position, "SE_in"))
             self.assertEqual(v.connector_end, v.approach_end + sim.roads[conn]["length"])
             self.assertEqual(v.route_end, v.connector_end + sim.roads[v.out_road]["length"])
             self.assertEqual(sim._uturn_option(v), option)
         self.assertIsNone(sim._retarget_uturn(v))      # the nearest option: nothing beyond
-        self.assertEqual(v.conn_road, "SE_SE_k0")
+        self.assertEqual(v.conn_road, "SE_SE_k1")
 
     def test_motorbike_goes_to_a_smaller_k(self):
         sim = self.sim
@@ -396,8 +399,8 @@ class RetargetTests(unittest.TestCase):
             neg.retarget_requests = {str(v.creation_id)}
             adapter.hold[v.creation_id] = 2.4
             adapter._retarget({str(v.creation_id): v})
-        self.assertEqual(v.conn_road, "SE_SE_k0")
-        self.assertEqual(neg.stats["uturn_retarget"], 3)
+        self.assertEqual(v.conn_road, "SE_SE_k1")
+        self.assertEqual(neg.stats["uturn_retarget"], 2)
         self.assertEqual(adapter.hold[v.creation_id], 2.4)
 
     def test_the_negotiator_sees_the_new_band(self):
@@ -488,7 +491,7 @@ class PhaseThreeTests(unittest.TestCase):
     def run_car(self, retarget, want):
         with tempfile.TemporaryDirectory():
             sim = LeVanLuongSimulator(seed=1, flow_per_approach=0, uturn_retarget=retarget)
-            option = sim._uturn_ladders["SE", CAR][2][-1]           # k0: exit e = 2
+            option = sim._uturn_ladders["SE", CAR][2][-1]           # k1: exit e = 3
             v = make_uturner(sim, "SE", "car", option)
             v.uturn_want = want
             n_out = sim.roads["SE_out"]["num_lanes"]
@@ -504,9 +507,9 @@ class PhaseThreeTests(unittest.TestCase):
             return sim, v, n_out, first, lanes
 
     def test_it_moves_towards_its_wanted_lane(self):
-        sim, v, n_out, first, lanes = self.run_car(True, 6)
-        self.assertEqual(first, n_out - CAR - v.uturn_exit)            # it leaves the connector on e = 2
-        wanted = n_out - CAR - 6                                       # sublane index of e = 6
+        sim, v, n_out, first, lanes = self.run_car(True, 9)
+        self.assertEqual(first, n_out - CAR - v.uturn_exit)            # it leaves the connector on e = 3
+        wanted = n_out - CAR - 9                                       # sublane index of e = 9
         self.assertEqual(wanted, 0)
         self.assertGreater(len(lanes), 5)
         self.assertEqual(lanes[-1], wanted, lanes)
@@ -515,11 +518,11 @@ class PhaseThreeTests(unittest.TestCase):
         self.assertEqual(sim.passed, 1)
 
     def test_without_the_switch_it_keeps_its_lane(self):
-        sim, v, n_out, first, lanes = self.run_car(False, 6)
+        sim, v, n_out, first, lanes = self.run_car(False, 9)
         self.assertEqual(set(lanes), {first})
 
     def test_nothing_to_do_when_it_already_has_its_wanted_exit(self):
-        sim, v, n_out, first, lanes = self.run_car(True, 2)
+        sim, v, n_out, first, lanes = self.run_car(True, 3)
         self.assertEqual(set(lanes), {first})
 
     def test_a_blocked_move_is_never_forced(self):
@@ -577,9 +580,9 @@ class ObserverYawTests(unittest.TestCase):
 
     def test_yaw_on_the_tightest_connector_is_small(self):
         sim = LeVanLuongSimulator(seed=1, flow_per_approach=0, uturn_retarget=True)
-        tight = self.max_yaw(sim, "k0")
+        tight = self.max_yaw(sim, "k1")
         sim = LeVanLuongSimulator(seed=1, flow_per_approach=0, uturn_retarget=True)
-        normal = self.max_yaw(sim, "k2")
+        normal = self.max_yaw(sim, "k3")
         self.assertLess(tight, 0.3)           # inside the cone the observer allows a car
         self.assertLess(tight, normal + 0.1)
 

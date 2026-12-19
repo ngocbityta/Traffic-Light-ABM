@@ -214,6 +214,52 @@ class ObserverUiStaticContract(unittest.TestCase):
         self.assertIn("return colors['ALL-RED']", self.html)
         self.assertIn("['NONE','ALL-RED','ALL_RED','RED'].includes(phase)", self.html)
 
+    @unittest.skipUnless(shutil.which("node"), "Node.js is needed for the BRT paint geometry test")
+    def test_brt_exit_paint_starts_after_the_actual_crosswalk(self):
+        harness = r'''const fs=require('fs'),assert=require('node:assert/strict');
+const html=fs.readFileSync(0,'utf8'),source=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+const parseStart=source.indexOf(' function parseRoads(');
+const parseEnd=source.indexOf(' function updateBaseTransform(',parseStart);
+const {parseRoads,parseAreas,fitExitBrtPaint}=new Function('SUBLANE_W','BRT_CROSSWALK_CLEARANCE',
+  source.slice(parseStart,parseEnd)+'return {parseRoads,parseAreas,fitExitBrtPaint};')(
+    Number(source.match(/\bSUBLANE_W=([.\d]+)/)[1]),
+    Number(source.match(/\bBRT_CROSSWALK_CLEARANCE=([.\d]+)/)[1]));
+const folder='python-simulation/simulation/python_simulation/includes/';
+const load=name=>JSON.parse(fs.readFileSync(folder+name+'.geojson','utf8'));
+const roads=parseRoads(load('roads')),areas=parseAreas(load('areas'));
+const coordinatesBefore=roads.map(r=>JSON.stringify(r.coordinates));
+const ringsBefore=roads.map(r=>JSON.stringify(r.brtRing));
+fitExitBrtPaint(roads,[]);
+assert.deepEqual(roads.map(r=>JSON.stringify(r.brtRing)),ringsBefore);
+fitExitBrtPaint(roads,areas);
+assert.deepEqual(roads.map(r=>JSON.stringify(r.coordinates)),coordinatesBefore,
+  'painting must not move any driving coordinate');
+const expectedGaps={NE_out:7.92,SW_out:4.34};
+assert.equal(roads.filter(r=>r.kind==='exit'&&r.brtWidth>0).length,2);
+for(const [i,r] of roads.entries()){
+  if(!(r.id in expectedGaps)){
+    assert.equal(JSON.stringify(r.brtRing),ringsBefore[i],r.id+' paint moved unexpectedly');
+    continue;
+  }
+  const [x,y]=r.coordinates[0],[tx,ty]=r.vTangents[0];
+  const along=([a,b])=>(a-x)*tx+(b-y)*ty;
+  const across=([a,b])=>(a-x)*ty-(b-y)*tx;
+  const crosswalk=areas.filter(a=>a.arm===r.arm&&a.kind==='crosswalk').flatMap(a=>a.coordinates[0]);
+  assert.ok(crosswalk.length>0,r.id+' crosswalk is required');
+  const outerEdge=Math.max(...crosswalk.map(along));
+  assert.ok(Math.abs(-outerEdge-expectedGaps[r.id])<.04,r.id+' old seam gap changed');
+  const paintStart=Math.min(...r.brtRing.map(along));
+  // This separating axis guarantees zero crosswalk overlap for the whole band.
+  assert.ok(paintStart>outerEdge,r.id+' paints over the crosswalk');
+  assert.ok(paintStart-outerEdge<.03,r.id+' band still starts too far away');
+  assert.ok(r.brtEdge.every(pt=>Math.abs(across(pt)-3.2)<1e-8),r.id+' band width changed');
+}'''
+        result = subprocess.run(
+            ["node", "-e", harness], input=self.html, encoding="utf-8",
+            cwd=HTML_PATH.parents[2], capture_output=True, timeout=10, check=False
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     @unittest.skipUnless(shutil.which("node"), "Node.js is needed for mocked DOM interaction tests")
     def test_controls_with_mocked_dom_canvas_and_api(self):
         harness = r'''const fs=require('fs'),vm=require('vm'),assert=require('assert');

@@ -23,10 +23,10 @@ class LeftTurnGroupTests(unittest.TestCase):
         return vehicle
 
     def test_queue_forms_a_row_then_departs_from_the_exposed_side(self):
-        bikes = [self.place("NE", "left", "motorbike", 4, front)
+        bikes = [self.place("NE", "left", "motorbike", 9, front)
                  for front in (25.5, 22.4, 19.3)]
         for i in range(5):
-            self.place("SW", "through", "car", 6, 23.0 - 5.7 * i)
+            self.place("SW", "through", "car", 5, 23.0 - 5.7 * i)
         self.sim.step(35)
         row = sorted(bikes, key=lambda b: b.current_lateral_shift)
         for a, b in zip(row, row[1:]):
@@ -64,23 +64,26 @@ class LeftTurnGroupTests(unittest.TestCase):
         self.assertEqual(follower.lane_change_progress, 1.0)
 
     def test_car_uses_a_pocket_wide_enough_for_its_body(self):
-        self.place("NE", "left", "car", 3, 19.0)
-        follower = self.place("NE", "left", "car", 3, 13.0)
+        # Two 3-sublane cars need 6 sublanes side-by-side (kept at 5 globally
+        # so opposing SE_SW / NW_NE left-turn rows stay conflict-free).
+        self.sim._negotiation.negotiator.p.left_row_width = 6
+        self.place("NE", "left", "car", 9, 19.0)
+        follower = self.place("NE", "left", "car", 9, 13.0)
         self.sim.step(1)
-        self.assertGreaterEqual(abs(follower.lane - 3), 2)
+        self.assertGreaterEqual(abs(follower.lane - 9), follower.occupied)
         self.assertLess(follower.lane_change_progress, 1.0)
 
     def test_stopped_approach_queue_uses_the_legal_width_at_red(self):
         bikes = []
         for distance in (0, 3, 6):
-            self.sim._create_vehicle("SE", "left", "motorbike", 10, 30)
+            self.sim._create_vehicle("SE", "left", "motorbike", 14, 30)
             bike = self.sim.vehicles[-1]
             bike.position = self.sim._stop_position(bike) - distance
             bike.speed = 0.0
             bike.time_since_lane_change = 10.0
             bikes.append(bike)
         self.sim.step(35)
-        self.assertEqual({b.lane for b in bikes}, {9, 10, 11})
+        self.assertEqual({b.lane for b in bikes}, {13, 14, 15})
         for b in bikes:
             self.assertEqual(b.road, b.in_road)
             self.assertAlmostEqual(b.position, self.sim._stop_position(b), delta=0.2)
@@ -94,10 +97,10 @@ class GroupReactionTests(unittest.TestCase):
         row = []
         for i in range(5):
             movement = f"S_W@{i}"
-            paths[movement] = line((10, i * 1.05), (-10, i * 1.05))
+            paths[movement] = line((10, i * SUBLANE_WIDTH), (-10, i * SUBLANE_WIDTH))
             row.append(Agent(str(i), movement, "S", "left", 8.6, 1.9, 0,
                              2, 3, 6, 0.5, 10, True, True, True,
-                             connector_shift=i * 1.05))
+                             connector_shift=i * SUBLANE_WIDTH))
         negotiator = JunctionNegotiator(ZoneMap(paths.__getitem__))
         foe = Agent("foe", "N_S", "N", "through", 21, 7, 0, 2, 3, 6,
                     0.5, 10, False, True, True)

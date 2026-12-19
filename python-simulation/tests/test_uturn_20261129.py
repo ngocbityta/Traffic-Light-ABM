@@ -26,38 +26,35 @@ from python_simulation.junction_negotiation import JunctionNegotiator, Negotiati
 from python_simulation.sim_config import load_sim_config
 from python_simulation.python_sim import (ARMS, DEFAULT_UTURN_RATIO, ROOT, SUBLANE_WIDTH,
                                           LeVanLuongSimulator, road_lengths,
-                                          turn_lane_bounds, uturn_car_exit_pool,
-                                          uturn_connector_id, uturn_exit_weights)
+                                          traffic_sublanes, turn_lane_bounds,
+                                          uturn_car_exit_pool, uturn_connector_id,
+                                          uturn_exit_weights)
 from test_junction_negotiation import PATHS, agent, line, zmap
 
-OCC = {"motorbike": 1, "car": 2}
-# Connector offsets k of each arm (spec 11.3): 23 connectors in all.
-CONNECTOR_KS = {"NE": [0, 1, 2, 3, 4, 5], "SE": [0, 1, 2, 3, 4],
-                "SW": [0, 1, 2, 3, 4, 5], "NW": [0, 1, 2, 3, 4, 6]}
-# Sublanes of the approach and the exit of each arm.
-N_IN = {"NE": 12, "SE": 12, "SW": 12, "NW": 11}
-N_OUT = {"NE": 12, "SE": 8, "SW": 11, "NW": 9}
-# Feasible exits (e, j, k) of each type and arm (06/12/2026). Motorbikes:
-# e = 0..3 from j = 0. Cars: the central lane pool, one pair either side of
-# the middle of the outgoing road (edges reserved for motorbikes), drawn
-# uniformly; all start from j = 2 (``UTURN_CAR_MIN_START``) and there is no
-# minimum-radius gate. NE: 12 lanes, centre e = 5; SE: 8 lanes, centre e = 3;
-# SW: 11 lanes, centre e = 4; NW: 9 lanes, centre e = 3.
+OCC = {"motorbike": 1, "car": 3}
+# Connector offsets k of each arm: 24 connectors in all.
+CONNECTOR_KS = {"NE": [0, 1, 2, 3, 4, 5], "SE": [0, 1, 2, 3, 6, 8],
+                "SW": [0, 1, 2, 3, 4, 5], "NW": [0, 1, 2, 3, 6, 8]}
+# Sublanes of the approach and the exit of each arm (mixed traffic for cars,
+# physical carriageway for motorbikes).
+N_IN = {"NE": 12, "SE": 16, "SW": 12, "NW": 15}
+N_OUT = {"NE": 12, "SE": 12, "SW": 12, "NW": 12}
+N_IN_PHYS = {"NE": 16, "SE": 16, "SW": 16, "NW": 15}
+N_OUT_PHYS = {"NE": 16, "SE": 12, "SW": 16, "NW": 12}
+# Feasible exits (e, j, k) of each type and arm. Motorbikes: e = 0..3 from j = 0.
+# Cars: the central lane pool, one strip either side of the middle of the
+# mixed outgoing road (n_out = 12, occ = 3, e_c = 4 -> e = 3, 4, 5; k = 1, 2, 3).
 MOTO_OPTIONS = [(e, 0, e) for e in range(4)]
-CAR_OPTIONS = {"NE": [(4, 2, 2), (5, 2, 3), (6, 2, 4)],
-               "SE": [(2, 2, 0), (3, 2, 1), (4, 2, 2)],
+CAR_OPTIONS = {"NE": [(3, 2, 1), (4, 2, 2), (5, 2, 3)],
+               "SE": [(3, 2, 1), (4, 2, 2), (5, 2, 3)],
                "SW": [(3, 2, 1), (4, 2, 2), (5, 2, 3)],
-               "NW": [(2, 2, 0), (3, 2, 1), (4, 2, 2)]}
+               "NW": [(3, 2, 1), (4, 2, 2), (5, 2, 3)]}
 # Reversed-order pairs (j1 - j2)(e1 - e2) < 0 whose crossing has no zone of
-# kind "cross": ZoneMap merges it into one longer zone. Each is
-# (e, j, occupied). Cars now occupy the central pools, so only the motorbike
-# at e = 3 against the car at e = 2 on the narrow arms remains.
-ABSORBED = {"NE": [], "SW": [],
-            "SE": [((3, 0, "1"), (2, 2, "2"))],
-            "NW": [((3, 0, "1"), (2, 2, "2"))]}
+# kind "cross": ZoneMap merges it into one longer zone.
+ABSORBED = {"NE": [], "SW": [], "SE": [], "NW": []}
 # SHA-256 of the 20 original (non U-turn) road features, sorted keys: they must
 # never change when the U-turn connectors are regenerated.
-OLD_ROADS_DIGEST = "c7d54e7463fc8287b9d78c366b4e28fc92d7c6658596030fbf89a1f54890c89b"
+OLD_ROADS_DIGEST = "0ca0ce9dab278dea7f58afd5520613019ccf393e34494f606d39045ceb913e57"
 # Seed/horizon pairs verified to match the three-movement demand stream
 # bit-for-bit when p_uturn == 0.0 (cross-platform: avoids OS libm float diffs).
 THREE_MOVEMENT_CASES = ((12, 200), (1001, 3000))
@@ -112,13 +109,14 @@ class LayoutTests(unittest.TestCase):
                  for arm in ARMS}
         self.assertEqual(found, CONNECTOR_KS)
         self.assertEqual(sum(r.get("turn") == "uturn" and not r.get("swing")
-                             for r in roads.values()), 23)
+                             for r in roads.values()), 24)
         for arm, ks in CONNECTOR_KS.items():
             for k in ks:
                 road = roads[uturn_connector_id(arm, k)]
                 self.assertEqual((road["kind"], road["turn"], road["arm"], road["to_arm"]),
                                  ("connector", "uturn", arm, arm))
-                self.assertEqual(road["num_lanes"], min(N_IN[arm], N_OUT[arm] - k))
+                self.assertEqual(self.sim._lane_count(uturn_connector_id(arm, k), "motorbike"),
+                                 min(N_IN_PHYS[arm], N_OUT_PHYS[arm] - k))
         self.assertEqual(uturn_connector_id("NE", 3), "NE_NE_k3")
         # No connector of the former two-per-arm layout is left.
         self.assertFalse({"NE_NE", "NE_NE_m"} & set(roads))
@@ -131,7 +129,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(digest, OLD_ROADS_DIGEST)
         ks = [f["properties"]["k"] for f in features if f["properties"].get("turn") == "uturn"
               and "swing" not in f["properties"]]
-        self.assertEqual(len(ks), 23)
+        self.assertEqual(len(ks), 24)
 
     def test_gama_copy_has_no_uturn_features(self):
         # The GAMA model has no U-turns: build_layout.py filters them out of
@@ -150,9 +148,11 @@ class LayoutTests(unittest.TestCase):
                 self.assertEqual([(o["e"], o["j"], o["k"]) for o in options], expected, (arm, kind))
                 for o in options:
                     self.assertEqual(o["road"], uturn_connector_id(arm, o["k"]))
-                    n_conn = self.sim.roads[o["road"]]["num_lanes"]
-                    self.assertEqual(o["conn_lane"], n_conn - OCC[kind] - o["j"])
-                    self.assertEqual(o["lane"], o["conn_lane"] + N_IN[arm] - n_conn)
+                    n_conn = self.sim._lane_count(o["road"], kind)
+                    n_in = self.sim._lane_count(f"{arm}_in", kind)
+                    n_out = self.sim._lane_count(f"{arm}_out", kind)
+                    self.assertEqual(o["conn_lane"], n_out - OCC[kind] - o["e"])
+                    self.assertEqual(o["lane"], n_in - OCC[kind] - o["j"])
         # Heavy vehicles have no option.
         self.assertNotIn(("NE", self.sim._occupied["heavy"]), self.sim._uturn_options)
 
@@ -184,13 +184,13 @@ class LayoutTests(unittest.TestCase):
     def test_car_pool_and_motorbike_radii(self):
         sim = self.sim
         for arm in ARMS:
-            self.assertEqual([o["e"] for o in sim._uturn_options[arm, 2]],
-                             uturn_car_exit_pool(N_OUT[arm], 2), arm)
+            self.assertEqual([o["e"] for o in sim._uturn_options[arm, 3]],
+                             uturn_car_exit_pool(N_OUT[arm], 3), arm)
         # Motorbike on its nearest exit: med / 2 + W / 2.
-        moto_radius = {"NE": 4.425, "SE": 1.775, "SW": 4.475, "NW": 1.825}
+        moto_radius = {"NE": 4.35, "SE": 1.65, "SW": 4.40, "NW": 1.70}
         for arm in ARMS:
             o = sim._uturn_options[arm, 1][0]
-            n = sim.roads[o["road"]]["num_lanes"]
+            n = sim._lane_count(o["road"], "motorbike")
             self.assertAlmostEqual(sim._path_min_radius(o["road"], (n - 1) * SUBLANE_WIDTH),
                                    moto_radius[arm], delta=0.1)
 
@@ -235,9 +235,11 @@ class LayoutTests(unittest.TestCase):
                     v = sim.vehicles[-1]
                     self.assertEqual((v.uturn_k, v.uturn_exit, v.conn_road), (o["k"], o["e"], o["road"]))
                     self.assertEqual(v.lane, o["lane"])
-                    n_conn = sim.roads[v.conn_road]["num_lanes"]
-                    n_out = sim.roads[v.out_road]["num_lanes"]
-                    self.assertEqual(n_conn, min(N_IN[arm], n_out - o["k"]))
+                    n_conn = sim._lane_count(v.conn_road, kind)
+                    n_out = sim._lane_count(v.out_road, kind)
+                    n_out_phys = sim._lane_count(v.out_road, "motorbike")
+                    self.assertLessEqual(n_conn, min(n_out, n_out_phys - o["k"]))
+                    self.assertGreaterEqual(n_conn, min(n_out, n_out_phys - o["k"]) - 1)
                     conn_lane = sim._mapped_lane(v, v.lane, v.in_road, v.conn_road)
                     self.assertEqual(conn_lane, o["conn_lane"])
                     # Connector lane l -> exit lane l (not aligned at the median).
@@ -376,10 +378,11 @@ class DemandTests(unittest.TestCase):
                 kind = kind_from_draw(rng.random(), 0.85, 0.03)
                 occupied = OCCUPIED[kind]
                 turn_name = ("left", "right", "through")[turn]
+                n_in = traffic_sublanes(roads[f"{arm}_in"], kind)
                 minimum, maximum = (
-                    (0, roads[f"{arm}_in"]["num_lanes"] - occupied)
+                    (0, n_in - occupied)
                     if turn_name == "through"
-                    else turn_lane_bounds(roads[f"{arm}_in"]["num_lanes"], occupied, turn_name)
+                    else turn_lane_bounds(n_in, occupied, turn_name)
                 )
                 lane = rng.randrange(minimum, maximum + 1)
                 kind_params = DEFAULT_VEHICLE_PARAMS[kind]
@@ -411,8 +414,9 @@ class DemandTests(unittest.TestCase):
         self.assertTrue(0.055 < len(uturns) / len(rows) < 0.08, len(uturns) / len(rows))
         roads = road_lengths()
         for _, origin, kind, _, _, lane in uturns:
-            occupied = OCCUPIED[("motorbike", "car", "heavy")[kind]]
-            lo, hi = turn_lane_bounds(roads[f"{ARMS[origin]}_in"]["num_lanes"], occupied, "left")
+            kind_name = ("motorbike", "car", "heavy")[kind]
+            occupied = OCCUPIED[kind_name]
+            lo, hi = turn_lane_bounds(traffic_sublanes(roads[f"{ARMS[origin]}_in"], kind_name), occupied, "left")
             self.assertTrue(lo <= lane <= hi)
 
     def test_validation(self):
@@ -442,13 +446,13 @@ class SimulatorTests(unittest.TestCase):
                     self.assertEqual(roads, [f"{arm}_in", option["road"], f"{arm}_out"], msg)
                     self.assertEqual(v.uturn_exit, option["e"])
                     # Lane from the right curb on the exit: n_out - e - occupied.
-                    self.assertEqual(exit_lane, N_OUT[arm] - option["e"] - OCC[kind], msg)
+                    self.assertEqual(exit_lane, sim._lane_count(f"{arm}_out", kind) - option["e"] - OCC[kind], msg)
                     self.assertLess(excess, CAP_TOLERANCE, msg)
                     self.assertEqual(sim.uturns_rerouted, 0)
                     self.assertEqual(sum(sim.snapshot()["uturn_exit_counts"].values()), 1)
         # The farthest exit really is farther than the nearest.
         sim, *_ = single_run("NE", 1, exit_draw=0.999999)
-        self.assertEqual(list(sim.snapshot()["uturn_exit_counts"]), ["NE:car:e6"])
+        self.assertEqual(list(sim.snapshot()["uturn_exit_counts"]), ["NE:car:e5"])
 
     def test_heavy_vehicles_turn_left_instead(self):
         sim, roads, *_ = single_run("NE", 2)

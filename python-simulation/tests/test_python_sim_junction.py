@@ -1,7 +1,7 @@
 import unittest
 
 from python_simulation.junction_conflicts import ConflictMap
-from python_simulation.python_sim import LeVanLuongSimulator
+from python_simulation.python_sim import SUBLANE_WIDTH, LeVanLuongSimulator
 
 
 class JunctionIntegrationTests(unittest.TestCase):
@@ -38,7 +38,7 @@ class JunctionIntegrationTests(unittest.TestCase):
                     with self.subTest(seam=f"{old}->{new}", lane=lane):
                         self.assertEqual(sim._mapped_lane(vehicle, lane, old, new),
                                          min(lane, sim.roads[new]["num_lanes"] - vehicle.occupied))
-                        shift = lane * 1.05
+                        shift = lane * SUBLANE_WIDTH
                         along, new_shift = sim._continuous_seam_pose(old, new, shift)
                         self.assertAlmostEqual(new_shift, shift, delta=0.05)
                         self.assertAlmostEqual(along, 0.0, delta=0.05)

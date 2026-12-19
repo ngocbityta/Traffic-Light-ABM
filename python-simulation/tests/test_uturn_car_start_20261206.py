@@ -12,12 +12,12 @@ import unittest
 from python_simulation.python_sim import (UTURN_CAR_MIN_START, LeVanLuongSimulator,
                                           uturn_car_exit_pool)
 
-CAR, MOTO = 2, 1
-N_OUT = {"NE": 12, "SE": 8, "SW": 11, "NW": 9}
-CAR_OPTIONS = {"NE": [(4, 2, 2), (5, 2, 3), (6, 2, 4)],
-               "SE": [(2, 2, 0), (3, 2, 1), (4, 2, 2)],
+CAR, MOTO = 3, 1
+N_OUT = {"NE": 12, "SE": 12, "SW": 12, "NW": 12}
+CAR_OPTIONS = {"NE": [(3, 2, 1), (4, 2, 2), (5, 2, 3)],
+               "SE": [(3, 2, 1), (4, 2, 2), (5, 2, 3)],
                "SW": [(3, 2, 1), (4, 2, 2), (5, 2, 3)],
-               "NW": [(2, 2, 0), (3, 2, 1), (4, 2, 2)]}
+               "NW": [(3, 2, 1), (4, 2, 2), (5, 2, 3)]}
 
 
 class StartTests(unittest.TestCase):

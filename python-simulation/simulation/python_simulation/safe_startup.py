@@ -16,6 +16,11 @@ import hashlib
 import math
 from typing import Hashable, Iterable
 
+if __package__:
+    from .vehicle_geometry import LATERAL_CLEARANCE
+else:
+    from vehicle_geometry import LATERAL_CLEARANCE
+
 
 @dataclass(frozen=True)
 class StartupVehicle:
@@ -179,7 +184,7 @@ class SafeStartupScheduler:
                         continue
                     if v.lateral_shift is not None and lead.lateral_shift is not None:
                         overlaps = (abs(lead.lateral_shift - v.lateral_shift) <
-                                    v.half_width + lead.half_width + 0.1)
+                                    v.half_width + lead.half_width + LATERAL_CLEARANCE)
                     else:
                         overlaps = (v.sublane < lead.sublane + lead.occupied and
                                     lead.sublane < v.sublane + v.occupied)

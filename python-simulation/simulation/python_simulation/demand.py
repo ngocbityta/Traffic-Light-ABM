@@ -9,7 +9,7 @@ from pathlib import Path
 from .python_sim import (ARMS, DEFAULT_HEAVY_RATIO, DEFAULT_UTURN_RATIO,
                          DEFAULT_VEHICLE_PARAMS, DT,
                          VEHICLE_KINDS, kind_from_draw, occupied_sublanes,
-                         road_lengths, turn_lane_bounds, vehicle_kind)
+                         road_lengths, traffic_sublanes, turn_lane_bounds, vehicle_kind)
 
 # Sublanes occupied by each vehicle type at its default width.
 OCCUPIED = {kind: occupied_sublanes(DEFAULT_VEHICLE_PARAMS[kind]["width"])
@@ -30,13 +30,20 @@ def normalize_requested_lane(roads, arm, is_car, turn, lane):
             (isinstance(is_car, str) and is_car not in VEHICLE_KINDS)):
         raise ValueError("Invalid arm, vehicle type, or turn")
     road = roads[f"{arm}_in"]
-    occupied = OCCUPIED[vehicle_kind(is_car)]
-    maximum = road["num_lanes"] - occupied
-    if isinstance(lane, bool) or not isinstance(lane, int) or not 0 <= lane <= maximum:
-        raise ValueError(f"Invalid requested lane {lane!r} for {arm} (valid: 0..{maximum})")
+    kind = vehicle_kind(is_car)
+    occupied = OCCUPIED[kind]
+    lanes = traffic_sublanes(road, kind)
+    maximum = lanes - occupied
+    original_max = road.get("physical_num_lanes", road["num_lanes"]) - occupied
+    if (isinstance(lane, bool) or not isinstance(lane, int) or maximum < 0
+            or not 0 <= lane <= original_max):
+        raise ValueError(f"Invalid requested lane {lane!r} for {arm} (valid: 0..{original_max})")
+    # A historical file may name a physically valid lane now reserved for
+    # BRT. Keep the original CSV value, but map it to mixed traffic at spawn.
+    lane = min(lane, maximum)
     if turn == 2:
         return lane
-    minimum, maximum = turn_lane_bounds(road["num_lanes"], occupied,
+    minimum, maximum = turn_lane_bounds(lanes, occupied,
                                         ("left", "right", "through", "uturn")[turn])
     return min(max(lane, minimum), maximum)
 
@@ -150,9 +157,9 @@ def generate_demand(path, seed, horizon, flow_per_approach=2400.0,
             kind = kind_from_draw(rng.random(), motorbike_ratio, heavy_ratio)
             occupied = OCCUPIED[kind]
             turn_name = ("left", "right", "through", "uturn")[turn]
-            minimum, maximum = ((0, roads[f"{arm}_in"]["num_lanes"] - occupied)
-                                if turn_name == "through" else turn_lane_bounds(
-                                    roads[f"{arm}_in"]["num_lanes"], occupied, turn_name))
+            lanes = traffic_sublanes(roads[f"{arm}_in"], kind)
+            minimum, maximum = ((0, lanes - occupied) if turn_name == "through"
+                                else turn_lane_bounds(lanes, occupied, turn_name))
             lane = rng.randrange(minimum, maximum + 1)
             kind_params = DEFAULT_VEHICLE_PARAMS[kind]
             speed = max(1.0, rng.gauss(kind_params["speed_mean"], kind_params["speed_sd"]))

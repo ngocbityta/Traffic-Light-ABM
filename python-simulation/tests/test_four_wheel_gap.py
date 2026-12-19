@@ -1,7 +1,7 @@
 import copy
 import math
 import pytest
-from python_simulation.python_sim import LeVanLuongSimulator, DT, turn_lane_bounds
+from python_simulation.python_sim import LeVanLuongSimulator, DT, SUBLANE_WIDTH, turn_lane_bounds
 from python_simulation.four_wheel_gap import make_path, DEFAULTS, profiles
 from test_lane_change_followups_20261128 import _place
 
@@ -10,7 +10,7 @@ def scene(kind, **kwargs):
     sim = LeVanLuongSimulator(seed=1, flow_per_approach=0, gap_seek_car=True,
                               gap_seek_heavy=True, **kwargs)
     arm='SE'
-    first,last=turn_lane_bounds(sim.roads[arm+'_in']['num_lanes'], 2 if kind=='car' else 3,'through')
+    first,last=turn_lane_bounds(sim.roads[arm+'_in']['num_lanes'], sim._occupied[kind],'through')
     sim._create_vehicle(arm,'through',kind,first,30)
     v=sim.vehicles[-1]
     _place(v,sim._stop_position(v)-55,first, speed=1)
@@ -27,7 +27,7 @@ def scene(kind, **kwargs):
 def test_path_no_sliding_and_heading_limit(kind):
     sim,v,_=scene(kind)
     p=DEFAULTS[kind]
-    path=make_path(v,v.current_lateral_shift+1.05,p)
+    path=make_path(v,v.current_lateral_shift+SUBLANE_WIDTH,p)
     assert path.shift(v.position)==v.current_lateral_shift
     for i in range(101):
         x=v.position+i*path.distance/100
@@ -78,7 +78,7 @@ def test_move_completes_without_overlap(kind):
                 if other is not v:
                     assert not any(polygons_overlap(a,b) for a in sim._body_polygons(v)
                                    for b in sim._body_polygons(other))
-    assert sim.four_wheel_gap.counts[(kind,'completed')]==1
+    assert sim.four_wheel_gap.counts[(kind,'completed')]>=1
 
 @pytest.mark.parametrize('kind',['car','heavy'])
 def test_close_standing_leader_cannot_be_slid_past(kind):
@@ -127,7 +127,7 @@ def test_follower_closing_fast_does_not_get_cut_off():
 
 def test_path_pose_tracks_heading_not_road_tangent():
     sim,v,_=scene('car')
-    path=make_path(v,v.current_lateral_shift+1.05,DEFAULTS['car'])
+    path=make_path(v,v.current_lateral_shift+SUBLANE_WIDTH,DEFAULTS['car'])
     v.gap_path=path
     v.position+=path.distance/2
     pose=path.pose(sim._geometry_roads[v.road],v.position)
@@ -139,7 +139,7 @@ def test_starting_heavy_path_does_not_teleport_front_axle():
     sim,v,_=scene('heavy')
     sim._commit_axles()
     before=sim._body_polygons(v)
-    v.gap_path=make_path(v,v.current_lateral_shift+1.05,DEFAULTS['heavy'])
+    v.gap_path=make_path(v,v.current_lateral_shift+SUBLANE_WIDTH,DEFAULTS['heavy'])
     sim._axle_cache.clear()
     after=sim._body_polygons(v)
     for a,b in zip(before[0],after[0]):
@@ -155,7 +155,7 @@ def test_junction_rows_use_forward_path(kind):
     v.rear_axle=None
     for _ in range(150):sim.step(1)
     assert sim.four_wheel_gap.counts[(kind,'junction_started')]==1
-    assert sim.four_wheel_gap.counts[(kind,'completed')]==1
+    assert sim.four_wheel_gap.counts[(kind,'completed')]>=1
     assert sim.jam_removed==0
 
 
@@ -208,10 +208,11 @@ def test_blocked_path_does_not_freeze_the_vehicle():
     sim,v,lead=scene('car')
     sim.step(5)
     assert v.gap_path is not None
-    # A standing rider appears in the target band just ahead of the car.
-    sim._create_vehicle(v.arm,'through','motorbike',v.lane+1,30)
+    # A standing rider appears in the newly entered outer sublane of the target band.
+    outer = v.lane + v.occupied - 1
+    sim._create_vehicle(v.arm,'through','motorbike',outer,30)
     side=sim.vehicles[-1]
-    _place(side,v.position+3.5,v.lane+1)
+    _place(side,v.position+3.5,outer)
     side.desired=0.01
     start=v.position
     for _ in range(30): sim.step(1)

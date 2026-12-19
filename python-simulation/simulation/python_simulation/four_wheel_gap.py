@@ -123,6 +123,13 @@ class GapSeeking:
         p = self.profiles[v.kind]
         p = replace(p, radius=max(p.radius, sim.vehicle_params[v.kind].get("min_turn_radius", p.radius)))
         target = (lane + (v.occupied - 1)/2) * SUBLANE_WIDTH
+        target = sim._regular_shift(v.road, v.occupied, target)
+        # The quintic path stays between origin and target. Do not start it
+        # from outside the permitted strip after a seam or recovery move.
+        if v.current_lateral_shift > sim._regular_shift(
+                v.road, v.occupied, v.current_lateral_shift) + 1e-9:
+            self.reject(v, "road_edge")
+            return None
         path = make_path(v, target, p)
         if path.distance + (2.0 if v.road == v.in_road else 0.5) >= stop_gap:
             self.reject(v, "stop_room")

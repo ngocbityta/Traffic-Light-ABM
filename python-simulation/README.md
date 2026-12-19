@@ -5,6 +5,14 @@ Mô phỏng độc lập ngã tư Lê Văn Lương – Hoàng Đạo Thúy nằm
 `simulation/python_simulation/includes/`; model GAML được quản lý riêng ở
 `gama-simulation/`.
 
+## Làn BRT trên trục Lê Văn Lương và độ rộng sublane
+
+Bốn đường `NE_in`, `NE_out`, `SW_in`, `SW_out` dành bốn sublane sát dải phân cách cho BRT: 4 × 0,80 m = **3,20 m** mỗi chiều. Dải này nằm trong bề rộng mặt đường đo được (`12,80 m`, 16 sublane). Tính từ bó vỉa (chỉ số bắt đầu từ 0), phần BRT là các sublane 12–15 ở `NE_in`, `NE_out`, `SW_in` và `SW_out` (12 sublane 0–11 còn lại cho dòng hỗn hợp).
+
+Độ rộng một sublane là **0,80 m** (theo Saval và cs., *PLOS ONE* 2023, 18(3):e0281658 cho giao thông Hà Nội trên GAMA: `0,7 + 0,1 m`; Minh, Sano & Matsumoto 2005: `l.w. = 0,07V + 0,80 m`; và cấu hình `SublaneModel` 4 sublane/làn 3,2 m của SUMO). Bề rộng mặt cắt các nhánh đo theo ảnh vệ tinh thực tế: `NE` (12,8 / 12,8 m; 16 / 16 sublane; dải phân cách 7,9 m), `SW` (12,8 / 12,8 m; 16 / 16; dải 8,0 m), `NW` (12,0 / 9,6 m; 15 / 12; dải 2,6 m), `SE` (12,8 / 9,6 m; 16 / 12; dải 2,5 m).
+
+Bản đồ tô dải và vẽ vạch ngăn BRT dựa trên trường `brt_sublanes` của GeoJSON. Xe máy được sử dụng dải này; ô tô con và nhóm xe nặng không được đi vào. Mô hình hiện gộp xe tải và xe buýt thường vào nhóm `heavy`, nên không coi nhóm đó là BRT và không tự thêm tần suất, tuyến hay pha đèn BRT. Mô phỏng hiện tại có thể hiển thị xe máy trong dải này, nhưng chưa mô phỏng xe buýt BRT riêng.
+
 ## Chạy mô phỏng
 
 ```bash
@@ -200,7 +208,7 @@ File demand cũ chỉ có 0/1 vẫn đọc được.
 | Tham số | Xe nặng | Ô tô | Nguồn |
 |---|---|---|---|
 | Dài × rộng (m) | 9,0 × 2,45 | 4,5 × 1,7 | SUMO: truck 7,1 × 2,4, bus 12 × 2,5; trộn 59:41 theo số đếm `small_truck_bus` : `heavy_truck_bus` của nút Nguyễn Trãi – Khuất Duy Tiến |
-| Số sublane chiếm | 3 | 2 | ⌈rộng / 1,05 m⌉, tương đương `num_lanes_occupied` của GAMA |
+| Số sublane chiếm | 4 | 3 | ⌈rộng / 0,80 m⌉, tương đương `num_lanes_occupied` của GAMA |
 | a (m/s²) | 1,25 | 2,5 | SUMO `getDefaultAccel`: truck 1,3, bus 1,2 |
 | b (m/s²) | 2,7 | 3,0 | SUMO `getDefaultDecel`: xe nặng 4,0 so với ô tô 4,5; cùng tỷ lệ áp lên b của ô tô |
 | s0 (m) | 1,0 | 1,0 | SUMO dùng cùng `minGap` cho ô tô, truck, bus |
@@ -329,9 +337,9 @@ chưa làm ghi ở phụ lục B.
   đếm ở nút này: giá trị giữ chỗ. `p_uturn=0` cho dòng demand trùng từng dòng
   với mô hình ba hướng.
 - **Hình học** (`scripts/build_layout.py`): mỗi nhánh một connector
-  `{nhánh}_{nhánh}_k{k}` cho mỗi độ lệch đầu ra `k` được dùng (23 connector),
+  `{nhánh}_{nhánh}_k{k}` cho mỗi độ lệch đầu ra `k` được dùng (24 connector),
   dùng chung cho mọi loại xe. Mép trái đi thẳng từ vạch dừng tới trước mũi dải
-  phân cách, quay nửa vòng tròn đường kính `med + k·1,05`, rồi đi thẳng ra, kết
+  phân cách, quay nửa vòng tròn đường kính `med + k·0,80`, rồi đi thẳng ra, kết
   thúc lệch `k` sublane vào trong đường ra. Mọi sublane là cung đồng tâm;
   connector có `n_out − k` sublane nên trùng lưới sublane của đường ra. Xe xuất
   phát ở sublane `j` (tính từ dải phân cách) trên connector `k` ra ở sublane
@@ -343,22 +351,22 @@ chưa làm ghi ở phụ lục B.
     `uturn_exit_q_moto` (mặc định 0,5; `q = 0` luôn vào làn gần nhất, `q = 1`
     đều; khóa của `--sim-config`, cờ `--uturn-exit-q-moto`).
   - Ô tô (06/12/2026): `j = 2` trên cả 4 nhánh (`UTURN_CAR_MIN_START`), làn ra
-    rút **đều** từ pool 3 cặp quanh giữa đường ra. Không dùng
+    rút **đều** từ pool 3 dải quanh giữa đường ra hỗn hợp. Không dùng
     `min_turn_radius` cho ô tô: 6,4 m là xe thiết kế P của AASHTO (5,79 × 2,13 m,
     wheelbase 3,35 m), lớn hơn xe 4,5 × 1,7 m của mô hình. `uturn_exit_q_car`
     vẫn đọc được từ config cũ nhưng không còn tác dụng. Chi tiết pool và bảng
     bốn nhánh xem `docs/QUAY_DAU.md`, mục 2.
 
-  Pool ô tô: `e_c = (n_out − 2) // 2`, lấy `e_c − 1`, `e_c`, `e_c + 1`; bỏ cặp
+  Pool ô tô: `e_c = (n_out − 3) // 2`, lấy `e_c − 1`, `e_c`, `e_c + 1`; bỏ dải
   chạm 2 sublane trong cùng hoặc 2 sublane ngoài cùng (để cho xe máy). Với 4
-  nhánh hiện tại:
+  nhánh hiện tại (`n_out = 12` sublane hỗn hợp ở cả 4 nhánh; ô tô chiếm 3 sublane):
 
   | Nhánh | Xe máy `e` | Ô tô `e` (pool) | `k = e − 2` |
   | --- | --- | --- | --- |
-  | NE | 0–3 | 4, 5, 6 | 2, 3, 4 |
+  | NE | 0–3 | 3, 4, 5 | 1, 2, 3 |
   | SW | 0–3 | 3, 4, 5 | 1, 2, 3 |
-  | SE | 0–3 | 2, 3, 4 | 0, 1, 2 |
-  | NW | 0–3 | 2, 3, 4 | 0, 1, 2 |
+  | SE | 0–3 | 3, 4, 5 | 1, 2, 3 |
+  | NW | 0–3 | 3, 4, 5 | 1, 2, 3 |
 
   Hai xe quay đầu cùng nhánh trên hai connector khác nhau có thể cắt nhau hoặc
   nhập cùng một sublane; bộ đàm phán xét cả vùng cắt ngang lẫn vùng nhập dòng của

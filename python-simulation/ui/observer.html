@@ -60,6 +60,7 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
 .swatch.bike{background:var(--teal)}
 .swatch.heavy{border-radius:2px;width:16px;height:8px;background:var(--violet)}
 .swatch.blinker{background:var(--amber);box-shadow:0 0 5px var(--amber)}
+ .swatch.brt{width:14px;height:7px;background:rgba(250,184,83,.23);border:1px solid rgba(250,184,83,.9);border-radius:2px;box-sizing:border-box}
 .signal{width:16px;height:5px;border-radius:4px;background:var(--green)}
 .signal.red{background:var(--red)}
 .signal.yellow{background:var(--amber);box-shadow:0 0 6px #ffbe3b88}
@@ -115,6 +116,7 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
   <span class="legend-item"><i class="swatch car"></i>Ô tô</span>
   <span class="legend-item"><i class="swatch heavy"></i>Xe nặng</span>
   <span class="legend-item"><i class="swatch blinker"></i>Xi-nhan</span>
+  <span id="legendBrt" class="legend-item" style="display:none"><i class="swatch brt"></i>Làn BRT · xe máy được đi, cấm ô tô</span>
   <span class="legend-item"><i class="signal"></i>Đèn xanh</span>
   <span class="legend-item"><i class="signal yellow"></i>Đèn vàng</span>
   <span class="legend-item"><i class="signal red"></i>Đèn đỏ</span>
@@ -183,7 +185,8 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
  let fpsFrames=0,lastFpsUpdate=getNow(),currentFps=60;
 
  const colors={LVL:'#61dca0',HDT:'#61dca0',YELLOW:'#ffbe3b','ALL-RED':'#ff6878',ALL_RED:'#ff6878',RED:'#ff6878'};
- const SUBLANE_W=1.05,SUBLANES_PER_MAJOR=3;
+ const SUBLANE_W=0.8,SUBLANES_PER_MAJOR=4;
+ const BRT_RGB=[250,184,83],BRT_FILL_ALPHA=.23,BRT_EDGE_ALPHA=.9,BRT_CROSSWALK_CLEARANCE=.02;
 
  function showError(msg){const box=el('message');box.textContent=msg;box.classList.add('show')}
  function clearError(){el('message').classList.remove('show')}
@@ -213,10 +216,21 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
      vTangents.push(m>1e-6?[sx/m,sy/m]:segTangents[k]);
     }
    }
+   // Road polylines run along the median edge. For either direction of
+   // travel, the physical carriageway is to the right of that polyline.
+   const kind=p.kind||'',numLanes=Number(p.num_lanes)||1;
+   const requestedBrt=Number(p.brt_sublanes)||0;
+   const brtWidth=(kind==='approach'||kind==='exit')?
+    Math.min(numLanes,Math.max(0,requestedBrt))*SUBLANE_W:0;
+   const brtEdge=brtWidth?coords.map(([x,y],j)=>{
+    const [tx,ty]=vTangents[j];
+    return[x+ty*brtWidth,y-tx*brtWidth];
+   }):[];
+   const brtRing=brtWidth?[...coords,...brtEdge.slice().reverse()]:[];
    return{
-    id:p.id||item.id||`road-${i}`,name:p.name||'',kind:p.kind||'',arm:p.arm||'',to_arm:p.to_arm||'',turn:p.turn||'',
-    num_lanes:p.num_lanes||1,width:Number(p.width)||(Number(p.num_lanes||1)*SUBLANE_W),
-    coordinates:coords,lengths,totalLength:total,vTangents
+    id:p.id||item.id||`road-${i}`,name:p.name||'',kind,arm:p.arm||'',to_arm:p.to_arm||'',turn:p.turn||'',
+    num_lanes:numLanes,width:Number(p.width)||(numLanes*SUBLANE_W),
+    coordinates:coords,lengths,totalLength:total,vTangents,brtWidth,brtEdge,brtRing
    };
   }).filter(r=>r.coordinates.length>=2);
  }
@@ -228,6 +242,29 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
    let coordinates=item.coordinates||item.geometry?.coordinates||[];
    return{id:`area-${i}`,kind:p.kind||'',arm:p.arm||'',type:item.geometry?.type||'Polygon',coordinates};
   }).filter(a=>a.coordinates.length>0);
+ }
+
+ function fitExitBrtPaint(roads,areas){
+  // The simulator can move an exit seam outwards to meet its turning
+  // connectors. Lane paint follows the crosswalk instead of that seam.
+  for(const r of roads){
+   if(r.kind!=='exit'||r.brtWidth<=0||r.coordinates.length!==2)continue;
+   const [x,y]=r.coordinates[0], [tx,ty]=r.vTangents[0];
+   let outside=-Infinity;
+   for(const a of areas){
+    if(a.kind!=='crosswalk'||a.arm!==r.arm||a.type!=='Polygon')continue;
+    for(const [px,py] of a.coordinates[0]||[]){
+     const s=(px-x)*tx+(py-y)*ty;
+     if(Number.isFinite(s))outside=Math.max(outside,s);
+    }
+   }
+   const start=outside+BRT_CROSSWALK_CLEARANCE;
+   if(!Number.isFinite(start)||start>=r.totalLength)continue;
+   const first=[x+tx*start,y+ty*start],last=r.coordinates.at(-1);
+   const offset=([a,b])=>[a+ty*r.brtWidth,b-tx*r.brtWidth];
+   r.brtEdge=[offset(first),offset(last)];
+   r.brtRing=[first,last,r.brtEdge[1],r.brtEdge[0]];
+  }
  }
 
  function updateBaseTransform(){
@@ -397,6 +434,16 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
   ctx.stroke();
   ctx.restore();
 
+  if(r.brtWidth>0){
+   ctx.save();
+   ctx.beginPath();
+   r.brtRing.map(project).forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));
+   ctx.closePath();ctx.fillStyle='rgba('+BRT_RGB.join(',')+','+BRT_FILL_ALPHA+')';ctx.fill();
+   ctx.beginPath();
+   r.brtEdge.map(project).forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));
+   ctx.strokeStyle='rgba('+BRT_RGB.join(',')+','+BRT_EDGE_ALPHA+')';
+   ctx.lineWidth=Math.max(1.1,0.18*worldScale);ctx.stroke();ctx.restore();
+  }
   if(hasAreas && (r.kind==='approach'||r.kind==='exit')){
    const numLanes=Number(r.num_lanes||1);
    const a0=r.coordinates[0],a1=r.coordinates.at(-1);
@@ -408,6 +455,7 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
    ctx.setLineDash([Math.max(4,2.8*worldScale),Math.max(4,2.8*worldScale)]);
    for(let l=SUBLANES_PER_MAJOR;l<numLanes;l+=SUBLANES_PER_MAJOR){
     const subDist=(numLanes-l)*SUBLANE_W;
+    if(subDist<=r.brtWidth+1e-9)continue;
     const pA=project([a0[0]+ty*subDist,a0[1]-tx*subDist]);
     const pB=project([a1[0]+ty*subDist,a1[1]-tx*subDist]);
     ctx.beginPath();ctx.moveTo(pA.x,pA.y);ctx.lineTo(pB.x,pB.y);ctx.stroke();
@@ -771,11 +819,20 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
    for(let i=1;i<pts.length;i++){
     addSeg(pts[i-1][0],pts[i-1][1],pts[i][0],pts[i][1],hasAreas?0.12:1.6,hasAreas?[0.58,0.686,0.765,0.24]:[0.243,0.314,0.369,1]);
    }
+   if(r.brtWidth>0){
+    const rgb=BRT_RGB.map(x=>x/255);
+    addPoly(r.brtRing,[...rgb,BRT_FILL_ALPHA]);
+    for(let i=1;i<r.brtEdge.length;i++){
+     const a=r.brtEdge[i-1],b=r.brtEdge[i];
+     addSeg(a[0],a[1],b[0],b[1],0.09,[...rgb,BRT_EDGE_ALPHA]);
+    }
+   }
    if(hasAreas&&(r.kind==='approach'||r.kind==='exit')){
     const numLanes=Number(r.num_lanes||1),a0=pts[0],a1=pts.at(-1);
     const dx=a1[0]-a0[0],dy=a1[1]-a0[1],len=Math.hypot(dx,dy)||1,tx=dx/len,ty=dy/len;
     for(let l=SUBLANES_PER_MAJOR;l<numLanes;l+=SUBLANES_PER_MAJOR){
      const dLat=(numLanes-l)*SUBLANE_W;
+     if(dLat<=r.brtWidth+1e-9)continue;
      const sx0=a0[0]+ty*dLat,sy0=a0[1]-tx*dLat,ex0=a1[0]+ty*dLat,ey0=a1[1]-tx*dLat;
      for(let s=0;s<len;s+=6.0){
       const s1=Math.min(len,s+3.0);
@@ -1480,6 +1537,8 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
    const data=await request('/api/roads');
    roads=parseRoads(data);
    roadById=new Map(roads.map(r=>[r.id,r]));
+   const legendBrt=el('legendBrt');
+   if(legendBrt)legendBrt.style.display=roads.some(r=>r.brtWidth>0)?'':'none';
    if(!roads.length)throw new Error('Máy chủ chưa trả về hình học đường hợp lệ.');
    const all=roads.flatMap(r=>r.coordinates);
    bounds={
@@ -1489,6 +1548,7 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
    el('roadCount').textContent=`${roads.length} đoạn đường · hình học thực`;
    resize();
    try{const aData=await request('/api/areas');if(aData)areas=parseAreas(aData)}catch{}
+   fitExitBrtPaint(roads,areas);
    if(gl){
     buildStaticGL();
     if(!glState.ready){gl=null;ctx=canvas.getContext('2d');resize();}

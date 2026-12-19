@@ -16,29 +16,32 @@ from pyproj import Transformer
 from shapely.geometry import LineString, Polygon, Point, mapping
 from shapely.ops import unary_union
 
-SUBLANE_W = 1.05  # m, bề rộng 1 sublane (~3 sublane = 1 làn to 3.15 m; hướng 4 làn ≈ 12 sublane)
+SUBLANE_W = 0.80  # m, bề rộng 1 sublane (Saval et al. PLOS ONE 2023: 0.7+0.1 m; Minh et al. 2005: 0.07V+0.80 m; SUMO SublaneModel: 3.2/4 = 0.80 m; 4 sublane = 1 làn 3.20 m)
+BRT_ARMS = frozenset({'NE', 'SW'})  # mỗi chiều: 4 sublane sát dải phân cách (3.20 m)
+BRT_SUBLANES = 4
 ARM_LEN = 150.0   # m, chiều dài mỗi nhánh đưa vào mô phỏng, tính từ O
 
 ARMS = {  # bearing: phương vị trục nhánh (độ, từ Bắc theo chiều kim đồng hồ)
     #        c: tâm dải phân cách (t), med: rộng dải phân cách, w_in / w_out: rộng lòng đường chiều vào / ra (bó vỉa–bó vỉa)
     #        cw: vạch qua đường [mép trong, mép ngoài] (s), stop: vạch dừng chiều vào (s), nose: mũi dải phân cách (s)
-    'NE': dict(name='Lê Văn Lương (hướng Láng Hạ)', bearing=53.4, c=-2.10, med=7.8, w_in=13.3, w_out=12.7, cw=(14.1, 17.7), stop=19.8, nose=17.4),
-    'SE': dict(name='Hoàng Đạo Thúy (hướng Nhân Hòa)', bearing=128.5, c=-6.11, med=2.5, w_in=13.5, w_out=9.2, cw=(23.3, 26.5), stop=28.5, nose=28.3),
-    'SW': dict(name='Lê Văn Lương (hướng Khuất Duy Tiến)', bearing=232.8, c=1.05, med=7.9, w_in=12.8, w_out=12.4, cw=(19.6, 22.9), stop=24.9, nose=21.8),
-    'NW': dict(name='Hoàng Minh Giám (hướng Trung Hòa)', bearing=316.4, c=1.40, med=2.6, w_in=11.9, w_out=9.9, cw=(20.1, 23.4), stop=25.4, nose=23.7),
+    'NE': dict(name='Lê Văn Lương (hướng Láng Hạ)', bearing=53.4, c=-2.10, med=7.9, w_in=12.8, w_out=12.8, cw=(14.1, 17.7), stop=19.8, nose=17.4),
+    'SE': dict(name='Hoàng Đạo Thúy (hướng Nhân Hòa)', bearing=128.5, c=-6.11, med=2.5, w_in=12.8, w_out=9.6, cw=(23.3, 26.5), stop=28.5, nose=28.3),
+    'SW': dict(name='Lê Văn Lương (hướng Khuất Duy Tiến)', bearing=232.8, c=1.05, med=8.0, w_in=12.8, w_out=12.8, cw=(19.6, 22.9), stop=24.9, nose=21.8),
+    'NW': dict(name='Hoàng Minh Giám (hướng Trung Hòa)', bearing=316.4, c=1.40, med=2.6, w_in=12.0, w_out=9.6, cw=(20.1, 23.4), stop=25.4, nose=23.7),
 }
 CLOCKWISE = ['NE', 'SE', 'SW', 'NW']
 CORNER_R = {'E': 9.0, 'S': 9.0, 'W': 9.0, 'N': 9.0}  # bán kính bó vỉa góc, góc nằm giữa nhánh i và nhánh kế tiếp theo chiều kim đồng hồ
 CORNER_OF = {('NE', 'SE'): 'E', ('SE', 'SW'): 'S', ('SW', 'NW'): 'W', ('NW', 'NE'): 'N'}
-RIGHT_TURN_SUBLANES = 5      # bề rộng nhánh rẽ phải (sublane, tính từ bó vỉa); hành lang rẽ phải trên nhánh vào là 3 sublane
+RIGHT_TURN_SUBLANES = 9      # bề rộng nhánh rẽ phải (9 × 0.80 = 7.20 m, tính từ bó vỉa; đủ bán kính 11,6 m cho xe nặng ở NW_SW mà vẫn nằm trong dải hỗn hợp 0..11)
 RIGHT_TURN_CLEARANCE = 0.3   # m, khe hở giữa thân xe máy ở sublane sát bó vỉa và bó vỉa góc
 MAX_EXIT_SHIFT = 9.0         # m, nhánh ra được bắt đầu xa hơn mép vạch qua đường tối đa chừng này để cung rẽ phải hết cong
 # Quay đầu (29/11/2026): mép trái connector là nửa vòng tròn quanh mũi dải phân cách. Từ 30/11/2026
 # làn ra là lựa chọn ngẫu nhiên (MO_HINH_QUAY_DAU.md mục 4.2), nên mỗi nhánh có một connector cho
 # mỗi k thực sự được dùng: {nhánh}_{nhánh}_k{k}, dùng chung cho mọi loại xe (xe máy k = e, j = 0;
 # ô tô lấy j nhỏ nhất thoả bán kính, k = e - j). Hai xe cùng nhánh khác k có tâm quay lệch nhau.
+CAR_BODY = (4.5, 1.7)        # m, dài x rộng của ô tô (vehicle_geometry.CAR_LENGTH, CAR_WIDTH)
 UTURN_CAR_RADIUS = 6.4       # m, bán kính quay tối thiểu (tâm trục trước) của xe thiết kế P, AASHTO 2011 Bảng 2-2b (21 ft)
-UTURN_CAR_SUBLANES = 2       # ô tô chiếm 2 sublane (python_sim: ceil(1,7 / 1,05))
+UTURN_CAR_SUBLANES = math.ceil(CAR_BODY[1] / SUBLANE_W - 1e-9)  # ô tô chiếm 3 sublane (ceil(1,7 / 0,80))
 UTURN_LEFT_POSITIONS = 3     # vị trí xuất phát của ô tô nằm trong 3 vị trí sát dải phân cách (hành lang rẽ trái)
 UTURN_NOSE_CLEARANCE = 0.5   # m, tâm vòng quay lùi vào trong mũi dải phân cách / vạch dừng / đầu nhánh ra
 UTURN_DELTA_MAX = 3          # sublane, làn ra xa nhất = làn gần nhất + 3 (≈ một làn kẻ vạch; mục 11.1, giả định)
@@ -569,7 +572,6 @@ def feature(geom, **props):
 
 
 SWING_INFO = {}   # id connector mở cua -> số đo (điền khi build(), dùng cho self-check và test)
-CAR_BODY = (4.5, 1.7)  # m, dài x rộng của ô tô (vehicle_geometry.CAR_LENGTH, CAR_WIDTH)
 
 
 def car_body_polygons(centre, step=0.25):
@@ -607,11 +609,10 @@ def build():
     medians = []
     for a, A in ARMS.items():
         _, ti, to, _ = edges(a)
-        m = Polygon([P(a, A['nose'], ti), P(a, ARM_LEN + 5, ti), P(a, ARM_LEN + 5, to), P(a, A['nose'], to)])
-        # mũi dải phân cách bo tròn theo nửa bề rộng (đúng kiểu mũi tròn trên ảnh vệ tinh)
         r = A['med'] / 2
-        m = m.union(Point(P(a, A['nose'] + r, A['c'])).buffer(r)).difference(
-            Polygon([P(a, A['nose'] - 50, ti + 1), P(a, A['nose'], ti + 1), P(a, A['nose'], to - 1), P(a, A['nose'] - 50, to - 1)]))
+        m = Polygon([P(a, A['nose'] + r, ti), P(a, ARM_LEN + 5, ti), P(a, ARM_LEN + 5, to), P(a, A['nose'] + r, to)])
+        # mũi dải phân cách bo tròn theo nửa bề rộng (đúng kiểu mũi tròn trên ảnh vệ tinh)
+        m = m.union(Point(P(a, A['nose'] + r, A['c'])).buffer(r, resolution=16))
         medians.append(m.intersection(disk))
     road_surface = paved.difference(unary_union(medians))
 
@@ -656,9 +657,9 @@ def build():
         # --- road (đồ thị advanced_driving). Polyline nằm ở mép phía dải phân cách; GAMA vẽ xe lệch sang PHẢI, sublane 0 sát bó vỉa
         n_in, n_out = n_sub(A['w_in']), n_sub(A['w_out'])
         roads.append(feature(LineString([P(a, ARM_LEN, ti), P(a, A['stop'], ti)]), id=f'{a}_in', kind='approach', arm=a, to_arm='',
-                             turn='', num_lanes=n_in, width=A['w_in'], name=A['name']))
+                             turn='', num_lanes=n_in, width=A['w_in'], name=A['name'], **({'brt_sublanes': BRT_SUBLANES} if a in BRT_ARMS else {})))
         roads.append(feature(LineString([P(a, exit_s[a], to), P(a, ARM_LEN, to)]), id=f'{a}_out', kind='exit', arm=a, to_arm='',
-                             turn='', num_lanes=n_out, width=A['w_out'], name=A['name']))
+                             turn='', num_lanes=n_out, width=A['w_out'], name=A['name'], **({'brt_sublanes': BRT_SUBLANES} if a in BRT_ARMS else {})))
 
     # --- connector: rẽ trái/thẳng dùng Bezier bậc hai; rẽ phải dùng cung Bezier cubic tiếp tuyến với hai nhánh
     turn_of = {1: 'left', 2: 'through', 3: 'right'}  # số bước theo chiều kim đồng hồ từ nhánh vào tới nhánh ra
@@ -772,7 +773,7 @@ if __name__ == '__main__':
         # Thuộc tính ``k``, ``swing`` và ``j0`` (chỉ connector quay đầu; ``swing`` = Δ, số sublane xe lệch phải trong nút,
         # ``j0`` = sublane xuất phát của connector mở cua, tính từ dải phân cách) không được điền cho feature cũ: 20 feature cũ giữ
         # nguyên từng byte, và bản GAMA không có feature quay đầu nên không cần các cột này.
-        extra = ('k', 'swing', 'j0')
+        extra = ('k', 'swing', 'j0', 'brt_sublanes')
         keys = {}
         for f in feats:
             for k, v in f['properties'].items():
@@ -784,6 +785,10 @@ if __name__ == '__main__':
         for target in targets:
             # Model GAML chưa có quay đầu: bản GAMA không có connector quay đầu.
             kept = [f for f in feats if target == inc or f['properties'].get('turn') != 'uturn']
+            if target == gama_inc:
+                # The GAML project does not apply the Python BRT lane policy.
+                kept = [{**f, 'properties': {k: v for k, v in f['properties'].items()
+                                             if k != 'brt_sublanes'}} for f in kept]
             collection = {'type': 'FeatureCollection', 'crs': {'type': 'name', 'properties': {'name': 'EPSG:32648'}},
                           'features': kept}
             with open(os.path.join(target, fn), 'w', encoding='utf-8') as f:

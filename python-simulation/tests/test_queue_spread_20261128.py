@@ -111,7 +111,7 @@ class LeftTurnRowTests(unittest.TestCase):
     def run_column(self, width):
         sim = LeVanLuongSimulator(seed=1, flow_per_approach=0, green_lvl=100,
                                   negotiation_params={"left_row_width": width})
-        bikes = [place_in_junction(sim, "NE", "left", "motorbike", 6, f)
+        bikes = [place_in_junction(sim, "NE", "left", "motorbike", 8, f)
                  for f in (22.0, 19.8, 17.6, 15.4, 13.2, 11.0, 8.8)]
         # A dense opposing through stream holds them for several seconds.
         for lane in (3, 6, 9):
@@ -145,9 +145,9 @@ class LeftTurnRowTests(unittest.TestCase):
     def test_column_spreads_into_a_row_of_five_inside_the_band(self):
         widest, low, sim = self.run_column(5)
         self.assertEqual(widest, 5)
-        # NE_SE has 8 sublanes: the band is sublanes 3..7.
-        self.assertEqual(sim.roads["NE_SE"]["num_lanes"], 8)
-        self.assertGreaterEqual(low, 3)
+        # NE_SE has 12 sublanes: the band is sublanes 7..11.
+        self.assertEqual(sim.roads["NE_SE"]["num_lanes"], 12)
+        self.assertGreaterEqual(low, 7)
         self.assertGreater(sim._negotiation.row_moves, 0)
 
     def test_width_zero_keeps_the_previous_rule(self):

@@ -3,9 +3,9 @@ import math
 import unittest
 
 try:
-    from python_simulation.python_sim import DT, LeVanLuongSimulator, turn_lane_bounds
+    from python_simulation.python_sim import DT, SUBLANE_WIDTH, LeVanLuongSimulator, turn_lane_bounds
 except ImportError:  # flat layout
-    from python_sim import DT, LeVanLuongSimulator, turn_lane_bounds
+    from python_sim import DT, SUBLANE_WIDTH, LeVanLuongSimulator, turn_lane_bounds
 
 
 def _put_on_connector(sim, vehicle, progress):
@@ -75,7 +75,7 @@ class KnotEscapeTests(unittest.TestCase):
         # The left turner stands with its rear part over the crossing (as
         # 1540 in front of 1524, seed 42000406); the bike's nose is 0.15 m
         # short of the left turner's flank.
-        _put_on_connector(sim, other, best[2] + 0.6)
+        _put_on_connector(sim, other, best[2] + 0.75)
         # Bring the bike up until its body would touch, then 0.1 m back.
         polys = [(other, sim._body_polygons(other))]
         progress = best[1] - 4.0
@@ -96,7 +96,7 @@ class KnotEscapeTests(unittest.TestCase):
         sim._escape_knots()
         self.assertEqual(sim.knot_escapes, 1)
         self.assertNotAlmostEqual(bike.target_lateral_shift, start, places=3)
-        self.assertLessEqual(abs(bike.target_lateral_shift - start), 1.05 + 1e-9)
+        self.assertLessEqual(abs(bike.target_lateral_shift - start), SUBLANE_WIDTH + 1e-9)
         self.assertLess(bike.lane_change_progress, 1.0)
 
     def test_no_escape_from_a_moving_body_or_before_the_wait(self):

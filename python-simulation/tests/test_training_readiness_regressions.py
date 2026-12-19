@@ -94,7 +94,7 @@ class TrainingReadinessRegressions(unittest.TestCase):
     def test_exit_seam_preserves_center_position(self):
         sim = LeVanLuongSimulator(flow_per_approach=0)
         old, new = sim._geometry_roads["NW_SE"], sim._geometry_roads["SE_out"]
-        for shift in (0.0, 1.05, 3.15, 7.35):
+        for shift in (0.0, 0.8, 2.4, 5.6):
             progress, new_shift = sim._continuous_seam_pose("NW_SE", "SE_out", shift)
             before = old.pose(old.length, shift)
             after = new.pose(progress, new_shift)

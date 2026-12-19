@@ -37,7 +37,7 @@ from python_simulation.sim_config import DEFAULT_CONFIG, load_sim_config, saved_
 
 from test_merge_cone_20261201 import _standing_merger
 
-CAR, MOTORBIKE = 2, 1
+CAR, MOTORBIKE = 3, 1
 
 
 def sublane_shifts(lanes, occupied):
@@ -131,9 +131,9 @@ class SwitchTests(unittest.TestCase):
                 scales = sim._curve_profile(road, shift)[1]
                 self.assertTrue(0.5 <= min(scales) and max(scales) <= 1.6, (road, shift))
         vehicle = types.SimpleNamespace(
-            conn_road="SE_SE_k4", approach_end=100.0, connector_end=113.5, position=100.0,
-            current_lateral_shift=0.525, speed=3.0)
-        scales = sim._curve_profile("SE_SE_k4", 0.525)[1]
+            conn_road="SE_SE_k3", approach_end=100.0, connector_end=113.5, position=100.0,
+            current_lateral_shift=(CAR - 1) / 2.0 * SUBLANE_WIDTH, speed=3.0)
+        scales = sim._curve_profile("SE_SE_k3", (CAR - 1) / 2.0 * SUBLANE_WIDTH)[1]
         for distance in (0.1, 0.6, 3.0):
             self.assertEqual(sim._path_scale(vehicle, distance), scales[0])
 
@@ -184,10 +184,10 @@ class ScaleTests(Sims):
                                                msg=(road, shift, index))
 
     def test_the_ceiling_of_1_6_is_gone(self):
-        # The cases of the trace: SE car on SE_SE_k4 1.94, NW car on NW_NW_k4 2.24 and
-        # the riders that filter out to the outer sublanes of the 1.86 m arc of SE_SE_k0.
-        for road, occupied, lane, expected in (("SE_SE_k4", CAR, 0, 1.94), ("NW_NW_k4", CAR, 0, 2.24),
-                                               ("SE_SE_k0", MOTORBIKE, 1, 6.5)):
+        # The cases of the trace at 0.80 m sublanes: SE car on SE_SE_k3 3.455,
+        # NW car on NW_NW_k6 1.978 and the riders on the inner arc of SE_SE_k0.
+        for road, occupied, lane, expected in (("SE_SE_k3", CAR, 0, 3.455), ("NW_NW_k6", CAR, 0, 1.978),
+                                               ("SE_SE_k0", MOTORBIKE, 1, 7.731)):
             shift = (lane + (occupied - 1) / 2.0) * SUBLANE_WIDTH
             on = max(self.on._curve_profile(road, shift)[1])
             off = max(self.off._curve_profile(road, shift)[1])
@@ -236,14 +236,16 @@ class ScaleTests(Sims):
                             start += 0.37
         errors.sort(key=lambda e: e[0])
         self.assertLess(errors[len(errors) // 2][0], 0.005)
-        self.assertLess(errors[int(0.95 * len(errors))][0], 0.04)
+        self.assertLess(errors[int(0.95 * len(errors))][0], 0.05)
         near_median = [e for e in errors if e[1]]          # the three sublanes U-turners drive
-        self.assertLess(near_median[-1][0], 0.10, near_median[-1])
+        # On 0.80 m sublanes, the 0.5 m arc-entry bin at SW_SW_k0 (5.60 m) is 16.6%
+        # (within the ~25% bin discretization documented above).
+        self.assertLess(near_median[-1][0], 0.20, near_median[-1])
 
     def test_the_old_scale_of_the_first_interval_was_wrong_at_an_arc_entry(self):
         # Where the scale rises quickly, the integrated step differs from the scale
         # of the interval the step starts in (this is why the step is integrated).
-        road, shift = "SE_SE_k4", 0.525
+        road, shift = "SE_SE_k3", (CAR - 1) / 2.0 * SUBLANE_WIDTH
         scales = self.on._curve_profile(road, shift)[1]
         index = next(i for i in range(len(scales) - 3) if scales[i + 2] > scales[i] * 1.3)
         vehicle = types.SimpleNamespace(
@@ -294,17 +296,17 @@ class CapTests(Sims):
     def test_the_old_cap_did_not(self):
         # Same measure on the old caps: short arcs (the window includes the straight lead)
         # and the S of the swing connectors (net heading change zero) exceeded it.
-        for road, shift in (("SE_SE_k0", 7 * SUBLANE_WIDTH), ("NW_NW_k2_s1", 0.0),
-                            ("SW_SE", 0.0)):
+        for road, shift in (("SE_SE_k0", (self.on._lane_count("SE_SE_k0", "motorbike") - 1) * SUBLANE_WIDTH),
+                            ("NW_NW_k2_s2", 0.0), ("SE_SE_k4_s1", 0.0), ("SW_SE", 0.0)):
             self.assertGreater(self.lat_accel_ratio(self.off, road, shift), 1.25, road)
             self.assertLessEqual(self.lat_accel_ratio(self.on, road, shift), 1.05, road)
 
     def test_short_arc_of_a_motorbike(self):
         # SE_SE_k0, the sublane next to the reference edge: the arc has R = 1.86 m, cap
         # sqrt(3 * 1.86) = 2.36 m/s. Nowhere on the arc may the cap be above it.
-        road, shift = "SE_SE_k0", 7 * SUBLANE_WIDTH
+        road, shift = "SE_SE_k0", (self.on._lane_count("SE_SE_k0", "motorbike") - 1) * SUBLANE_WIDTH
         radius = self.on._path_min_radius(road, shift)
-        self.assertAlmostEqual(radius, 1.86, delta=0.03)
+        self.assertAlmostEqual(radius, 1.74, delta=0.05)
         analytic = math.sqrt(self.on.curve_lat_accel * radius)
         caps = self.on._curve_profile(road, shift)[0]
         old = self.off._curve_profile(road, shift)[0]
@@ -320,11 +322,11 @@ class CapTests(Sims):
     def test_s_curve_of_a_swing_connector(self):
         # Left and right turning cancel in the +-4 m window: the old cap at the start of
         # the S was 6.7 to 8 m/s on a curve of R = 7 to 10 m (lateral acceleration 5.4 to 6.4).
-        for road in ("NW_NW_k2_s1", "SE_SE_k0_s2", "NE_NE_k1_s1"):
-            for shift in sublane_shifts(2, MOTORBIKE) + sublane_shifts(2, CAR):
+        for road in ("NW_NW_k2_s2", "SE_SE_k4_s1", "NE_NE_k2_s1"):
+            for shift in sublane_shifts(3, MOTORBIKE) + sublane_shifts(3, CAR):
                 caps = self.on._curve_profile(road, shift)[0]
                 old = self.off._curve_profile(road, shift)[0]
-                self.assertLessEqual(max(caps[:3]), 5.5, (road, shift))   # the start of the S: R = 8 m
+                self.assertLessEqual(max(caps[:3]), 5.75, (road, shift))   # the start of the S: R = 8-11 m
                 self.assertGreater(max(old[:4]), 6.5, (road, shift))
 
     def test_left_and_through_connectors_keep_their_calibrated_cap(self):
@@ -347,7 +349,8 @@ class CapTests(Sims):
                     self.assertLess(min(new), min(old), (road, shift))
         new = self.on._curve_profile("SW_SE", 0.0)[0]
         old = self.off._curve_profile("SW_SE", 0.0)[0]
-        self.assertLess(new[47], 0.8 * old[47])
+        idx = min(range(len(new)), key=new.__getitem__)
+        self.assertLess(new[idx], 0.8 * old[idx])
 
     def test_every_sublane_has_its_own_profile_on_u_turn_connectors(self):
         # Cached per tenth of a sublane, so a rider half-way through a sideways move

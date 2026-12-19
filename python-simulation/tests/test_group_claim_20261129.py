@@ -20,7 +20,7 @@ def group_scene(neg, f1_speed=5.0):
     """g1 stands in the zone of f1 (S_W crosses N_S_east at s = 10); m2 is
     chained 2.5 m behind it; f2 comes fast on N_S_mid (crosses at s = 19)."""
     g1 = make_agent("g1", "S_W@0:1", 11.5, 0.0, "left", "S")
-    m2 = make_agent("m2", "S_W@0:1", 9.0, 2.0, "left", "S", connector_shift=1.05)
+    m2 = make_agent("m2", "S_W@0:1", 9.0, 2.0, "left", "S", connector_shift=SUBLANE_WIDTH)
     f1 = make_agent("f1", "N_S_east@0:1", 12.0, f1_speed, "through", "N")
     f2 = make_agent("f2", "N_S_mid@0:1", -5.0, 10.0, "through", "N")
     return neg.decide([g1, m2, f1, f2], now=0.0)

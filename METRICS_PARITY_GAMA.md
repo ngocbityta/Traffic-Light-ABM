@@ -104,7 +104,7 @@ Nạp cùng file Demand CSV 6 cột `(cycle >= 1, arm, is_car, speed_kmh, turn, 
 ### Tầng 4: Metrics Hợp lệ Vật lý, Hình học & An toàn Thay thế SSM (`mode="safe"`)
 
 #### 4.1. Hình học & Va chạm đa giác (`scripts/audit_lvl_geometry.py`)
-Kích thước hình học chuẩn trong `vehicle_geometry.py`: ô tô `4.5m x 1.7m` (`CAR_LENGTH=4.5, CAR_WIDTH=1.7`), xe máy `1.9m x 0.7m` (`MOTORBIKE_LENGTH=1.9, MOTORBIKE_WIDTH=0.7`), `SUBLANE_WIDTH = 1.05m`.
+Kích thước hình học chuẩn trong `vehicle_geometry.py`: ô tô `4.5m x 1.7m` (`CAR_LENGTH=4.5, CAR_WIDTH=1.7`), xe máy `1.9m x 0.7m` (`MOTORBIKE_LENGTH=1.9, MOTORBIKE_WIDTH=0.7`), `SUBLANE_WIDTH = 0.80m`.
 - `static_event_count`: Chồng lấn tĩnh cuối tick (`polygons_overlap`). **Chuẩn kỳ vọng: `0`.**
 - `swept_event_count`: Chồng lấn quỹ đạo quét giữa 2 tick (`swept_overlap`, tách `connector_connector`, ...). **Chuẩn kỳ vọng: `0`.**
 - `seam_transition_count` & `center_jump_m`: Độ giật tâm xe tại mối nối `_in -> connector -> _out`.

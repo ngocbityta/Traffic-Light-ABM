@@ -29,7 +29,7 @@ from pathlib import Path
 
 from python_simulation.demand import generate_demand
 from python_simulation.junction_negotiation import JunctionNegotiator, NegotiationParams, ZoneMap
-from python_simulation.python_sim import ARMS, LeVanLuongSimulator
+from python_simulation.python_sim import ARMS, SUBLANE_WIDTH, LeVanLuongSimulator
 from python_simulation.sim_config import DEFAULT_CONFIG, load_sim_config, saved_driving_behavior
 from test_junction_negotiation import agent, line
 
@@ -150,7 +150,7 @@ class LeftEndTests(unittest.TestCase):
         sim, adapter = self.sim, self.sim._negotiation
         road = f"{arm}_{arm}_k{k}"
         occupied = sim._occupied[kind]
-        shift = (lane + (occupied - 1) / 2.0) * 1.05
+        shift = (lane + (occupied - 1) / 2.0) * SUBLANE_WIDTH
         half = sim.vehicle_params[kind]["width"] / 2.0
         if occupied > 1:
             half += adapter._sweep(road, shift, sim.vehicle_params[kind]["length"], adapter.sweep_car)
@@ -161,31 +161,33 @@ class LeftEndTests(unittest.TestCase):
     def test_values_of_the_exit_options_of_cars(self):
         # (arm, k, option sublane of the connector): the car's own sublane.
         sim = self.sim
-        expected = {("NE", 2): 9.4, ("NE", 3): 9.9, ("NE", 4): 10.5,
-                    ("SE", 0): 4.4, ("SE", 1): 5.2, ("SE", 2): 5.8,
-                    ("SW", 1): 10.0, ("SW", 2): 10.4, ("SW", 3): 10.9,
-                    ("NW", 0): 4.7, ("NW", 1): 5.3, ("NW", 2): 5.9}
+        expected = {("NE", 1): 9.43, ("NE", 2): 9.84, ("NE", 3): 10.43,
+                    ("SE", 1): 6.73, ("SE", 2): 6.95, ("SE", 3): 7.77,
+                    ("SW", 1): 10.45, ("SW", 2): 11.34, ("SW", 3): 11.96,
+                    ("NW", 1): 6.86, ("NW", 2): 7.19, ("NW", 3): 7.89}
         self.assertEqual(set(expected),
                          {(arm, o["k"]) for arm in ("NE", "SE", "SW", "NW")
-                          for o in sim._uturn_options[arm, 2]})
+                          for o in sim._uturn_options[arm, 3]})
         for (arm, k), end in expected.items():
-            option = next(o for o in sim._uturn_options[arm, 2] if o["k"] == k)
+            option = next(o for o in sim._uturn_options[arm, 3] if o["k"] == k)
             first, last = self.span(arm, k, option["conn_lane"])
             self.assertAlmostEqual(first, 0.0, places=6, msg=(arm, k))
             self.assertAlmostEqual(last, end, delta=0.1, msg=(arm, k))
 
     def test_it_does_not_depend_on_who_is_waiting(self):
         # Static: the same value with no left turner around, and cached.
-        first = self.span("SE", 4, 1)
+        opt = next(o for o in self.sim._uturn_options["SE", 3] if o["k"] == 3)
+        first = self.span("SE", 3, opt["conn_lane"])
         negotiator = self.sim._negotiation.negotiator
-        self.assertEqual(self.span("SE", 4, 1), first)
+        self.assertEqual(self.span("SE", 3, opt["conn_lane"]), first)
         self.assertTrue(negotiator._left_spans)
 
     def test_corridor_bands_cover_every_sublane_of_both_types(self):
         sim, adapter = self.sim, self.sim._negotiation
-        n = sim.roads["SE_SW"]["num_lanes"]
+        n_moto = sim._lane_count("SE_SW", "motorbike")
+        n_car = sim._lane_count("SE_SW", "car")
         bands = adapter.left_corridor_bands("SE")
-        self.assertEqual(len(bands), n + (n - 1))   # motorbike sublanes + car positions
+        self.assertEqual(len(bands), n_moto + (n_car - sim._occupied["car"] + 1))
         self.assertTrue(all(b.startswith("SE_SW#") for b in bands))
 
 

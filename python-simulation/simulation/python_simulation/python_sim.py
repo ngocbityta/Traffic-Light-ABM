@@ -16,6 +16,7 @@ use Python's RNG and are not a deterministic GAMA spawn replay.
 import argparse
 import bisect
 import csv
+import hashlib
 import json
 import math
 import random
@@ -45,14 +46,14 @@ else:  # Support `python python-simulation/simulation/python_simulation/python_s
     from safe_startup import SafeStartupScheduler, StartupVehicle
 
 try:
-    from .vehicle_geometry import Road as GeometryRoad, SUBLANE_WIDTH
+    from .vehicle_geometry import LATERAL_CLEARANCE, Road as GeometryRoad, SUBLANE_WIDTH
     from .junction_conflicts import (ConflictEngine, ConflictMap, Movement,
                                     MovementRequest)
     from .junction_negotiation import SimulatorAdapter
     from .vehicle_geometry import footprint as body_polygon, polygons_overlap
     from .vehicle_geometry import Pose
 except ImportError:
-    from vehicle_geometry import Road as GeometryRoad, SUBLANE_WIDTH
+    from vehicle_geometry import LATERAL_CLEARANCE, Road as GeometryRoad, SUBLANE_WIDTH
     from junction_conflicts import ConflictEngine, ConflictMap, Movement, MovementRequest
     from junction_negotiation import SimulatorAdapter
     from vehicle_geometry import footprint as body_polygon, polygons_overlap
@@ -66,10 +67,21 @@ else:
     from four_wheel_gap import GapSeeking
     ROOT = Path(__file__).resolve().parent
 ARMS = ("NE", "SE", "SW", "NW")
+# The BRT paint starts just after the crosswalk, before the exit road's
+# reference seam. On these two left turns the innermost nominally legal
+# connector lane lets a four-wheel body swing into the painted strip before
+# that seam. Keep one extra connector cell clear for those bodies; this
+# does not reserve another cell on the exit or restrict motorcycles.
+BRT_LEFT_BODY_CLEARANCE = frozenset(("NW_NE", "SE_SW"))
+# Extra lateral margin on top of the 1 discrete cleared cell (0.80 m) so the
+# 9 m two-axle heavy vehicle's rear-axle off-tracking clears the pre-seam BRT
+# paint on NW_NE/SE_SW (0 overlap from 0.12 m; 0.20 m = 1.00 m total buffer,
+# under the prior 1.05 + 0.10 = 1.15 m, and leaves >= 0.20 m to adjacent lanes).
+BRT_LEFT_BODY_MARGIN = 0.20
+_BASE_CONFLICT_CACHE: dict[bytes, ConflictMap] = {}
 DT = 0.2
 SEAM_FOLLOW_DISTANCE = 40.0
 STOP_MARGIN = 0.5
-LATERAL_CLEARANCE = 0.1
 # Temporarily OFF (30/11/2026): lateral motion runs as on ``main`` (timed
 # move, also at standstill, blocked only where it would overlap a body). With
 # the tie on, the queue moves of ``main`` (gap seeking, rows, corridor pass,
@@ -189,13 +201,13 @@ def uturn_connector_id(arm, k):
     return f"{arm}_{arm}_k{k}"
 
 
-def uturn_car_exit_pool(n_out, occupied=2):
-    """Leftmost sublanes e of the central exit pairs a U-turning car may use.
+def uturn_car_exit_pool(n_out, occupied=3):
+    """Leftmost sublanes e of the central exit sublane groups a U-turning car may use.
 
-    The pool is the pair centred on the outgoing road and one pair either
-    side (06/12/2026). Pairs that touch either of the two innermost or two
+    The pool is the group centred on the outgoing road and one group either
+    side (06/12/2026). Groups that touch either of the two innermost or two
     outermost sublanes are left out: those lanes stay for motorbikes. The
-    car occupies ``occupied`` adjacent sublanes, so its exit pair is
+    car occupies ``occupied`` adjacent sublanes, so its exit span is
     ``(e, e + occupied - 1)``.
     """
     centre = (n_out - occupied) // 2
@@ -445,7 +457,7 @@ VEHICLE_KINDS = ("motorbike", "car", "heavy")
 #     1.5 m/s^2 "uncomfortable" (Nguyen et al., Singapore). Light vehicles
 #     use the simulator-wide ``curve_lat_accel``.
 # The width fixes the number of sublanes a type occupies (GAMA
-# ``num_lanes_occupied``): ceil(width / SUBLANE_WIDTH) = 1, 2 and 3.
+# ``num_lanes_occupied``): ceil(width / SUBLANE_WIDTH) = 1, 3 and 4.
 #   car min_turn_radius (06/12/2026, U-turns only): none. The model car is
 #     4.5 x 1.7 m, shorter than AASHTO design vehicle P (5.79 x 2.13 m,
 #     6.4 m CTR); no wheelbase or steering lock is set for it, so a minimum
@@ -525,6 +537,14 @@ LATERAL_DURATION = {"motorbike": 0.6, "car": 1.2, "heavy": 1.6}
 INDEX_MARGIN = 0.5
 
 
+def traffic_sublanes(road, kind):
+    """Usable curb-first sublanes: motorcycles may use the BRT strip."""
+    if kind == "motorbike":
+        return road.get("motorbike_num_lanes",
+                        road.get("physical_num_lanes", road["num_lanes"]))
+    return road["num_lanes"]
+
+
 def road_lengths(path=ROOT / "includes" / "roads.geojson"):
     source = json.loads(Path(path).read_text(encoding="utf-8"))
     roads = {}
@@ -532,8 +552,42 @@ def road_lengths(path=ROOT / "includes" / "roads.geojson"):
         props = feature["properties"]
         points = feature["geometry"]["coordinates"]
         length = sum(math.dist(a[:2], b[:2]) for a, b in zip(points, points[1:]))
-        roads[props["id"]] = {**props, "length": length}
+        road = roads[props["id"]] = {**props, "length": length}
+        reserved = props.get("brt_sublanes", 0)
+        if reserved:
+            if (type(reserved) is not int or not 0 < reserved < road["num_lanes"]
+                    or road.get("kind") not in ("approach", "exit")):
+                raise ValueError(f"Invalid BRT reservation on {props['id']}")
+            # Lane zero is curb-side. The physical geometry still uses the
+            # original width; cars and heavy vehicles use only the prefix of
+            # the sublane indices. Motorcycles can use the whole width.
+            road["physical_num_lanes"] = road["num_lanes"]
+            road["num_lanes"] -= reserved
     return roads
+
+
+def _brt_exit_sublanes(connector, outgoing, regular_lanes):
+    """Full connector cells whose merge footprints fit the mixed-traffic exit."""
+    edge = (outgoing.num_lanes - 0.5) * SUBLANE_WIDTH
+    origin = outgoing.pose(0.0, edge)
+    nx, ny = origin.ty, -origin.tx
+
+    def exit_shift(shift):
+        point = connector.pose(connector.length, shift)
+        return edge - (point.x - origin.x) * nx - (point.y - origin.y) * ny
+
+    zero = exit_shift(0.0)
+    slope = (exit_shift(SUBLANE_WIDTH) - zero) / SUBLANE_WIDTH
+    if slope <= 0.0:
+        raise ValueError("Invalid BRT merge alignment")
+    limit = (regular_lanes - 0.5) * SUBLANE_WIDTH
+    return min(connector.num_lanes,
+               math.floor((limit - zero) / slope / SUBLANE_WIDTH + 0.5 + 1e-6))
+
+
+def _brt_regular_feeder_sublanes(connector_id, connector, outgoing, regular_lanes):
+    count = _brt_exit_sublanes(connector, outgoing, regular_lanes)
+    return count - int(connector_id in BRT_LEFT_BODY_CLEARANCE)
 
 
 def align_connector_starts(source):
@@ -562,9 +616,24 @@ def align_connector_starts(source):
             continue
         lanes_in = int(approach["properties"]["num_lanes"])
         lanes = int(props["num_lanes"])
-        first, last = turn_lane_bounds(lanes_in, 1, props["turn"])
+        # U-turns have dedicated, already located traces. Their physical
+        # curve offsets must not be skewed when the public corridor shrinks.
+        reserved = approach["properties"].get("brt_sublanes", 0)
+        usable = lanes_in - reserved if props.get("turn") != "uturn" else lanes_in
+        first, last = turn_lane_bounds(usable, 1, props["turn"])
         old = GeometryRoad(approach["geometry"]["coordinates"], lanes_in)
         new = GeometryRoad(feature["geometry"]["coordinates"], lanes)
+        exit_feature = features.get(f"{props['to_arm']}_out")
+        exit_props = exit_feature["properties"] if exit_feature else {}
+        exit_reserve = exit_props.get("brt_sublanes", 0)
+        # The left/through approach should align with the reduced connector
+        # corridor, not with the cells that would merge into a BRT lane.
+        capacity = lanes
+        if exit_reserve and props["turn"] != "uturn":
+            exit_geom = GeometryRoad(exit_feature["geometry"]["coordinates"],
+                                     exit_props["num_lanes"])
+            capacity = _brt_regular_feeder_sublanes(
+                road_id, new, exit_geom, exit_geom.num_lanes - exit_reserve)
         origin = new.pose(0.0, (lanes - 0.5) * SUBLANE_WIDTH)
         nx, ny = origin.ty, -origin.tx
 
@@ -578,9 +647,9 @@ def align_connector_starts(source):
         skew = 0.0
         if low < -0.05:
             skew = -low            # positive: the start moves to the right
-        elif high > (lanes - 1) * SUBLANE_WIDTH + 0.05:
-            skew = (lanes - 1) * SUBLANE_WIDTH - high
-        if abs(skew) < 1e-9 or high + skew > (lanes - 1) * SUBLANE_WIDTH + 0.05 \
+        elif high > (capacity - 1) * SUBLANE_WIDTH + 0.05:
+            skew = (capacity - 1) * SUBLANE_WIDTH - high
+        if abs(skew) < 1e-9 or high + skew > (capacity - 1) * SUBLANE_WIDTH + 0.05 \
                 or low + skew < -0.05:
             continue
         points = [tuple(map(float, p[:2])) for p in feature["geometry"]["coordinates"]]
@@ -594,7 +663,14 @@ def align_connector_starts(source):
                 tx, ty = ax + bx, ay + by
                 norm = math.hypot(tx, ty) or 1.0
                 tx, ty = tx / norm, ty / norm
-            weight = skew * (1.0 - new.cumulative[index] / total)
+            if exit_reserve and props["turn"] != "uturn":
+                # Keep the end and its tangent unchanged so the projected
+                # connector reservation also remains unchanged after alignment.
+                end = total - min(5.0, 0.25 * total)
+                u = min(1.0, new.cumulative[index] / end)
+                weight = skew * (1.0 - u * u * (3.0 - 2.0 * u))
+            else:
+                weight = skew * (1.0 - new.cumulative[index] / total)
             # Right normal (ty, -tx), as in ``Road.pose``.
             moved.append([point[0] + ty * weight, point[1] - tx * weight])
         out_features[road_id]["geometry"]["coordinates"] = moved
@@ -858,7 +934,7 @@ class LeVanLuongSimulator:
                 right = (predicted - width, other.position)
         if left is None or right is None or abs(left[1] - right[1]) > 8.0:
             return base
-        first, last = turn_lane_bounds(self.roads[road]["num_lanes"], 1, "through")
+        first, last = turn_lane_bounds(self._lane_count(road, "motorbike"), 1, "through")
         margin = vehicle.half_width + LATERAL_CLEARANCE
         half_lane = SUBLANE_WIDTH / 2.0
         lo = max(first * SUBLANE_WIDTH, base - half_lane, left[0] + margin)
@@ -915,6 +991,7 @@ class LeVanLuongSimulator:
             return vehicle.gap_path.pose(self._geometry_roads[target], s,
                 vehicle.length/2 - vehicle.front_overhang if vehicle.wheelbase > 0 else 0.0)
         if road == target:
+            shift = self._regular_shift(target, vehicle.occupied, shift)
             return self._geometry_roads[target].pose(progress, shift)
         order = (vehicle.in_road, vehicle.conn_road, vehicle.out_road)
         here, there = order.index(road) if road in order else 0, order.index(target)
@@ -925,6 +1002,7 @@ class LeVanLuongSimulator:
         while here > there:
             shift = self._inverse_seam_shift(order[here - 1], order[here], shift)
             here -= 1
+        shift = self._regular_shift(target, vehicle.occupied, shift)
         return self._geometry_roads[target].pose(progress, shift)
 
     def _walk(self, vehicle, s0, distance, step=0.5):
@@ -1087,7 +1165,9 @@ class LeVanLuongSimulator:
                         else vehicle.position - vehicle.connector_end)
         pose = (vehicle.gap_path.pose(self._geometry_roads[road], vehicle.position)
                 if vehicle.gap_path is not None and road == vehicle.gap_path.road else
-                self._geometry_roads[road].pose(progress, vehicle.current_lateral_shift))
+                self._geometry_roads[road].pose(
+                     progress, self._regular_shift(road, vehicle.occupied,
+                                                   vehicle.current_lateral_shift)))
         return [body_polygon(pose, length=vehicle.length, width=width)]
 
     def _body_entry(self, vehicle, memo):
@@ -1220,7 +1300,7 @@ class LeVanLuongSimulator:
             along, shift = self._continuous_seam_pose(vehicle.conn_road, vehicle.out_road, shift)
             progress += along
         leader = None
-        last_lane = (self.roads[vehicle.out_road]["num_lanes"] - 1) * SUBLANE_WIDTH
+        last_lane = (self._lane_count(vehicle.out_road, "motorbike") - 1) * SUBLANE_WIDTH
         for other in self._nearby(vehicle.out_road, 0.0, max(0.0, progress) + visible):
             if (other.road != vehicle.out_road or other.kind != "motorbike" or
                     other.lane_change_progress >= 1.0):
@@ -1275,6 +1355,54 @@ class LeVanLuongSimulator:
         shift = new.num_lanes * SUBLANE_WIDTH - SUBLANE_WIDTH / 2.0 - offset
         return along, shift
 
+    def _lane_count(self, road, kind):
+        return traffic_sublanes(self.roads[road], kind)
+
+    def _regular_shift(self, road, occupied, shift):
+        """Keep continuous motion within the sublanes permitted for this body."""
+        props = self.roads[road]
+        if props.get("brt_sublanes") or props.get("brt_exit"):
+            # The width validation guarantees that only motorbikes occupy
+            # one sublane. Neither car nor aggregate heavy vehicles qualify.
+            kind = "motorbike" if occupied == 1 else "car"
+            maximum = (traffic_sublanes(props, kind) - (occupied + 1) / 2.0) * SUBLANE_WIDTH
+            if occupied > 1 and props.get("brt_exit") and road in BRT_LEFT_BODY_CLEARANCE:
+                # The rear axle can swing past the tangent footprint of a
+                # heavy vehicle, so keep BRT_LEFT_BODY_MARGIN on top of the
+                # discrete lane buffer on these two curves.
+                maximum -= BRT_LEFT_BODY_MARGIN
+            return min(shift, maximum)
+        return shift
+
+    def _regular_spawn_lane(self, road, occupied, lane, kind):
+        """Keep valid motorcycle requests and remap cars/heavy out of BRT."""
+        physical = road.get("physical_num_lanes", road["num_lanes"])
+        maximum = traffic_sublanes(road, kind) - occupied
+        if maximum < 0 or not 0 <= lane <= physical - occupied:
+            raise ValueError("Invalid lane")
+        return min(lane, maximum)
+
+    def _set_brt_exit_limits(self):
+        """Give each connector the appropriate downstream usable width."""
+        for rid, road in self.roads.items():
+            if road["kind"] != "connector":
+                continue
+            exit_id = f"{road['to_arm']}_out"
+            out = self.roads.get(exit_id)
+            if not out or not out.get("brt_sublanes"):
+                continue
+            full = road["num_lanes"]
+            usable = _brt_regular_feeder_sublanes(
+                rid, self._geometry_roads[rid], self._geometry_roads[exit_id], out["num_lanes"])
+            if usable < 1:
+                raise ValueError(f"No regular lanes on connector {rid}")
+            road["brt_exit"] = exit_id
+            road["physical_num_lanes"] = full
+            road["motorbike_num_lanes"] = _brt_exit_sublanes(
+                self._geometry_roads[rid], self._geometry_roads[exit_id],
+                traffic_sublanes(out, "motorbike"))
+            road["num_lanes"] = usable
+
     def _inverse_seam_shift(self, old_road, next_road, next_shift):
         """Recover the upstream shift at the same seam via its affine forward map."""
         origin = self._continuous_seam_pose(old_road, next_road, 0.0)[1]
@@ -1302,9 +1430,8 @@ class LeVanLuongSimulator:
             option = self._uturn_option(vehicle)
             if option is not None:
                 return option["lane"]
-        incoming = self.roads[vehicle.in_road]
         minimum, maximum = turn_lane_bounds(
-            incoming["num_lanes"], vehicle.occupied, vehicle.maneuver)
+            self._lane_count(vehicle.in_road, vehicle.kind), vehicle.occupied, vehicle.maneuver)
         return min(max(vehicle.lane, minimum), maximum)
 
     @cython.annotation_typing(True)
@@ -1382,8 +1509,8 @@ class LeVanLuongSimulator:
         return self._connectors_by_turn[arm, "right"]["to_arm"]
 
     def _mapped_lane(self, vehicle, lane, old_road, next_road):
-        old_max = self.roads[old_road]["num_lanes"] - vehicle.occupied
-        next_max = self.roads[next_road]["num_lanes"] - vehicle.occupied
+        old_max = self._lane_count(old_road, vehicle.kind) - vehicle.occupied
+        next_max = self._lane_count(next_road, vehicle.kind) - vehicle.occupied
         if self.mode == "gama_2025_6_4":
             return min(lane, next_max)
         if vehicle.maneuver == "uturn" and old_road == vehicle.conn_road:
@@ -1635,7 +1762,8 @@ class LeVanLuongSimulator:
         distance = vehicle.approach_end - vehicle.position
         if distance > 60.0:
             return math.inf
-        key = (vehicle.conn_road, int(round(vehicle.current_lateral_shift / self.CURVE_SHIFT_BIN)))
+        key = (vehicle.conn_road, int(round(vehicle.current_lateral_shift / self.CURVE_SHIFT_BIN)),
+               vehicle.kind)
         if lat_accel is not None:
             key = key + (lat_accel, self._mapped_lane(vehicle, vehicle.lane, vehicle.in_road,
                                                       vehicle.conn_road))
@@ -1643,7 +1771,7 @@ class LeVanLuongSimulator:
         if entry is None:
             seam_shift = self._continuous_seam_pose(
                 vehicle.in_road, vehicle.conn_road, key[1] * self.CURVE_SHIFT_BIN)[1]
-            lanes = self.roads[vehicle.conn_road]["num_lanes"]
+            lanes = self._lane_count(vehicle.conn_road, vehicle.kind)
             # Up to one sublane beyond the connector's outer lanes: through
             # riders from the right of the NW corridor enter NW_SE at -1.05 m
             # and took the gentler curve of sublane 0 for their entry speed
@@ -1799,12 +1927,22 @@ class LeVanLuongSimulator:
             props = feature["properties"]
             self._geometry_roads[props["id"]] = GeometryRoad(
                 feature["geometry"]["coordinates"], props["num_lanes"])
-        base_conflicts = ConflictMap.from_geojson(source)
+        self._set_brt_exit_limits()
+        source_key = hashlib.sha256(
+            json.dumps(source, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).digest()
+        base_conflicts = _BASE_CONFLICT_CACHE.get(source_key)
+        if base_conflicts is None:
+            base_conflicts = ConflictMap.from_geojson(source)
+            if len(_BASE_CONFLICT_CACHE) >= 8:
+                _BASE_CONFLICT_CACHE.clear()
+            _BASE_CONFLICT_CACHE[source_key] = base_conflicts
         self._lane_movement_defs = {}
         for movement in base_conflicts.movements.values():
             road = self._geometry_roads[movement.id]
-            for occupied in sorted(self._half_width_by_occupied):
-                for lane in range(max(0, road.num_lanes - occupied + 1)):
+            for kind in VEHICLE_KINDS:
+                occupied = self._occupied[kind]
+                for lane in range(max(0, self._lane_count(movement.id, kind) - occupied + 1)):
                     shift = (lane + (occupied - 1) / 2.0) * SUBLANE_WIDTH
                     count = max(1, math.ceil(road.length / 5.0))
                     points = tuple((road.pose(road.length * i / count, shift).x,
@@ -1859,8 +1997,12 @@ class LeVanLuongSimulator:
         self.uturn_exit_counts = {}
         for arm in ARMS:
             incoming = self.roads[f"{arm}_in"]
-            n_out = self.roads[f"{arm}_out"]["num_lanes"]
+            outgoing = self.roads[f"{arm}_out"]
             for kind in ("motorbike", "car"):
+                n_in = traffic_sublanes(incoming, kind)
+                n_out = traffic_sublanes(outgoing, kind)
+                reserved_in = incoming.get("physical_num_lanes", n_in) - n_in
+                reserved_out = outgoing.get("physical_num_lanes", n_out) - n_out
                 occupied = self._occupied[kind]
                 radius = self.vehicle_params[kind].get("min_turn_radius", 0.0)
                 found = []
@@ -1869,20 +2011,24 @@ class LeVanLuongSimulator:
                          if kind == "car" else range(n_out))
                 for e in exits:
                     for j in range(j_min, 3):
-                        k = e - j
+                        # j and e count from the inner edge of the mixed-
+                        # traffic corridor; the curve catalogue uses the
+                        # unchanged physical median.
+                        k = (e + reserved_out) - (j + reserved_in)
                         road_id = uturn_connector_id(arm, k)
                         road = self.roads.get(road_id) if k >= 0 else None
                         if road is None or road.get("turn") != "uturn":
                             continue
-                        conn_lane = road["num_lanes"] - occupied - j
-                        if conn_lane < 0:
+                        full = self._geometry_roads[road_id].num_lanes
+                        conn_lane = full - occupied - j - reserved_in
+                        if not 0 <= conn_lane <= traffic_sublanes(road, kind) - occupied:
                             continue
                         shift = (conn_lane + (occupied - 1) / 2.0) * SUBLANE_WIDTH
                         if (kind == "car" or radius <= 0.0 or
                                 self._path_min_radius(road_id, shift) >= radius - 0.05):
                             found.append({"e": e, "j": j, "k": k, "road": road_id,
                                           "conn_lane": conn_lane,
-                                          "lane": conn_lane + incoming["num_lanes"] - road["num_lanes"]})
+                                          "lane": n_in - occupied - j})
                             break
                 if found:
                     found = [o for o in found if o["e"] <= found[0]["e"] + UTURN_DELTA_MAX]
@@ -1904,6 +2050,9 @@ class LeVanLuongSimulator:
         self._uturn_lookup = {}
         for (arm, occupied), found in self._uturn_options.items():
             incoming = self.roads[f"{arm}_in"]
+            outgoing = self.roads[f"{arm}_out"]
+            reserved_in = incoming.get("brt_sublanes", 0)
+            reserved_out = outgoing.get("brt_sublanes", 0)
             ladders = {}
             for option in found:
                 ladders.setdefault(option["j"], []).append(option)
@@ -1912,11 +2061,14 @@ class LeVanLuongSimulator:
                              and road.get("arm") == arm and road.get("swing", 0) > 0),
                             key=lambda road: (road["swing"], road["id"]))
             for road in (swings if occupied == self._occupied["car"] else ()):
-                delta, j0 = int(road["swing"]), int(road["j0"])
+                delta, physical_j = int(road["swing"]), int(road["j0"])
+                j0 = physical_j - reserved_in
                 rungs = ladders.get(j0)
-                conn_lane = road["num_lanes"] - occupied
-                e = j0 + delta + int(road["k"])
-                if rungs is None or conn_lane < 0 or e >= min(o["e"] for o in rungs):
+                conn_lane = self._geometry_roads[road["id"]].num_lanes - occupied
+                e = physical_j + delta + int(road["k"]) - reserved_out
+                if (rungs is None or not 0 <= conn_lane <= road["num_lanes"] - occupied
+                        or not 0 <= e <= outgoing["num_lanes"] - occupied
+                        or e >= min(o["e"] for o in rungs)):
                     continue
                 rungs.append({"e": e, "j": j0, "k": int(road["k"]), "road": road["id"],
                               "conn_lane": conn_lane, "swing": delta,
@@ -2181,10 +2333,13 @@ class LeVanLuongSimulator:
                                 not 0 <= row[4] <= 3 or
                                 (row[4] == 3 and self.mode != "safe")):
                             raise ValueError(f"Invalid demand row: {raw}")
-                        occupied = self._occupied[VEHICLE_KINDS[row[2]]]
+                        kind = VEHICLE_KINDS[row[2]]
+                        occupied = self._occupied[kind]
                         incoming = self.roads[f"{ARMS[row[1]]}_in"]
-                        if not 0 <= row[5] <= incoming["num_lanes"] - occupied:
-                            raise ValueError(f"Invalid demand lane: {raw}")
+                        try:
+                            self._regular_spawn_lane(incoming, occupied, row[5], kind)
+                        except ValueError as exc:
+                            raise ValueError(f"Invalid demand lane: {raw}") from exc
                         self._rows.append(row)
             keys = [(row[0], row[1]) for row in self._rows]
             if any(left > right for left, right in zip(keys, keys[1:])):
@@ -2527,7 +2682,9 @@ class LeVanLuongSimulator:
             kind = kind_from_draw(self.rng.random(), self.motorbike_ratio,
                                   self.heavy_ratio)
             occupied = self._occupied[kind]
-            minimum, maximum = (0, incoming["num_lanes"] - occupied) if turn == "through" else turn_lane_bounds(incoming["num_lanes"], occupied, turn)
+            lanes = traffic_sublanes(incoming, kind)
+            minimum, maximum = ((0, lanes - occupied) if turn == "through"
+                                else turn_lane_bounds(lanes, occupied, turn))
             lane = self.rng.randrange(minimum, maximum + 1)
             params = self.vehicle_params[kind]
             speed_kmh = max(1.0, self.rng.gauss(params["speed_mean"], params["speed_sd"]))
@@ -2650,16 +2807,16 @@ class LeVanLuongSimulator:
         outgoing = self.roads[f"{target}_out"]
         kind_params = self.vehicle_params[kind]
         occupied = self._occupied[kind]
-        if (not 0 <= lane <= incoming["num_lanes"] - occupied or
-                not math.isfinite(speed_kmh) or speed_kmh <= 0):
+        if not math.isfinite(speed_kmh) or speed_kmh <= 0:
             raise ValueError("Invalid lane or requested speed")
+        lane = self._regular_spawn_lane(incoming, occupied, lane, kind)
         # Through traffic can enter from any sublane; it must merge before
         # joining the signal queue. Turning requests keep their turn corridor;
         # a U-turn starts in the one sublane its type turns from.
         if turn == "uturn":
             lane = option["lane"]
         elif turn != "through":
-            lane_min, lane_max = turn_lane_bounds(incoming["num_lanes"], occupied, turn)
+            lane_min, lane_max = turn_lane_bounds(traffic_sublanes(incoming, kind), occupied, turn)
             lane = min(max(lane, lane_min), lane_max)
         approach_end = incoming["length"]
         connector_end = approach_end + connector["length"]
@@ -2706,7 +2863,7 @@ class LeVanLuongSimulator:
         queue_rng = random.Random((self.seed * 1000003) ^ (creation_id * 9176) ^ ARMS.index(arm))
         queue_stop_offset = (queue_rng.uniform(0.0, 1.8 if not is_car else 1.2)
                              if self.mode == "safe" else 0.0)
-        route_min, route_max = turn_lane_bounds(incoming["num_lanes"], occupied, turn)
+        route_min, route_max = turn_lane_bounds(traffic_sublanes(incoming, kind), occupied, turn)
         initial_merge_ready = (self.mode == "safe" and turn == "through" and
                                not route_min <= lane <= route_max)
         self._max_vehicle_length = max(self._max_vehicle_length, length)
@@ -2834,11 +2991,14 @@ class LeVanLuongSimulator:
         return advance
 
     def _new_road_lanes(self, road):
+        # Shared occupancy must index all physical cells, including bikes
+        # in BRT, even though candidate lanes are class-specific.
+        n = self.roads[road].get("physical_num_lanes", self.roads[road]["num_lanes"])
         if self.mode == "gama_2025_6_4":
             # GAMA parity mode never uses the safe-mode neighbour scans.
-            return [[] for _ in range(self.roads[road]["num_lanes"])]
+            return [[] for _ in range(n)]
         index = self._road_index.setdefault(road, _RoadIndex())
-        return [_Sublane(index) for _ in range(self.roads[road]["num_lanes"])]
+        return [_Sublane(index) for _ in range(n)]
 
     def _sweep_bodies_ahead(self, vehicle, road, progress):
         """Bodies ahead on ``road`` that a vehicle moving sideways overlaps.
@@ -2943,7 +3103,7 @@ class LeVanLuongSimulator:
         utility = c["constant"] + c["speed"] * max(0.0, vehicle.speed) + c["distance"] * x
         if vehicle.kind != "motorbike":
             utility += c[vehicle.kind]
-        width = self.roads[vehicle.in_road]["num_lanes"] * SUBLANE_WIDTH
+        width = self._lane_count(vehicle.in_road, vehicle.kind) * SUBLANE_WIDTH
         fraction = vehicle.current_lateral_shift / max(width, 1e-9)
         # Sublanes are counted from the right (kerb) side: thirds of the
         # carriageway map to kerb / intermediate / median-side lanes.
@@ -3493,7 +3653,7 @@ class LeVanLuongSimulator:
                 lane_maps[road] = self._new_road_lanes(road)
             if pending_entry:
                 continue
-            max_lane = max(0, self.roads[road]["num_lanes"] - vehicle.occupied)
+            max_lane = max(0, self._lane_count(road, vehicle.kind) - vehicle.occupied)
             if vehicle.lane > max_lane:
                 vehicle.lane = max_lane
             entry = (progress, vehicle.creation_id, vehicle)
@@ -3813,7 +3973,7 @@ class LeVanLuongSimulator:
                 conn_shift = self._continuous_seam_pose(
                     vehicle.in_road, vehicle.conn_road, vehicle.current_lateral_shift)[1]
                 half_band = (vehicle.occupied - 1) / 2.0 * SUBLANE_WIDTH
-                conn_lanes = self.roads[vehicle.conn_road]["num_lanes"]
+                conn_lanes = self._lane_count(vehicle.conn_road, vehicle.kind)
                 offband_entry = not (half_band - 0.2 <= conn_shift <=
                                      (conn_lanes - 1) * SUBLANE_WIDTH - half_band + 0.2)
             must_hold_at_stop = (
@@ -3916,6 +4076,30 @@ class LeVanLuongSimulator:
                     distance = min(distance, max(0.0, body_room))
                     if leader.speed < initial_speed:
                         firm_distance = min(firm_distance, max(0.0, body_room))
+                elif (self.mode == "safe" and leader is not None and
+                      leader.road == old_road and old_road.endswith(("_in", "_out"))):
+                    # A faster vehicle claiming this band from an adjacent lane
+                    # must not mask a slower physical body right behind it.
+                    for other in self._nearby(old_road, old_progress,
+                                              old_progress + distance + 15.0):
+                        if other is vehicle or other.road != old_road:
+                            continue
+                        if (abs(vehicle.current_lateral_shift - other.current_lateral_shift) >=
+                                vehicle.half_width + other.half_width + LATERAL_CLEARANCE):
+                            continue
+                        other_p = self._road_state(other)[1]
+                        other_gap = other_p - old_progress - (vehicle.length + other.length) / 2.0
+                        if other_gap < -1e-6:
+                            continue
+                        other_clear = max(1.0, vehicle.gap, other.gap)
+                        if other.speed >= vehicle.speed and other_gap < other_clear:
+                            other_clear = max(0.0, other_gap)
+                        lead_p = other_p + self._leader_advance(other, old_road, moved_ids)
+                        body_room = (lead_p - old_progress - (vehicle.length + other.length) / 2.0
+                                     - other_clear)
+                        distance = min(distance, max(0.0, body_room))
+                        if other.speed < initial_speed:
+                            firm_distance = min(firm_distance, max(0.0, body_room))
             if sweep_ahead and self.mode == "safe":
                 # Half-way through a sideways move: hold the road guard's
                 # clearance to every body the move overlaps, so the guard
@@ -4020,6 +4204,7 @@ class LeVanLuongSimulator:
                 else:
                     seam_progress, new_shift = self._continuous_seam_pose(
                         old_road, next_road, vehicle.current_lateral_shift)
+                    new_shift = self._regular_shift(next_road, vehicle.occupied, new_shift)
                     # Polyline seams may place the projected point slightly
                     # behind the boundary; never move the vehicle backwards.
                     seam_progress = max(0.0, seam_progress,
@@ -4038,7 +4223,7 @@ class LeVanLuongSimulator:
                     vehicle.lane_change_progress = 1.0
                 else:
                     min_shift = ((vehicle.occupied - 1) / 2.0) * SUBLANE_WIDTH
-                    max_shift = (self.roads[next_road]["num_lanes"] - 1 - (vehicle.occupied - 1) / 2.0) * SUBLANE_WIDTH
+                    max_shift = (self._lane_count(next_road, vehicle.kind) - 1 - (vehicle.occupied - 1) / 2.0) * SUBLANE_WIDTH
                     lane_centre = (vehicle.lane + (vehicle.occupied - 1) / 2.0) * SUBLANE_WIDTH
                     swing = (vehicle.wheelbase > 0.0 and next_road == vehicle.conn_road and
                              vehicle.maneuver == "right" and abs(new_shift - lane_centre) > 0.3)
@@ -4081,7 +4266,7 @@ class LeVanLuongSimulator:
                         new_road_acceleration=new_acceleration,
                         current_lane=vehicle.lane,
                         num_lanes_occupied=vehicle.occupied,
-                        new_road_num_lanes=self.roads[next_road]["num_lanes"])
+                        new_road_num_lanes=self._lane_count(next_road, vehicle.kind))
                     if not transition.crossed:
                         vehicle.position = boundary
                         vehicle.road = old_road
@@ -4173,7 +4358,7 @@ class LeVanLuongSimulator:
                         if index < len(entries) and entries[index] == old_entry:
                             entries.pop(index)
                     if new_road != old_road:
-                        max_lane = max(0, self.roads[new_road]["num_lanes"] - vehicle.occupied)
+                        max_lane = max(0, self._lane_count(new_road, vehicle.kind) - vehicle.occupied)
                         if vehicle.lane > max_lane:
                             vehicle.lane = max_lane
                             new_shift = (vehicle.lane + (vehicle.occupied - 1) / 2.0) * SUBLANE_WIDTH
@@ -4440,6 +4625,19 @@ class LeVanLuongSimulator:
             self._resolve_connector_overlaps(starting_positions, starting_speeds)
             self._resolve_seam_overlaps(starting_positions, starting_speeds)
             self._resolve_body_overlaps(body_start)
+        # Recovery nudges and mid-seam corrections operate on continuous
+        # shifts. Keep them in the public corridor as well as the lane IDs.
+        for vehicle in self.vehicles:
+            road = vehicle.road or vehicle.in_road
+            props = self.roads[road]
+            if not (props.get("brt_sublanes") or props.get("brt_exit")):
+                continue
+            vehicle.current_lateral_shift = self._regular_shift(
+                road, vehicle.occupied, vehicle.current_lateral_shift)
+            vehicle.start_lateral_shift = self._regular_shift(
+                road, vehicle.occupied, vehicle.start_lateral_shift)
+            vehicle.target_lateral_shift = self._regular_shift(
+                road, vehicle.occupied, vehicle.target_lateral_shift)
         self._commit_axles()
         if body_start is not None:
             self._final_body_check(body_start)
@@ -4522,14 +4720,14 @@ class LeVanLuongSimulator:
         starts that lateral move; the conflict bands follow its real shift,
         so the negotiation re-orders it against its neighbours, and the body
         guard still checks every tick. Motorbikes may offset up to one
-        sublane (1.05 m), cars half a sublane; heavy vehicles hold their
+        sublane (SUBLANE_WIDTH), cars half a sublane; heavy vehicles hold their
         path. Queued behind a vehicle of the same movement is not a knot.
         """
         now = self.cycle * DT
         cooldown = self._knot_cooldown
         stuck = [v for v in self.vehicles
                  if v.road == v.conn_road and v.junction_standstill >= self.knot_after
-                 and v.wheelbase <= 0.0 and v.occupied <= 2
+                 and v.wheelbase <= 0.0 and v.occupied <= self._occupied["car"]
                  and v.lane_change_progress >= 1.0
                  and cooldown.get(v.creation_id, -1.0) <= now]
         if not stuck:
@@ -4561,8 +4759,7 @@ class LeVanLuongSimulator:
             if any(o.conn_road == v.conn_road or o.speed >= 0.5 for o in hit):
                 continue
             need = min(4.0, max(2.0, ahead + 2.0))
-            road = self.roads[v.conn_road]
-            n_lanes = road["num_lanes"]
+            n_lanes = self._lane_count(v.conn_road, v.kind)
             lo_bound = (v.occupied - 1) / 2.0 * SUBLANE_WIDTH
             hi_bound = (n_lanes - 1 - (v.occupied - 1) / 2.0) * SUBLANE_WIDTH
             limit = SUBLANE_WIDTH if v.occupied == 1 else SUBLANE_WIDTH / 2.0
@@ -4976,7 +5173,7 @@ class LeVanLuongSimulator:
             road_x = self._road_state(x)[0]
             lo_lim, hi_lim = -math.inf, math.inf
             if road_x == x.in_road or road_x == x.out_road:
-                lanes = self.roads[road_x]["num_lanes"]
+                lanes = self._lane_count(road_x, x.kind)
                 lo_lim = (x.occupied - 1) / 2.0 * SUBLANE_WIDTH
                 hi_lim = (lanes - 1 - (x.occupied - 1) / 2.0) * SUBLANE_WIDTH
             lam_prev, lateral_prev = (sg[7], sg[11]), sg[4]
@@ -5011,7 +5208,7 @@ class LeVanLuongSimulator:
                     road_y = self._road_state(y)[0]
                     ylo, yhi = -math.inf, math.inf
                     if road_y == y.in_road or road_y == y.out_road:
-                        lanes_y = self.roads[road_y]["num_lanes"]
+                        lanes_y = self._lane_count(road_y, y.kind)
                         ylo = (y.occupied - 1) / 2.0 * SUBLANE_WIDTH
                         yhi = (lanes_y - 1 - (y.occupied - 1) / 2.0) * SUBLANE_WIDTH
                     y_shift = y.current_lateral_shift
@@ -5102,7 +5299,7 @@ class LeVanLuongSimulator:
                             road_y = self._road_state(y)[0]
                             ylo, yhi = -math.inf, math.inf
                             if road_y == y.in_road or road_y == y.out_road:
-                                lanes_y = self.roads[road_y]["num_lanes"]
+                                lanes_y = self._lane_count(road_y, y.kind)
                                 ylo = (y.occupied - 1) / 2.0 * SUBLANE_WIDTH
                                 yhi = (lanes_y - 1 - (y.occupied - 1) / 2.0) * SUBLANE_WIDTH
                             y_shift = y.current_lateral_shift
@@ -5448,7 +5645,7 @@ class LeVanLuongSimulator:
                         shift = self._inverse_seam_shift(
                             connector, road, vehicle.current_lateral_shift)
                         half = (vehicle.occupied - 1) / 2.0
-                        last_lane = self.roads[connector]["num_lanes"] - vehicle.occupied
+                        last_lane = self._lane_count(connector, vehicle.kind) - vehicle.occupied
                         shift = min(max(shift, half * SUBLANE_WIDTH),
                                     (last_lane + half) * SUBLANE_WIDTH)
                         vehicle.lane = int(round(shift / SUBLANE_WIDTH - half))
@@ -5597,7 +5794,7 @@ class LeVanLuongSimulator:
             # mandatory move, never claiming a lane (``merge_wait`` is 0 on an
             # exit road). Blocked: it stays where it is, or when the lane does
             # not exist.
-            want = max(0, self.roads[road]["num_lanes"] - vehicle.occupied - vehicle.uturn_want)
+            want = max(0, self._lane_count(road, vehicle.kind) - vehicle.occupied - vehicle.uturn_want)
             if want != vehicle.lane:
                 turn_target = want
                 mandatory = True
@@ -5700,7 +5897,7 @@ class LeVanLuongSimulator:
         best_lane, best_gain = vehicle.lane, 0.0
         best_leader, best_front_gap = old_leader, old_gap
         min_gain = 0.5 if mandatory else (1.5 if queue_filter or corridor_pass else 0.8)
-        last_lane = self.roads[road]["num_lanes"] - vehicle.occupied
+        last_lane = self._lane_count(road, vehicle.kind) - vehicle.occupied
         offsets = (-1, 1)
         left_queue = (queue_filter and not mandatory and
                       (vehicle.maneuver == "left" or seek))
@@ -5997,7 +6194,7 @@ class LeVanLuongSimulator:
         green = ((vehicle.arm in ("NE", "SW") and self.phase == "LVL") or
                  (vehicle.arm in ("SE", "NW") and self.phase == "HDT"))
         candidates = {}
-        upper = self.roads[road]["num_lanes"] - vehicle.occupied
+        upper = self._lane_count(road, vehicle.kind) - vehicle.occupied
         lower = max(0, vehicle.lane - 1)
         upper = min(upper, vehicle.lane + 1)
         for lane in range(lower, upper + 1):
@@ -6015,7 +6212,7 @@ class LeVanLuongSimulator:
                 follower_road_max_speed=self._gama_road_limit(road))
         result = gama_choose_lane(
             current_lane=vehicle.lane,
-            lane_count=self.roads[road]["num_lanes"],
+            lane_count=self._lane_count(road, vehicle.kind),
             lanes_occupied=vehicle.occupied,
             speed=vehicle.speed,
             vehicle_length=vehicle.length,
@@ -6286,7 +6483,7 @@ class LeVanLuongSimulator:
             source_road = vehicle.in_road
             source = self.roads[source_road]
             for sublane in range(lane, lane + vehicle.occupied):
-                if sublane >= source["num_lanes"]:
+                if sublane >= self._lane_count(source_road, vehicle.kind):
                     continue
                 entries = lane_maps.get(source_road, [])[sublane:sublane + 1]
                 if not entries or not entries[0]:
