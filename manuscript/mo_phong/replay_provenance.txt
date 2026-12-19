@@ -1,0 +1,29 @@
+Replay audit, 11 December 2026
+
+Simulator revision 27286d775915ea4a8407da18b592087fe580f18e
+Paper drivers and datasets are included alongside this file.
+Reference execution used the CPython 3.11.11 native build, Cython 3.3.1.
+
+Archived blocks replayed
+* Primary paired ablation, seeds 101 (1,800 veh/h/arm) and 201 (3,000):
+  both rules on and both off, four run records.
+* Left-turn factorial, seed 201: the two mixed rule configurations.
+* Joint behavioral perturbation, seed 201: both rules on and both off.
+* Twelve-cycle extension, seed 401: both rules on and both off, 24 cycle records.
+* Composition sensitivity, seed 301 (2,400 veh/h/arm): zero U-turn share,
+  1.5% heavy vehicles, zone rule, one run record.
+
+All 33 records matched on recorded scientific outputs and arrival schedule hashes.
+Machine-dependent runtime is excluded. The comparison concerns selected blocks;
+the other seeds, theory runs and diagnostic trajectories were not all rerun.
+The snapshot is the simulator revision verified for this release. The archive
+does not identify the initial author's exact working tree for every experiment.
+The earlier audit on revision 962a91f gave 1,774 exits and 1,564.0 vehicle-seconds
+of inside-box left-turn stopped time for the high-demand Full run, seed 201.
+The verified snapshot gives the archived 1,867 and 1,470.8 for the same arrivals.
+
+The alternate phase-split experiment was generated separately using the verified
+revision. Each comparison uses the first six observed cycles for the same arrival
+schedule. The baseline cycles are reused from the twelve-cycle extension.
+figures.py checks the complete paired design, demand hashes and stock balance for
+this comparison. Sensitivity records lack the stock columns for a balance check.

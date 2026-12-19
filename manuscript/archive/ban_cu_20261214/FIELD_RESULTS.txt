@@ -1,0 +1,58 @@
+NHẬP DỮ LIỆU VIDEO HÀ NỘI
+
+1. Ghi thông tin của đợt quay trong phần “Hanoi recordings and analysis” của manuscript.tex:
+   ngày/khung giờ, góc quay, phạm vi nhìn được, tốc độ khung hình thực, chu kỳ đèn đo được, số
+   chu kỳ đầy đủ và số xe/quỹ đạo đủ điều kiện. Tách số liệu hiệu chỉnh và kiểm định theo buổi
+   hoặc ngày trước khi chọn tham số. Nếu chỉ có một buổi, tách theo các đoạn liên tiếp, ghi rõ
+   đây là kiểm định trong cùng buổi. Báo cáo lỗi phép chiếu, làm trơn, đoạn bị che khuất và số
+   loại trừ theo lý do. Ghi số buổi/chu kỳ/xe là ba đại lượng riêng. Thông tin mẫu và lý do
+   loại trừ cần được tác giả bổ sung sau khi chốt; file tổng hợp không suy ra được các thông tin này.
+
+2. Mở field_blocks.csv bằng Excel hoặc trình sửa CSV. Giữ nguyên tên cột. Mỗi dòng là một chỉ số
+   cho một đoạn video kiểm định. session là mã buổi độc lập, block là mã chu kỳ hoặc đoạn không
+   chồng lấn trong buổi. Dùng cùng mã khi nhập nhiều chỉ số. Có thể nhân bản hoặc bỏ các dòng
+   mẫu. Dòng chỉ có tên metric sẽ được bỏ qua. Dùng dấu chấm thập phân; số 0 là quan sát thật.
+   Chỉ nhập đoạn có trường nhìn và dữ liệu đủ để tính chỉ số tương ứng.
+
+   observed_total, observed_n = tổng quan sát và mẫu số tương ứng; model_total, model_n =
+   cùng phép đo ở mô hình có cơ chế nhóm. Nếu chạy nhiều seed cho một đoạn, lấy trung bình
+   tổng và trung bình mẫu số qua seed trước khi nhập (giữ cùng số lần chạy). Không tạo thêm
+   buổi từ các seed. baseline_total, baseline_n dành cho mô hình cá thể được hiệu chỉnh với
+   cùng tập dữ liệu, cùng ngân sách và cùng đầu vào. Nếu có baseline, nhập cho đủ các đoạn
+   của chỉ số đó. No-Claim trong bài vẫn có hành vi đi theo xe dẫn đầu.
+
+   metric          total / n (áp dụng cho cả quan sát và mô hình)
+   left_stopped    Tổng xe-phút của xe rẽ trái dừng trong vùng nút / số chu kỳ quan sát.
+   through_stopped Tương tự cho dòng đi thẳng. Khớp vùng đo, hướng xe và cửa sổ quan sát.
+                   Dừng = tốc độ < 1 km/h. Với quỹ đạo cách đều 0,2 s, mỗi mẫu đủ điều kiện
+                   đóng góp 0,2/60 xe-phút. Không lấy số xe làm mẫu số cho hai chỉ số này.
+   short_pet       Số cặp có PET < 1,0 s / số cặp đủ điều kiện. Sắp xếp theo thời điểm vào
+                   tại từng điểm xung đột; ghép hai lượt liên tiếp khác chuyển động.
+                   PET = thời điểm vào của lượt sau trừ thời điểm ra của lượt trước.
+   evasion         Số xe có ít nhất một lần né theo quy tắc gán nhãn đã thống nhất / số xe
+                   quan sát đủ vùng tương tác. Nhập số đếm; chương trình đổi sang phần trăm.
+   traversal       Tổng giây từ vạch vào đến vạch ra / số xe quan sát đủ cả hai mốc.
+                   Báo cáo riêng các xe bị cắt đầu/cuối. Sai số trong bảng là giây/xe;
+                   sai số tương đối nếu cần = 100*(model-observed)/observed với observed > 0.
+   riders_per_gap  Tổng số xe rẽ trái qua các khe đủ điều kiện / số khe, kể cả khe không xe qua.
+   yielding        Số cơ hội mà xe đối diện nhường / tổng cơ hội đủ điều kiện theo cùng định nghĩa.
+   yield_brier     Với từng cơ hội nhường trên tập giữ riêng, lấy (p - y)², với p là xác suất\n                   dự báo và y = 0 hoặc 1 theo video. model_total = tổng sai số bình phương,\n                   model_n = số cơ hội được chấm. Để trống hai ô observed; nếu có baseline,\n                   chấm đúng các cơ hội đó. Điểm thấp hơn nghĩa là dự báo chính xác hơn.\n   trajectory_mae  Chỉ dùng khi có ghép xe, căn thời gian và cùng hệ tọa độ mét. Tính khoảng
+                   cách Euclid từng cặp vị trí quan sát–dự báo; lấy trung bình trong mỗi quỹ đạo,
+                   rồi cộng các sai số trung bình để nhập model_total; model_n = số quỹ đạo
+                   đã ghép. Để trống observed_total, observed_n. Baseline dùng đúng tập xe đó.
+                   Nếu chỉ khớp lưu lượng/loại xe giữa hai dòng giao thông ngẫu nhiên, bỏ chỉ số này.
+
+3. Từ thư mục gốc chạy:
+   python3 manuscript/elsevier/field_results.py
+   cd manuscript/elsevier
+   latexmk -pdf -interaction=nonstopmode -halt-on-error manuscript.tex
+
+   Chương trình gộp các tổng và mẫu số trên tập giữ riêng. CI chênh lệch dùng 5.000 lần
+   bootstrap theo buổi, lấy lại cùng các buổi cho mô hình và quan sát. Một buổi chỉ cho ước
+   lượng điểm. Khi có rất ít buổi, đọc khoảng bootstrap như kết quả thăm dò và báo cáo số buổi.
+   Các khoảng này không bao gồm bất định do ước lượng lại tham số hoặc do chọn seed. Với yield_brier và trajectory_mae, cột Score difference là sai số mô hình nhóm trừ sai số
+   mô hình cá thể trên cùng đối tượng; số âm nghiêng về mô hình nhóm. Tỷ lệ nhường trung bình không đủ để tính Brier score cho từng cơ hội.
+
+   local_validation.tex chỉ sinh khi có số liệu. Sau khi kiểm tra lại bảng, thêm vào Abstract
+   cỡ mẫu độc lập, một sai số định lượng và bất định tương ứng; sửa diễn giải ở Discussion.
+   Nếu xóa dữ liệu đã nhập, kiểm tra và bỏ bảng sinh cũ trước khi biên dịch lại.

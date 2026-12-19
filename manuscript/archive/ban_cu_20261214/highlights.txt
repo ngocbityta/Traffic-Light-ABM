@@ -1,0 +1,5 @@
+Matched arrivals isolate turning-rule effects under fixed-time signal control.
+Group claiming and keep-clear cut left-turn box dwell across all 16 pairs.
+At high demand, rules interact positively (+46.6 trips) with uncertain net exits.
+Left-turn relief persists across 12 cycles, cautious priors, and a 53/37 s split.
+External A01 benchmark flags motorcycle braking and gaps for field calibration.

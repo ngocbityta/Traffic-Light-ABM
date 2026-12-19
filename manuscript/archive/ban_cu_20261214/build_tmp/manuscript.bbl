@@ -1,0 +1,109 @@
+\begin{thebibliography}{10}
+\expandafter\ifx\csname url\endcsname\relax
+  \def\url#1{\texttt{#1}}\fi
+\expandafter\ifx\csname urlprefix\endcsname\relax\def\urlprefix{URL }\fi
+\expandafter\ifx\csname href\endcsname\relax
+  \def\href#1#2{#2} \def\path#1{#1}\fi
+
+\bibitem{lee2009}
+T.-C. Lee, J.~W. Polak, M.~G.~H. Bell, New approach to modeling mixed traffic containing motorcycles in urban areas, Transportation Research Record 2140 (2009) 195--205.
+\newblock \href {https://doi.org/10.3141/2140-22} {\path{doi:10.3141/2140-22}}.
+
+\bibitem{tuan2010}
+V.~A. Tuan, T.~Shimizu, An analysis of the interactions between vehicle groups at intersections under mixed traffic flow conditions, Journal of the Eastern Asia Society for Transportation Studies 8 (2010) 1999--2017.
+\newblock \href {https://doi.org/10.11175/easts.8.1999} {\path{doi:10.11175/easts.8.1999}}.
+
+\bibitem{minh2012}
+C.~C. Minh, K.~Sano, S.~Matsumoto, Maneuvers of motorcycles in queues at signalized intersections, Journal of Advanced Transportation 46 (2012) 39--53.
+\newblock \href {https://doi.org/10.1002/atr.144} {\path{doi:10.1002/atr.144}}.
+
+\bibitem{aashto2011}
+{AASHTO}, A Policy on Geometric Design of Highways and Streets, 6th Edition, American Association of State Highway and Transportation Officials, Washington, DC, 2011.
+
+\bibitem{oketch2000}
+T.~G. Oketch, New modeling approach for mixed-traffic streams with nonmotorized vehicles, Transportation Research Record 1705 (2000) 61--69.
+
+\bibitem{mathew2015}
+T.~V. Mathew, C.~R. Munigety, A.~Bajpai, Strip-based approach for the simulation of mixed traffic conditions, Journal of Computing in Civil Engineering 29~(5) (2015) 04014069.
+\newblock \href {https://doi.org/10.1061/(ASCE)CP.1943-5487.0000378} {\path{doi:10.1061/(ASCE)CP.1943-5487.0000378}}.
+
+\bibitem{lopez2018}
+P.~A. Lopez, M.~Behrisch, L.~Bieker-Walz, J.~Erdmann, Y.-P. Fl{\"o}tter{\"o}d, R.~Hilbrich, L.~L{\"u}cken, J.~Rummel, P.~Wagner, E.~Wie{\ss}ner, Microscopic traffic simulation using {SUMO}, in: Proceedings of the 21st International Conference on Intelligent Transportation Systems (ITSC), IEEE, 2018, pp. 2575--2582.
+
+\bibitem{kanagaraj2018}
+V.~Kanagaraj, M.~Treiber, Self-driven particle model for mixed traffic and other disordered flows, Physica A: Statistical Mechanics and its Applications 509 (2018) 1--11.
+\newblock \href {https://doi.org/10.1016/j.physa.2018.05.086} {\path{doi:10.1016/j.physa.2018.05.086}}.
+
+\bibitem{sun2019}
+J.~Sun, H.~Liu, Z.~Ma, Modelling and simulation of highly mixed traffic flow on two-lane two-way urban streets, Simulation Modelling Practice and Theory 95 (2019) 16--35.
+\newblock \href {https://doi.org/10.1016/j.simpat.2019.04.005} {\path{doi:10.1016/j.simpat.2019.04.005}}.
+
+\bibitem{trinh2018}
+L.~T. Trinh, K.~Sano, A.~Jayasinghe, T.~V. Tran, Two-player game-theory-based analysis of motorcycle driver's behavior at a signalized intersection, Asian Transport Studies 5 (2018) 272--291.
+\newblock \href {https://doi.org/10.11175/eastsats.5.272} {\path{doi:10.11175/eastsats.5.272}}.
+
+\bibitem{sil2018}
+G.~Sil, S.~S. Mohapatra, P.~P. Dey, S.~Chandra, Merging process of {U}-turns at uncontrolled median openings under mixed traffic conditions, Transport 33 (2018) 370--379.
+\newblock \href {https://doi.org/10.3846/16484142.2016.1247295} {\path{doi:10.3846/16484142.2016.1247295}}.
+
+\bibitem{saval2023}
+A.~Saval, D.~P. Minh, K.~Chapuis, P.~Tranouez, C.~Caron, {\'E}.~Daud{\'e}, P.~Taillandier, Dealing with mixed and non-normative traffic. {An} agent-based simulation with the {GAMA} platform, PLOS ONE 18 (2023) e0281658.
+\newblock \href {https://doi.org/10.1371/journal.pone.0281658} {\path{doi:10.1371/journal.pone.0281658}}.
+
+\bibitem{ma2017}
+Z.~Ma, J.~Sun, Y.~Wang, A two-dimensional simulation model for modelling turning vehicles at mixed-flow intersections, Transportation Research Part C: Emerging Technologies 75 (2017) 103--119.
+\newblock \href {https://doi.org/10.1016/j.trc.2016.12.005} {\path{doi:10.1016/j.trc.2016.12.005}}.
+
+\bibitem{zhao2023paths}
+J.~Zhao, V.~L. Knoop, J.~Sun, Z.~Ma, M.~Wang, Unprotected left-turn behavior model capturing path variations at intersections, IEEE Transactions on Intelligent Transportation Systems 24~(9) (2023) 9016--9030.
+\newblock \href {https://doi.org/10.1109/TITS.2023.3270962} {\path{doi:10.1109/TITS.2023.3270962}}.
+
+\bibitem{monks2019}
+T.~Monks, C.~S.~M. Currie, B.~S. Onggo, S.~Robinson, M.~Kunc, S.~J.~E. Taylor, Strengthening the reporting of empirical simulation studies: Introducing the {STRESS} guidelines, Journal of Simulation 13 (2019) 55--67.
+\newblock \href {https://doi.org/10.1080/17477778.2018.1442155} {\path{doi:10.1080/17477778.2018.1442155}}.
+
+\bibitem{wong2024}
+K.~I. Wong, P.~F. Kuo, A {UAV}-based high-resolution vehicle trajectory dataset for motorcycle-dominated mixed traffic environment: part 1 signalized intersection ({AMIT-SI}), NYCU Dataverse (2024).
+\newblock \href {https://doi.org/10.57770/2SFJ2G} {\path{doi:10.57770/2SFJ2G}}.
+
+\bibitem{dowling2004}
+R.~Dowling, A.~Skabardonis, J.~Halkias, G.~McHale, G.~Zammit, Guidelines for calibration of microsimulation models: framework and applications, Transportation Research Record 1876 (2004) 1--9.
+
+\bibitem{treiber2000}
+M.~Treiber, A.~Hennecke, D.~Helbing, Congested traffic states in empirical observations and microscopic simulations, Physical Review E 62 (2000) 1805--1824.
+\newblock \href {https://doi.org/10.1103/PhysRevE.62.1805} {\path{doi:10.1103/PhysRevE.62.1805}}.
+
+\bibitem{kesting2007}
+A.~Kesting, M.~Treiber, D.~Helbing, General lane-changing model {MOBIL} for car-following models, Transportation Research Record 1999 (2007) 86--94.
+\newblock \href {https://doi.org/10.3141/1999-10} {\path{doi:10.3141/1999-10}}.
+
+\bibitem{naseri2017}
+H.~Naseri, A.~Nahvi, F.~Salimi Naneh~Karan, A real-time lane changing and line changing algorithm for driving simulators based on virtual driver behavior, Journal of Simulation 11~(4) (2017) 357--368.
+\newblock \href {https://doi.org/10.1057/s41273-017-0053-1} {\path{doi:10.1057/s41273-017-0053-1}}.
+
+\bibitem{chiou2010}
+Y.-C. Chiou, C.-H. Chang, Driver responses to green and red vehicular signal countdown displays: safety and efficiency aspects, Accident Analysis \& Prevention 42 (2010) 1057--1065.
+
+\bibitem{law2024vn}
+{National Assembly of Vietnam}, Law on road traffic order and safety ({No.\ 36/2024/QH15}), Official Gazette of the Socialist Republic of Vietnam (2024).
+
+\bibitem{allen1978}
+B.~L. Allen, B.~T. Shin, P.~J. Cooper, Analysis of traffic conflicts and collisions, Transportation Research Record 667 (1978) 67--74.
+
+\bibitem{hayward1972}
+J.~C. Hayward, Near-miss determination through use of a scale of danger, Tech. Rep. TTSC-7115, Pennsylvania Transportation and Traffic Safety Center, The Pennsylvania State University (1972).
+
+\bibitem{minderhoud2001}
+M.~M. Minderhoud, P.~H.~L. Bovy, Extended time-to-collision measures for road traffic safety assessment, Accident Analysis \& Prevention 33 (2001) 89--97.
+
+\bibitem{ozbay2008}
+K.~Ozbay, H.~Yang, B.~Bartin, S.~Mudigonda, Derivation and validation of new simulation-based surrogate safety measure, Transportation Research Record 2083 (2008) 105--113.
+\newblock \href {https://doi.org/10.3141/2083-12} {\path{doi:10.3141/2083-12}}.
+
+\bibitem{trb2022}
+{Transportation Research Board}, Highway Capacity Manual: A Guide for Multimodal Mobility Analysis, 7th Edition, The National Academies Press, Washington, DC, 2022.
+
+\bibitem{webster1958}
+F.~V. Webster, Traffic signal settings, Tech. Rep. Road Research Technical Paper No. 39, Road Research Laboratory, Her Majesty's Stationery Office, London, UK (1958).
+
+\end{thebibliography}

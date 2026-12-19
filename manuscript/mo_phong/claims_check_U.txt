@@ -1,0 +1,10 @@
+ok         ULeftBoxLow: CI -5.34 to -2.09 is negative; text assumes negative
+ok         ULeftBoxHigh: CI -26.54 to -15.16 is negative; text assumes negative
+ok         UThroughBoxLow: CI +0.10 to +1.73 is positive; text assumes positive
+ok         UThroughBoxHigh: CI +0.43 to +15.62 is positive; text assumes positive
+ok         UPetLow: CI +0.18 to +0.59 is positive; text assumes positive
+ok         UPetHigh: CI +0.06 to +0.76 is positive; text assumes positive
+ok         USystemTimeLow: CI -4.20 to +1.90 is includes zero; text assumes includes zero
+ok         USystemTimeHigh: CI -148.20 to +78.80 is includes zero; text assumes includes zero
+ok         UFacTripsInterHigh: CI +7.80 to +85.50 is positive; text assumes positive
+ok         UFacTripsBothHigh: CI -56.50 to +49.70 is includes zero; text assumes includes zero

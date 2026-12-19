@@ -1,0 +1,46 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T5]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[vietnamese]{babel}
+\usepackage{lmodern,booktabs,tabularx,array,amsmath}
+\usepackage[margin=15mm,top=14mm,bottom=14mm]{geometry}
+\usepackage[hidelinks,unicode]{hyperref}
+\setlength{\emergencystretch}{2.5em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{2pt}
+\sloppy
+\newcommand{\code}[1]{\texttt{#1}}
+
+\begin{document}
+{\small GHI CHÚ PHẢN BIỆN Q1 \& HƯỚNG DẪN CHÈN SỐ LIỆU THỰC ĐỊA \hfill Cập nhật: 11 tháng 12 năm 2026}
+
+\vspace{2pt}
+{\Large\bfseries Tóm tắt cấu trúc bản thảo chắt lọc (Layer 1--4) và chứng cứ bảo vệ trước phản biện}\par
+\textit{Tạp chí mục tiêu: Simulation Modelling Practice and Theory (Elsevier \code{elsarticle}, chỉ mô phỏng đèn cố định $90\text{ s}$ -- không tích hợp RL; chưa đưa kết quả quay thực địa Hà Nội)}
+
+\section*{1. Điểm nâng cấp cốt lõi của bản chắt lọc}
+\begin{itemize}
+    \item \textbf{Hoàn thiện đầy đủ Layer 2 (2.2.1--2.2.3) và Layer 3 (2.3.1--2.3.3):} Bổ sung rõ cơ chế lách nón hướng $\pm 30^\circ$ và đi bộ dịch ngang $0{,}5\text{ m/s}$ của xe máy ($85\%$ đội xe), đưa Bổ đề~1 về đúng Mục~2.2.2, tường minh hóa bộ bảo vệ thân 3 lớp (chặn dọc -- chia đôi quãng $1\text{ cm}$ -- kiểm SAT cuối $0\text{ cm}$) ở Mục~2.2.3 và thuật toán phá vòng chờ DFS + thoát nút thắt ($0{,}175\text{ m}$) + kiểm tra footprint $0{,}2\text{ s}$ ở Mục~2.3.2--2.3.3.
+    \item \textbf{Dành riêng Chương 5 cho xử lý ảnh video \& chắt lọc 16 trang:} Tách riêng Mục~5 trình bày quy trình thu hình 4K ($\ge 18$ chu kỳ cao/thấp điểm), phép chiếu đồng dạng \code{EPSG:32648} ($\text{RMSE} < 0{,}25\text{ m}$), phát hiện--theo dõi đa lớp \code{MC}/\code{Car}/\code{HV}, lọc làm mượt $5\text{ Hz}$ và trích xuất khe/dừng/\code{PET}; Mục~6 đối chiếu \code{AMIT-SI A01} và đặt sẵn vùng chèn \code{local\_validation.tex}; đồng thời tinh gọn bố cục, khoảng nổi đồ họa và thư mục trích dẫn.
+\end{itemize}
+
+\section*{2. Luận điểm và số liệu bảo vệ được khi trả lời phản biện}
+\begin{tabularx}{\linewidth}{@{}p{.23\linewidth}X@{}}
+\toprule
+Chủ đề phản biện & Số liệu xác minh trực tiếp từ dữ liệu chạy thật\\
+\midrule
+Hiệu ứng hai quy tắc rẽ trái (Bảng~5--6) & Giảm dừng xe rẽ trái ở cả $16/16$ cặp tải--seed: $-3{,}72$ xe-phút ($1.800$) và $-20{,}85$ xe-phút ($3.000$); dòng đi thẳng tăng $+0{,}92$ và $+8{,}02$ xe-phút. Tại tải $3.000$, phân tách $2\times 2$ cho thấy tương tác dương $+46{,}6\;[+7{,}8,\,+85{,}5]$ chuyến khi ghép đủ hai quy tắc dù tổng lượt qua ròng dao động quanh $0$ ($-3{,}4\;[-56{,}5,\,+49{,}7]$).\\
+An toàn đại diện (Bảng~7) & Tỷ lệ cặp $\text{PET} < 1{,}0\text{ s}$ tăng $+0{,}39$ ($7/8$ seed) và $+0{,}41$ ($6/8$ seed) điểm phần trăm; xu hướng giữ dương ở ngưỡng $1{,}5\text{ s}$ ($8/8$ và $7/8$ seed) lẫn khi chia theo $100$ chuyến hoàn tất ($+3{,}41$ và $+3{,}36$); $\text{PET} \le 0{,}0\text{ s}$ có CI chứa $0$; kiểm đa giác SAT 2-D ghi nhận $0/64$ chồng lấn.\\
+Độ bền tải cao (Bảng~8) & Kéo dài 12 chu kỳ (seed $401$--$404$): giảm dừng rẽ trái giữ bền ở nửa sau ($-4{,}07$ vs $-4{,}00$, trung bình $-4{,}03\text{ xe-phút/chu kỳ}$), lượt qua $+11{,}23\text{ xe/chu kỳ}$, dòng thẳng dao động quanh $0$ ($-0{,}32$). Đổi pha $53/37\text{ s}$ giữ hiệu ứng $-3{,}28\text{ xe-phút/chu kỳ}$. Ép phanh êm hơn ($3{,}0\to 2{,}0\text{ m/s}^2$) và tăng khe $+1{,}0\text{ s}$ (seed $201$--$204$) vẫn giữ mức giảm $-19{,}71$ vs $-21{,}79$ xe-phút.\\
+Đối chiếu ngoài \code{A01} (Bảng~9) & Vận tốc vạch dừng khớp sát ($8{,}67$ vs $8{,}70\text{ m/s}$), nhưng phanh mô phỏng gắt hơn ($-2{,}68$ vs $-1{,}26\text{ m/s}^2$) và khe 50\% ngắn hơn ($4{,}50$ vs $6{,}08\text{ s}$), chỉ rõ hai tham số ưu tiên cho bước hiệu chỉnh Hà Nội.\\
+\bottomrule
+\end{tabularx}
+
+\section*{3. Ghi chú tái lập mã nguồn và hoàn thiện khi có video Hà Nội}
+\begin{itemize}
+    \item \textbf{Tính minh bạch phiên bản (\code{REPRODUCE.txt}, \code{replay\_provenance.txt}):} Bộ số liệu lưu trữ của bài báo được kiểm tra khớp $33/33$ khối đối chứng trên snapshot \code{27286d7} (CPython 3.11.11 + Cython 3.3.1), trong khi bộ 9 suite kiểm thử đơn vị/tích hợp trên mã nguồn hiện tại (\code{962a91f}) đạt $144/145$ test (1 test \code{test\_profile\_visibility} bỏ qua có điều kiện khi tắt \code{LVL\_NATIVE\_PROFILE=1}).
+    \item \textbf{Chèn số liệu thực địa khi hoàn tất quay video:} Sau khi hoàn tất pipeline Mục~5, điền số liệu từng đoạn kiểm định vào \code{field\_blocks.csv} theo \code{FIELD\_RESULTS.txt}, chạy \code{python3 manuscript/elsevier/field\_results.py} để sinh \code{local\_validation.tex} chèn tự động vào Mục~6.2 (chấm theo \textbf{Bảng~10}), rồi cập nhật số mẫu và sai số tập giữ lại vào Tóm tắt và Mục~7.
+    \item \textbf{Email tác giả liên hệ:} Thêm \code{\textbackslash ead\{...\}} ngay dưới \code{\textbackslash cortext[cor1]} trong \code{manuscript.tex} trước khi nộp bài.
+\end{itemize}
+
+\end{document}
