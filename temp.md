@@ -1,2 +1,0 @@
-3.3.2 U-turn maneuvers
-This U-turn model applies to phases that allow vehicles to make U-turns during the same green phase as left-turning vehicles on the same branch and the opposing through vehicles. This section is organized into three parts: Geometry and Trajectory; Interaction Behavior Between Vehicles; U-turn Creeping Rule.

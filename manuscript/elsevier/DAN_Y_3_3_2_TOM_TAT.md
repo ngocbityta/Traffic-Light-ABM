@@ -1,63 +1,88 @@
-# Dàn ý rút gọn — mục 3.3.2 *U-turn maneuvers*
+# Dàn ý viết — mục 3.3.2 *U-turn maneuvers*
 
-Chỉ giữ ý chính. Chi tiết, công thức đầy đủ và chỗ trong code: xem `DAN_Y_3_3_2_QUAY_DAU.md`.
-Chỗ có `[CITE: …]` là chỗ Claude sẽ thêm trích dẫn sau khi Duy viết xong.
+`▸ CHÈN` = chép khối LaTeX từ `sec_uturn_latex.tex`. `[CITE]` = Claude thêm trích dẫn sau.
+Đã đối chiếu code ngày 23/12/2026.
 
----
+**Đừng lẫn hai bộ ba:**
 
-## Mở đầu
+- **Mục 3.3.2 có 3 phần:** (1) xe đi đường nào, (2) khi nào được đi, (3) nhích lên thế nào.
+- **Đường quay đầu có 3 đoạn:** thẳng vào → nửa vòng tròn → thẳng ra.
+- *Creeping* **không phải** một đoạn đường. Nó là cách xe nhích trên chính đường đó (phần 3).
 
-- Mục này áp dụng cho pha cho phép (permissive): xe quay đầu có xanh cùng lúc với xe rẽ trái cùng
-  nhánh và với dòng đi thẳng ngược chiều.
-- Xe quay đầu là luồng phải nhường nhiều nhất trong box: phải cắt qua dòng rẽ trái và nhập vào dòng
-  đi thẳng. `[CITE: quay đầu qua dải phân cách trong dòng xe hỗn hợp]`
-
-## Đoạn 1 — Đường đi và chọn sublane ra
-
-- Đường đi của xe quay đầu: thẳng qua vạch dừng, quay nửa vòng quanh mũi median, rồi thẳng ra chiều
-  ra (Hình U1 hoặc Fig. 2b).
-- Điểm xuất phát: MC ở sublane sát median; Car chừa hai sublane sát median.
-- Sublane ra được rút một lần khi sinh xe:
-  - MC: tối đa 4 lựa chọn, càng gần median càng dễ được chọn (U1). `[CITE: logit đa thức]`
-  - Car: tối đa 3 cặp sublane ở giữa đường ra, rút đều.
-- HV không quay đầu, đổi thành rẽ trái. `[CITE: bán kính quay tối thiểu của xe nặng]`
-- Tốc độ trên cung giới hạn bởi gia tốc ngang, như mục 3.2.1.
-
-## Đoạn 2 — Quyết định đi hay chờ
-
-- Đối thủ là xe đi thẳng ngược chiều sẽ tới vùng xung đột trước khi xe quay đầu đi qua.
-- Xét một khe duy nhất: khe nhỏ nhất trong các đối thủ (U3).
-- Quyết định bằng logit chấp nhận khe của xe rẽ trái, mượn sang cho xe quay đầu (U4).
-  `[CITE: logit chấp nhận khe]`
-- Hai điểm khác xe rẽ trái:
-  - thời gian chờ EWT cộng thêm thời gian cho đoàn xe đi thẳng phía sau qua hết;
-  - mỗi người lái có một số ngẫu nhiên cố định suốt đời xe, chứ không rút lại cho từng xe ngược chiều.
-- Sàn an toàn: không đi nếu xe ngược chiều phải phanh quá mạnh.
-- Đã đi thì cam kết, không quay lại.
-
-## Đoạn 3 — Luật *U-turn creeping*
-
-- Lý do: nếu chờ cả đường đi trống, xe quay đầu đứng lâu ở vạch dừng và chặn hàng phía sau.
-- Nhích chậm qua từng vùng xung đột, tới sát vùng đang bị chặn.
-- Khi đã sát vùng, xe quay đầu claim vùng đó; xe đi thẳng phải dừng nếu còn dừng kịp (U6).
-  `[CITE: nhập làn hợp tác / ép nhập làn]`
-- Xe rẽ phải đi vào cùng chiều ra thì nhường sớm.
-- Không nhích khi xanh còn lại không đủ cho cả lượt quay.
-- Không claim với xe rẽ trái, xe sót từ pha trước, xe đã cam kết, xe không dừng kịp.
+```text
+             (2) nửa vòng
+            ╭───────────╮
+            │           │
+            │    ╭─╮    │
+            │    │ │    │   (1) thẳng vào
+            │    │ │  ──┼──   vạch dừng
+(3) thẳng ra▼    │ │    ▲
+  đường ra  dải phân cách  đường vào
+```
 
 ---
 
-## Công thức và hình
+## Phần 1 — Geometry and Trajectory (xe đi đường nào)
 
-LaTeX viết sẵn ở `sec_uturn_latex.tex`. Mỗi khối có ghi chú đặt ở đâu; chép vào `manuscript.tex`.
+1. Xe quay đầu chạy theo một đường định sẵn trong nút, từ đường vào sang đường ra của **cùng nhánh**.
+2. Đường đó gồm 3 đoạn như hình trên. Chỗ ra càng xa dải phân cách thì vòng càng rộng.
+3. Chỗ bắt đầu: xe máy đi ở sublane sát dải phân cách; ô tô bắt đầu từ sublane thứ ba.
+4. Chỗ ra được chọn ngẫu nhiên **một lần**, lúc xe xuất hiện, và không đổi nữa.
+   - Xe máy có 4 chỗ. Càng gần dải phân cách càng hay được chọn: 53 – 27 – 13 – 7 %.
+     ▸ CHÈN `eq:uturn_exit`
+   - Ô tô có 3 chỗ quanh giữa đường ra, khả năng bằng nhau.
+   - Phải nói rõ: quy luật "lùi ra một chỗ thì khả năng còn một nửa" là **giả định**, chưa đo từ video.
+5. Xe nặng không quay đầu, mô hình cho rẽ trái. `[CITE]`
+6. Trên đoạn cong xe đi chậm lại. Bài đã có công thức $v_{\text{cap}}$, chỉ cần nhắc một câu.
 
-| Khối | Label | Đặt ở |
-|---|---|---|
-| (U1) chọn sublane ra | `eq:uturn_exit` | Đoạn 1 |
-| (U3) khe $T_g$ | `eq:uturn_gap` | Đoạn 2 |
-| (U4) EWT và luật đi | `eq:uturn_ewt` | Đoạn 2 |
-| (U6) điều kiện claim | `eq:uturn_claim` | Đoạn 3 |
-| Hình | `fig:uturn` | chưa chốt: hình riêng hay chỉ trỏ tới Fig. 2b |
-| Bảng tham số | `tab:uturn` | chưa chốt: bảng riêng hay gộp vào Table 3 |
+## Phần 2 — Interaction Behavior Between Vehicles (khi nào được đi)
 
-Trong văn bản, gọi công thức bằng `Eq.~\eqref{eq:uturn_exit}`, hình bằng `Fig.~\ref{fig:uturn}`.
+Hai bên: **xe quay đầu** và **xe đi thẳng ngược chiều** đang có đèn xanh. Xe quay đầu phải nhường.
+
+1. Xe đi thẳng nào qua khỏi chỗ giao trước khi xe quay đầu tới thì bỏ qua (cứ đi sau nó).
+2. Với các xe còn lại, tính **số giây dư**: thời gian xe kia tới chỗ giao, trừ thời gian mình cần để
+   qua khỏi. Chỉ xét xe dư ít giây nhất. ▸ CHÈN `eq:uturn_gap`
+3. Quyết định đi hay chờ: dùng lại công thức xác suất của xe rẽ trái, Eq. (5). Dư càng nhiều giây
+   càng dễ đi. Phải nói rõ là **mượn hệ số của xe rẽ trái**. `[CITE]`
+   - "Thời gian chờ" đưa vào công thức = đã chờ + thời gian đợi đoàn xe đó đi hết.
+     ▸ CHÈN `eq:uturn_ewt`
+   - Mỗi xe quay đầu rút số ngẫu nhiên **một lần cho cả chuyến** (xe rẽ trái rút lại với mỗi xe mới).
+4. Ba luật kèm theo:
+   - Không đi nếu xe kia sẽ phải phanh quá 3 m/s².
+   - Xe đầu được đi thì các xe quay đầu bám sát phía sau đi theo.
+   - Đã đi thì không dừng lại đổi ý.
+5. Xe đi thẳng đã phải đứng chờ quá lâu (2 s xe máy, 3 s ô tô) thì được đi trước.
+
+## Phần 3 — U-turn Creeping Rule (nhích lên thế nào)
+
+1. **Lý do:** nếu chờ cả đường trống mới đi, xe quay đầu đứng lâu ở vạch dừng và chặn hàng phía sau.
+2. **Cách nhích:** đường quay đầu cắt nhiều luồng xe, mỗi chỗ cắt là một *conflict zone*. Xe qua từng
+   chỗ, dừng ngay trước chỗ còn bị chặn. Khi phía trước còn bị chặn, tốc độ tối đa 1,0 m/s.
+3. **Xin đường (claim):** khi còn cách chỗ cắt không quá 2 m, xe đi thẳng phải dừng nhường nếu nó
+   còn phanh kịp. ▸ CHÈN `eq:uturn_claim` `[CITE]`
+4. **Với xe rẽ phải** đi vào cùng đường ra: xe rẽ phải nhường xe quay đầu, nếu nó còn phanh êm được.
+5. **Giới hạn:**
+   - Đèn xanh còn lại không đủ để quay hết thì đứng tại vạch dừng.
+   - Không xin đường của: xe rẽ trái cùng đường vào, xe đã quyết định đi, xe còn sót từ pha trước,
+     xe không phanh kịp.
+
+---
+
+## Từ tiếng Anh dùng khi viết
+
+| Ý | Từ trong bài |
+| --- | --- |
+| nhánh đường | arm |
+| đường vào / đường ra | approach / exit leg |
+| đường đi định sẵn trong nút | connector |
+| dải phân cách | median |
+| làn nhỏ | sublane |
+| chỗ hai luồng cắt nhau | conflict zone |
+| nhích lên | creep |
+| xin đường | claim |
+
+## Chưa chốt
+
+- Hình: thêm `fig_uturn.pdf` làm hình riêng, hay chỉ trỏ tới Fig. 2b. (Hình chưa vẽ lại theo
+  sublane 0,80 m.)
+- Bảng `tab:uturn`: bảng riêng hay gộp vào Table 3.
