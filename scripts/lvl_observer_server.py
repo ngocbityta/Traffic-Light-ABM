@@ -1,5 +1,13 @@
 #!/usr/bin/env python3
-"""Local HTTP observer for the Le Van Luong Python traffic simulator."""
+"""Local HTTP observer for the Le Van Luong Python traffic simulator.
+
+By default it shows the observed scenario: the flows, vehicle and turning
+shares and the signal plan counted in the video, under the parameter set of
+``python-simulation/simulation/python_simulation/includes/calibration.json``.
+Demand, simulator and counting lines come from
+``python_simulation/field_scenario.py``. ``--synthetic`` (or ``--flow``) shows
+equal synthetic flows on the four arms instead.
+"""
 
 import argparse
 import json
@@ -17,11 +25,16 @@ sys.path.insert(0, str(ROOT))
 PYTHON_SIM_ROOT = ROOT / "python-simulation" / "simulation"
 sys.path.insert(0, str(PYTHON_SIM_ROOT))
 
+from python_simulation import field_scenario
 from python_simulation.demand import generate_demand
-from python_simulation.python_sim import LeVanLuongSimulator
+from python_simulation.python_sim import ARMS, DT, LeVanLuongSimulator
 from python_simulation.sim_config import load_sim_config, saved_driving_behavior
 from python_simulation.vehicle_geometry import SUBLANE_WIDTH
-from python_simulation.python_sim import DT
+
+# Length of the demand schedule (steps): 27 min of synthetic traffic, 100 min
+# of the observed scenario (its first 26 min are the run of field_check.py).
+SYNTHETIC_HORIZON = 8000
+OBSERVED_HORIZON = 30000
 
 
 class RainbowController:
@@ -113,12 +126,22 @@ class RainbowController:
 
 class Observer:
     def __init__(self, seed=1, mode="fixed", junction_model=None,
-                 sim_kwargs=None, flow=3000.0, controller=None):
+                 sim_kwargs=None, flow=3000.0, controller=None,
+                 observed_inputs=None, parameters=None, parameters_info=None):
         self.sim_kwargs = load_sim_config(config=sim_kwargs)
+        # Observed scenario: ``parameters`` is the calibrated parameter set
+        # (field_scenario.load_parameters), ``parameters_info`` its label.
+        self.parameters = parameters
+        self.parameters_info = parameters_info or {}
+        self.counter = None
         configured_junction = self.sim_kwargs.pop("junction_model")
         self.junction_model = junction_model or configured_junction
         self.lock = threading.RLock()
-        self.flow = float(flow)
+        self.observed_inputs = observed_inputs
+        if observed_inputs is not None:
+            self.flow = float(sum(a["flow_veh_h"] for a in observed_inputs["arms"].values()) / len(ARMS))
+        else:
+            self.flow = float(flow)
         self.controller = controller
         self.seed = seed
         self._demand_path = None
@@ -136,21 +159,68 @@ class Observer:
         temp = tempfile.NamedTemporaryFile(prefix="lvl_observer_", suffix=".csv", delete=False)
         temp.close()
         self._demand_path = Path(temp.name)
-        generate_demand(self._demand_path, seed=seed, horizon=8000,
-                        flow_per_approach=self.flow,
-                        heavy_ratio=self.sim_kwargs["heavy_ratio"],
-                        p_uturn=self.sim_kwargs["p_uturn"])
+        if self.observed_inputs is not None:
+            field_scenario.write_demand(
+                self._demand_path, seed, OBSERVED_HORIZON, self.observed_inputs,
+                (self.parameters or {}).get("vehicle"),
+                segments=field_scenario.run_segments(self.observed_inputs, OBSERVED_HORIZON))
+        else:
+            generate_demand(self._demand_path, seed=seed, horizon=SYNTHETIC_HORIZON,
+                            flow_per_approach=self.flow,
+                            heavy_ratio=self.sim_kwargs["heavy_ratio"],
+                            p_uturn=self.sim_kwargs["p_uturn"])
         self.seed = seed
         self.mode = mode
         self._yaw = {}
+        sim_kwargs = dict(self.sim_kwargs)
+        if self.observed_inputs is not None:
+            # The signal plan and the parameter set of the observed scenario
+            # replace the defaults of the same names.
+            sim_kwargs.update(self.observed_inputs["signal_plan"])
+            sim_kwargs.update(field_scenario.simulator_kwargs(self.parameters))
+        if mode == "train":
+            sim_kwargs["signal_plan"] = "two_phase"
         self.sim = LeVanLuongSimulator(seed=seed, demand_file=self._demand_path,
                                        train_mode=(mode == "train"),
                                        junction_model=self.junction_model,
-                                       **self.sim_kwargs)
+                                       **sim_kwargs)
+        self.counter = (field_scenario.LineCounter(self.sim)
+                        if self.observed_inputs is not None else None)
         if self.controller is not None:
             self.controller.reset(self.sim)
         self.auto_act()
         return self.state()
+
+    def advance(self, cycles=1):
+        """Step the simulator; the counting lines are read after every step."""
+        if self.counter is None:
+            self.sim.step(cycles)
+            return
+        for _ in range(cycles):
+            self.sim.step(1)
+            self.counter.update(self.sim)
+
+    def field_state(self):
+        """Observed scenario on the screen: source, parameter set and, by arm,
+        the flow counted in the video against the flow counted at the same
+        lines in this run since the start of the observation window."""
+        inputs = self.observed_inputs
+        first, last = field_scenario.window_ticks(inputs)
+        now = min(self.sim.cycle, last)
+        minutes = max(0.0, (now - first) * DT / 60.0)
+        counts = self.counter.entered(first * DT, now * DT) if minutes > 0 else {}
+        arms = {}
+        for arm in ARMS:
+            observed = inputs["arms"][arm]["flow_veh_h"]
+            simulated = counts[arm] * 60.0 / minutes if minutes > 0 else None
+            arms[arm] = {"observed_veh_h": round(observed),
+                         "simulated_veh_h": None if simulated is None else round(simulated),
+                         "error": None if simulated is None else round(simulated / observed - 1.0, 4)}
+        return {"clock": field_scenario.clock_label(inputs), "hour": inputs.get("hour"),
+                "window_min": round(field_scenario.window_minutes(inputs), 2),
+                "elapsed_min": round(minutes, 2),
+                "warmup_left_s": round(max(0.0, (first - self.sim.cycle) * DT), 1),
+                "parameters": self.parameters_info, "arms": arms}
 
     def auto_act(self):
         if self.controller is not None and self.sim.dqn_waiting_action:
@@ -210,8 +280,13 @@ class Observer:
         result["mode"] = self.mode
         result["junction_model"] = self.junction_model
         result["flow_per_approach"] = self.flow
+        result["signal_plan"] = self.sim.signal_plan
+        result["signals"] = self.sim.signal_snapshot()
+        result["observed_demand"] = self.observed_inputs is not None
+        if self.counter is not None:
+            result["field"] = self.field_state()
         result["controller"] = (self.controller.name if self.controller is not None
-                                else "fixed plan" if self.mode == "fixed" else "manual")
+                                else (f"fixed ({self.sim.signal_plan})" if self.mode == "fixed" else "manual"))
         if self.controller is not None:
             result["agent_decisions"] = self.controller.decisions
             result["agent_last_action"] = self.controller.last_action
@@ -346,7 +421,7 @@ def make_handler(observer):
                         if observer.controller is not None:
                             for _ in range(cycles):
                                 observer.auto_act()
-                                observer.sim.step(1)
+                                observer.advance(1)
                             observer.auto_act()
                             result = observer.state()
                             result["step_status"] = "advanced"
@@ -355,14 +430,14 @@ def make_handler(observer):
                         if observer.mode == "train":
                             advanced = 0
                             while advanced < cycles and not observer.sim.dqn_waiting_action:
-                                observer.sim.step(1)
+                                observer.advance(1)
                                 advanced += 1
                             result = observer.state()
                             result["step_status"] = ("waiting_for_action"
                                 if observer.sim.dqn_waiting_action else "advanced")
                             result["cycles_advanced"] = advanced
                             return self._json(result)
-                        observer.sim.step(cycles)
+                        observer.advance(cycles)
                         result = observer.state()
                         result["step_status"] = "advanced"
                         result["cycles_advanced"] = cycles
@@ -415,8 +490,28 @@ def main():
                         help="Shared simulator JSON or calibrate_discharge output")
     parser.add_argument("--heavy-ratio", type=float, default=None,
                         help="share of heavy vehicles (trucks, buses) in the demand")
-    parser.add_argument("--flow", type=float, default=3000.0,
-                        help="demand per approach in vehicles/h (default 3000)")
+    parser.add_argument("--synthetic", action="store_true",
+                        help="equal synthetic flows on the four arms and the simulator's "
+                             "default parameters instead of the observed scenario")
+    parser.add_argument("--flow", type=float, default=None,
+                        help="synthetic demand per approach in vehicles/h (implies "
+                             "--synthetic; default 3000)")
+    parser.add_argument("--signal-plan", choices=("split_hdt", "two_phase"), default=None,
+                        help="signal timing plan in fixed mode (default: split_hdt)")
+    parser.add_argument("--yellow", type=float, default=None,
+                        help="yellow interval (s) at each green-to-red transition")
+    parser.add_argument("--observed", action="store_true",
+                        help="observed scenario (the default unless --synthetic, --flow, "
+                             "--sim-config or --weights is given)")
+    parser.add_argument("--observed-inputs", type=Path, default=None,
+                        help="observed_inputs.json of another data set (implies --observed)")
+    parser.add_argument("--hour", type=int, default=None,
+                        help="hour of video to show (default: the first one in the file)")
+    parser.add_argument("--calibration", type=Path, default=None,
+                        help="parameter set of the observed scenario "
+                             "(default: python-simulation/simulation/python_simulation/includes/calibration.json)")
+    parser.add_argument("--uncalibrated", action="store_true",
+                        help="observed scenario with the simulator's default parameters")
     parser.add_argument("--weights", type=Path, default=None,
                         help="Rainbow DQN weights (.pt) of a training run: the greedy "
                              "policy drives the signal, e.g. "
@@ -442,6 +537,20 @@ def main():
         simulation["junction_model"] = args.junction_model
     if args.heavy_ratio is not None:
         simulation["heavy_ratio"] = args.heavy_ratio
+    if args.signal_plan is not None:
+        simulation["signal_plan"] = args.signal_plan
+    if args.yellow is not None:
+        simulation["yellow"] = args.yellow
+    observed_inputs = parameters = parameters_info = None
+    other_setup = (args.synthetic or args.flow is not None or args.sim_config is not None
+                   or args.weights is not None)
+    if (args.observed or args.observed_inputs is not None or args.calibration is not None
+            or not other_setup):
+        observed_inputs = field_scenario.load_inputs(args.observed_inputs, args.hour)
+        if args.uncalibrated:
+            parameters_info = {"file": "", "name": "mặc định (chưa hiệu chỉnh)", "status": ""}
+        else:
+            parameters, parameters_info = field_scenario.load_parameters(args.calibration)
     startup = dict(simulation.get("startup_params", {}))
     if args.startup_reaction is not None:
         startup["reaction_delay"] = args.startup_reaction
@@ -450,10 +559,18 @@ def main():
     simulation["startup_params"] = startup
     junction_model = simulation.pop("junction_model")
     observer = Observer(args.seed, junction_model=junction_model,
-                        sim_kwargs=simulation, flow=args.flow, controller=controller)
+                        sim_kwargs=simulation, flow=args.flow or 3000.0, controller=controller,
+                        observed_inputs=observed_inputs, parameters=parameters,
+                        parameters_info=parameters_info)
     print(f"Junction model: {junction_model}")
-    print(f"Demand: {args.flow:.0f} vehicles/h per approach")
-    print(f"Signal: {controller.name if controller else 'fixed plan / manual'}")
+    if observed_inputs is not None:
+        print(f"Demand: observed, {field_scenario.clock_label(observed_inputs)}, "
+              f"mean {observer.flow:.0f} vehicles/h per approach")
+        print(f"Parameters: {parameters_info['name']} [{parameters_info['file'] or 'defaults'}]"
+              + (f" - {parameters_info['status']}" if parameters_info["status"] else ""))
+    else:
+        print(f"Demand: {observer.flow:.0f} vehicles/h per approach")
+    print(f"Signal: {controller.name if controller else observer.sim.signal_plan}")
     server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(observer))
     print(f"LVL observer listening at http://127.0.0.1:{args.port}/")
     try:

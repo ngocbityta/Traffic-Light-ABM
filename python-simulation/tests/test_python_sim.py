@@ -10,6 +10,16 @@ import math
 from python_simulation.python_sim import (DT, LATERAL_CLEARANCE,
                                                LeVanLuongSimulator, road_lengths)
 from python_simulation.vehicle_geometry import SUBLANE_WIDTH
+from python_simulation.python_sim import Vehicle, turn_lane_bounds
+
+
+def copy_vehicle(v):
+    """A fresh ``Vehicle`` with the constructor fields of ``v`` (22/12/2026:
+    the native build types ``_path_scale``'s argument, a SimpleNamespace fails)."""
+    return Vehicle(arm=v.arm, to_arm=v.to_arm, maneuver=v.maneuver, lane=v.lane,
+                   occupied=v.occupied, length=v.length, desired=v.desired, accel=v.accel,
+                   decel=v.decel, gap=v.gap, headway=v.headway, approach_end=v.approach_end,
+                   connector_end=v.connector_end, route_end=v.route_end)
 from python_simulation.demand import generate_demand
 
 
@@ -99,11 +109,19 @@ class LeVanLuongTests(unittest.TestCase):
                     sim2.vehicles.clear()
                     direction = "left" if int(turn) == 0 else "right"
                     sim2._create_vehicle(arm, direction, bool(int(car)), int(lane), 40)
-                    self.assertEqual(sim2._route_target_lane(sim2.vehicles[0]), int(lane))
+                    # (22/12/2026) A car that turns left from Le Van Luong moves up to the
+                    # edge of the BRT lane (``left_cars_inner``), wherever it entered.
+                    target = (9 if direction == "left" and int(car) and arm in ("NE", "SW")
+                              else int(lane))
+                    self.assertEqual(sim2._route_target_lane(sim2.vehicles[0]), target)
                     if direction == "left":
+                        # (22/12/2026) The left corridor is the innermost
+                        # 3.2 m lane (4 sublanes of 0.80 m, ``turn_lane_bounds``),
+                        # no longer the last 3 sublanes: check the live bounds.
                         kind = ("motorbike", "car", "heavy")[int(car)]
-                        self.assertGreaterEqual(int(lane),
-                            sim2._lane_count(f"{arm}_in", kind) - sim2._occupied[kind] - 2)
+                        lo, hi = turn_lane_bounds(sim2._lane_count(f"{arm}_in", kind),
+                                                  sim2._occupied[kind], "left")
+                        self.assertTrue(lo <= int(lane) <= hi, (arm, kind, lane, lo, hi))
 
     def test_adjacent_car_and_bike_use_physical_side_gap(self):
         sim = LeVanLuongSimulator(flow_per_approach=0)
@@ -277,7 +295,7 @@ class LeVanLuongTests(unittest.TestCase):
         sim.phase = "LVL"
         old_acceleration, new_acceleration = 1.0, 2.0
 
-        def controlled_idm(v, gap, leader_speed):
+        def controlled_idm(v, gap, leader_speed, jam=None):
             return (new_acceleration if v.position >= v.approach_end
                     else old_acceleration)
 
@@ -299,10 +317,13 @@ class LeVanLuongTests(unittest.TestCase):
         # asked of the simulator's own ``_path_scale`` at the seam.
         new_distance = (crossing_speed * remaining +
                         0.5 * new_acceleration * remaining ** 2)
-        at_seam = types.SimpleNamespace(
+        # (22/12/2026) A real Vehicle: the native build rejects SimpleNamespace.
+        at_seam = copy_vehicle(vehicle)
+        for name, value in dict(
             conn_road=vehicle.conn_road, approach_end=vehicle.approach_end,
             connector_end=vehicle.connector_end, current_lateral_shift=vehicle.seam_shift,
-            position=vehicle.approach_end + vehicle.seam_progress, speed=vehicle.speed)
+            position=vehicle.approach_end + vehicle.seam_progress, speed=vehicle.speed).items():
+            setattr(at_seam, name, value)
         scale = sim._path_scale(at_seam, new_distance)
         self.assertAlmostEqual(vehicle.position,
                                vehicle.approach_end + vehicle.seam_progress +
@@ -320,7 +341,27 @@ class LeVanLuongTests(unittest.TestCase):
 
         sim.step()
 
-        self.assertLessEqual(rear.position - initial_rear_position, 0.1 + 1e-8)
+        # (22/12/2026, ``feasible_braking``) 0.1 m is left to the jam distance,
+        # but from 2 m/s the vehicle covers 0.25 m even with the emergency
+        # deceleration: it brakes as hard as it can, not harder, and its speed is
+        # the one that goes with the distance covered.
+        shortest = 2.0 * DT - 0.5 * sim.max_decel * DT * DT
+        self.assertAlmostEqual(rear.position - initial_rear_position, shortest)
+        self.assertAlmostEqual(rear.speed, 2.0 - sim.max_decel * DT)
+        sim.step(3)
+        self.assertEqual(rear.speed, 0.0)
+        self.assertGreater(front.position - rear.position - front.length, 0.5)
+
+    def test_blocked_follower_without_feasible_braking_stops_at_the_limit(self):
+        sim = LeVanLuongSimulator(flow_per_approach=0, behavior={"feasible_braking": False})
+        sim._create_vehicle("NE", "through", False, 5, 40)
+        sim._create_vehicle("NE", "through", False, 5, 40)
+        front, rear = sim.vehicles
+        front.position, front.speed = 20.0, 0.0
+        rear.position, rear.speed = 17.0, 2.0
+        sim._idm = lambda *_: 0.0
+        sim.step()
+        self.assertLessEqual(rear.position - 17.0, 0.1 + 1e-8)
         self.assertEqual(rear.speed, 0.0)
 
     def test_stopped_vehicle_does_not_finish_lane_change_at_red_light(self):
@@ -380,7 +421,12 @@ class LeVanLuongTests(unittest.TestCase):
                         self.assertLessEqual(
                             vehicle.position,
                             sim._stop_position(vehicle) + 1e-8)
-                elif vehicle.position > sim._stop_position(vehicle) + 1e-8:
+                elif vehicle.position + vehicle.length / 2 > vehicle.approach_end + 1e-8:
+                    # (22/12/2026) Committed = nose over the stop LINE. Since
+                    # ``yellow_go_lapse`` (default on) a yellow "go" that is
+                    # past its stop POINT but still before the line lapses at
+                    # the opposing green and the vehicle stops before the line
+                    # (seed 42: SW rider 198, nose 0.98 m before the line).
                     committed_on_green.add(vehicle.creation_id)
 
     def test_training_action_switch_keeps_front_before_red_stop_line(self):
@@ -469,6 +515,12 @@ class LeVanLuongTests(unittest.TestCase):
         lanes = sim.roads["NE_in"]["num_lanes"]
         sim._create_vehicle("NE", "through", False, 3, 40)  # kerb-side third
         moto = sim.vehicles[-1]
+        # (22/12/2026) A through request is spread over the through corridor
+        # in safe mode (3 -> 4, 3.2 m = exactly a third of 9.6 m): pin the
+        # kerb-side third sublane the coefficients are checked at.
+        moto.lane = 3
+        moto.current_lateral_shift = moto.start_lateral_shift = moto.target_lateral_shift = (
+            3 * SUBLANE_WIDTH)
         moto.speed = 10.0
         moto.position = moto.approach_end - moto.length / 2 - 30.0
         u = 4.518165 + 0.106 * 10.0 - 0.083 * 30.0
@@ -514,8 +566,19 @@ class LeVanLuongTests(unittest.TestCase):
             sim = LeVanLuongSimulator(flow_per_approach=0, **PLAN_50_40)
             sim._create_vehicle("NW", "through", is_car, 0, 40)
             vehicle = sim.vehicles[0]
+            # (22/12/2026) Since 20/12 a through vehicle is spawned inside its
+            # through corridor in safe mode, so the request for the kerb
+            # sublane no longer lands in the right-turn queue ...
+            lo, hi = sim._corridor("NW_in", vehicle.kind, vehicle.occupied, "through")
+            self.assertTrue(lo <= vehicle.lane <= hi, (vehicle.lane, lo, hi))
+            # ... and the merge out of that queue is checked from a vehicle
+            # put back into the kerb sublane by hand.
+            vehicle.lane = 0
+            vehicle.current_lateral_shift = vehicle.start_lateral_shift = (
+                vehicle.target_lateral_shift) = (vehicle.occupied - 1) / 2.0 * SUBLANE_WIDTH
             self.assertEqual(vehicle.lane, 0)
             sim.step(250)
+            self.assertGreaterEqual(vehicle.lane, lo)
             self.assertGreaterEqual(vehicle.lane, sim.roads["NW_in"]["num_lanes"] // 4)
             self.assertEqual(sim._route_target_lane(vehicle), vehicle.lane)
             if not is_car:

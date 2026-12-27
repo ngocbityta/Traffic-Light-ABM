@@ -17,6 +17,12 @@ def place_at_line(sim, arm, turn, kind, lane, back):
     """Standing approach vehicle whose stop point is ``back`` m ahead."""
     sim._create_vehicle(arm, turn, kind, lane, 30)
     v = sim.vehicles[-1]
+    # (22/12/2026) Since 20/12 safe mode spreads a through request over the
+    # through corridor (a car asked for 5 on SE_in got 6); the scenes here are
+    # built sublane by sublane, so the requested sublane is pinned.
+    v.lane = lane
+    v.current_lateral_shift = v.start_lateral_shift = v.target_lateral_shift = (
+        (lane + (v.occupied - 1) / 2.0) * SUBLANE_WIDTH)
     v.queue_stop_offset = 0.0
     v.position = sim._stop_position(v) - back
     v.speed = 0.0

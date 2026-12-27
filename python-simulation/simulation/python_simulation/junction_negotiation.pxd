@@ -41,5 +41,8 @@ cdef class Agent:
     cdef public object path_scale
     cdef public double scale_step
     cdef public double uturn_wait_line
+    cdef public double green_age
     cdef public bint clean_green
     cdef public double green_left
+    cdef public double stream_in
+    cdef public double stream_out

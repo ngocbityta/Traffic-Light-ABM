@@ -18,7 +18,7 @@ import numpy as np
 
 from python_simulation.junction_negotiation import (
     Agent, JunctionNegotiator, NegotiationParams, PathSample, Zone, ZoneMap)
-from python_simulation.python_sim import DT, LeVanLuongSimulator
+from python_simulation.python_sim import DT, SUBLANE_WIDTH, LeVanLuongSimulator
 
 SIMULATION = Path(__file__).resolve().parents[1] / "simulation"
 
@@ -288,10 +288,22 @@ class MergeDeadlockTests(unittest.TestCase):
         """A through vehicle held at its merge buffer, with the next vehicle of
         its corridor stopped a few centimetres behind, used to wait for ever
         and to block the whole approach behind it."""
-        sim = LeVanLuongSimulator(seed=1, flow_per_approach=0)
+        # (22/12/2026) ``kerb_on_green`` is off: with it, sublane 2 is open to
+        # through riders on green and there is nothing to merge out of.
+        sim = LeVanLuongSimulator(seed=1, flow_per_approach=0,
+                                  behavior={"kerb_on_green": False})
         sim.phase = "LVL"
         sim._create_vehicle("NE", "through", False, 2, 40)
         merger = sim.vehicles[-1]
+
+        def pin(vehicle, lane):
+            # (22/12/2026) Safe mode spawns a through vehicle inside its corridor
+            # since 20/12; the merger is put back outside it (sublane 2) by hand.
+            vehicle.lane = lane
+            vehicle.current_lateral_shift = vehicle.start_lateral_shift = (
+                vehicle.target_lateral_shift) = (lane + (vehicle.occupied - 1) / 2.0) * SUBLANE_WIDTH
+
+        pin(merger, 2)
         target = sim._route_target_lane(merger)
         self.assertNotEqual(target, merger.lane)
         merger.position = sim._stop_position(merger) - 24.0
@@ -300,6 +312,7 @@ class MergeDeadlockTests(unittest.TestCase):
         merger.time_since_lane_change = 30.0
         sim._create_vehicle("NE", "through", False, target, 40)
         follower = sim.vehicles[-1]
+        pin(follower, target)
         follower.position = merger.position - (merger.length + follower.length) / 2 - 0.1
         follower.speed = 0.0
         for _ in range(100):

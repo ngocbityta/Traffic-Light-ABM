@@ -61,14 +61,17 @@ class SafeStartupScheduler:
         discharge_headway: float = 0.8,
         stopped_speed: float = 0.1,
         reactive: bool = False,
+        clearance: float = 1.0,
     ) -> None:
-        if reaction_delay < 0 or discharge_headway < 0 or stopped_speed < 0:
-            raise ValueError("delay, headway, and stopped_speed must be nonnegative")
+        if reaction_delay < 0 or discharge_headway < 0 or stopped_speed < 0 or clearance < 0:
+            raise ValueError("delay, headway, stopped_speed and clearance must be nonnegative")
         self.seed = int(seed)
         self.reaction_delay = float(reaction_delay)
         self.discharge_headway = float(discharge_headway)
         self.stopped_speed = float(stopped_speed)
         self.reactive = bool(reactive)
+        # Bumper gap (m) the movement guard keeps behind a body on the approach.
+        self.clearance = float(clearance)
         self._green = False
         self._green_since: float | None = None
         self._release_at: dict[Hashable, float] = {}
@@ -77,6 +80,7 @@ class SafeStartupScheduler:
     def __setstate__(self, state):
         self.__dict__.update(state)
         self.__dict__.setdefault("reactive", False)
+        self.__dict__.setdefault("clearance", 1.0)
         self.__dict__.setdefault("_released", set())
 
     def reset(self) -> None:
@@ -174,12 +178,12 @@ class SafeStartupScheduler:
                 travel = ((v.speed + launch_speed) * headway / 2.0 +
                           launch_speed ** 2 / (2.0 * max(0.1, v.deceleration)))
                 furthest = (v.position + (v.length + longest) / 2.0 + travel +
-                            max(1.0, v.standstill_gap, largest_gap))
+                            max(self.clearance, v.standstill_gap, largest_gap))
                 end = bisect.bisect_right(positions, furthest)
                 blocked = False
                 for j in range(index + 1, end):
                     lead = traffic[j]
-                    room = travel + max(1.0, v.standstill_gap, lead.standstill_gap)
+                    room = travel + max(self.clearance, v.standstill_gap, lead.standstill_gap)
                     if lead.position - v.position - (lead.length + v.length) / 2 >= room:
                         continue
                     if v.lateral_shift is not None and lead.lateral_shift is not None:

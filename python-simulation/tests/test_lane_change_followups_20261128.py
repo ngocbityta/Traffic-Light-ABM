@@ -121,7 +121,12 @@ class HeavyMergeRollTests(unittest.TestCase):
         lanes = sim.roads[f"{arm}_in"]["num_lanes"]
         car_occ = sim._occupied["car"]
         heavy_occ = sim._occupied["heavy"]
-        car_lane = turn_lane_bounds(lanes, car_occ, "left")[0]
+        # (22/12/2026) Lane-width corridors (0.80 m sublanes): the heavy
+        # through corridor of NW_in now ends where the car left corridor
+        # starts, so cars at its first sublane overlapped the merging truck
+        # from the first tick (an invalid scene: 54 unresolved contacts). The
+        # cars queue at the innermost left sublane, 0.45 m beside the truck.
+        car_lane = turn_lane_bounds(lanes, car_occ, "left")[1]
         car_shift = _centre(car_lane, car_occ)
         sim._create_vehicle(arm, "left", "car", car_lane, 30)
         lead = sim.vehicles[-1]
@@ -156,6 +161,7 @@ class HeavyMergeRollTests(unittest.TestCase):
         for _ in range(int(10.0 / DT)):
             sim.step(1)
         self.assertEqual(sim.jam_removed, 0)
+        self.assertEqual(sim.body_guard_unresolved, 0)
         self.assertGreater(truck.position, start + 1.0)
 
     def test_truck_still_unmerged_at_the_stop_line_goes_on_from_its_sublanes(self):

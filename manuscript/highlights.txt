@@ -1,0 +1,7 @@
+Highlights
+
+- The difference in arrival times tells who goes first in 90.5% of 14,442 cases
+- In the single encounter, the right of way brings no measurable advantage
+- A lane-free simulator with this rule meets 26 of 31 criteria in a second hour
+- Under strict priority, simulated left turners stand 12 s instead of 1.5 s
+- Yielding costs a through vehicle little more than one second

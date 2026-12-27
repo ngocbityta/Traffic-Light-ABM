@@ -156,7 +156,9 @@ class DecideTests(unittest.TestCase):
     def test_minor_creeps_into_stream_zone_by_zone(self):
         # The far sublane (x=3) is takeable, the near one (x=0) is not: the
         # left turner inches past x=3 and stops inside the stream before x=0.
-        neg = JunctionNegotiator(zmap(), NegotiationParams(impatience_base_moto=0.0))
+        # (Since 22/12/2026 only without ``left_clear_stream``: it now waits before x=3.)
+        neg = JunctionNegotiator(zmap(), NegotiationParams(impatience_base_moto=0.0,
+                                                           left_clear_stream=False))
         m = agent("m", "S_W@1:1", 5.0, 3.0, "left", "S")      # crosses x=3 then x=0
         f1 = agent("f1", "N_S@0:1", 6.0, 9.0, "through", "N")   # can stop, arrives in ~1.3 s
         f2 = agent("f2", "N_S@3:1", -60.0, 9.0, "through", "N")

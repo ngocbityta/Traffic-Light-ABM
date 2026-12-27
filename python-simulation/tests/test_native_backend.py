@@ -1,7 +1,11 @@
 import cProfile
 from importlib.machinery import EXTENSION_SUFFIXES
+import os
+from pathlib import Path
 import pickle
 import pstats
+import subprocess
+import sys
 import unittest
 
 from python_simulation import _native, python_sim
@@ -30,3 +34,26 @@ class NativeBackendTests(unittest.TestCase):
 class NativeBuildPathTests(unittest.TestCase):
     def test_profile_variant_has_its_own_build_directory(self):
         self.assertNotEqual(_native.build_path(True), _native.build_path(False))
+
+
+class WithoutCythonTests(unittest.TestCase):
+    """The Python sources must run where the ``cython`` package is not installed."""
+
+    def test_import_and_step(self):
+        code = """
+import sys
+class Missing:
+    def find_spec(self, name, path=None, target=None):
+        if name == "cython" or name.split(".")[0] == "Cython":
+            raise ImportError(name)
+sys.meta_path.insert(0, Missing())
+from python_simulation import python_sim
+sim = python_sim.LeVanLuongSimulator(seed=1)
+sim.step(10)
+print(type(python_sim.cython).__name__, sim.cycle)
+"""
+        root = Path(__file__).resolve().parents[1] / "simulation"
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                              env={**os.environ, "LVL_PURE_PYTHON": "1", "PYTHONPATH": str(root)})
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        self.assertEqual(done.stdout.split(), ["_PythonAnnotations", "10"])

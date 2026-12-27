@@ -160,7 +160,12 @@ def test_direct_requests_admit_motorbikes_and_clamp_cars_and_trucks(idle):
             boundary_request = GENERAL[rid] - 1 if kind in RESTRICTED_KINDS else GENERAL[rid]
             for requested in sorted({boundary_request, PHYSICAL[rid] - occupied}):
                 try:
-                    idle._create_vehicle(arm, "through", kind, requested, 40)
+                    # (22/12/2026) In safe mode a through request is placed
+                    # inside the through corridor since 20/12, which never
+                    # reaches the BRT stripe; the left-turn corridor (the
+                    # innermost 3.2 m lane) is the one that borders it, so the
+                    # direct requests are checked with left turns.
+                    idle._create_vehicle(arm, "left", kind, requested, 40)
                     v = idle.vehicles[-1]
                     if kind == "motorbike":
                         assert v.lane == requested
@@ -173,7 +178,7 @@ def test_direct_requests_admit_motorbikes_and_clamp_cars_and_trucks(idle):
                 finally:
                     idle.vehicles.clear()
             with pytest.raises(ValueError):
-                idle._create_vehicle(arm, "through", kind, PHYSICAL[rid] - occupied + 1, 40)
+                idle._create_vehicle(arm, "left", kind, PHYSICAL[rid] - occupied + 1, 40)
 
 
 def test_connector_mapping_cannot_put_a_car_or_truck_on_reserved_exit_sublanes(idle):

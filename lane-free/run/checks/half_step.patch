@@ -1,0 +1,11 @@
+--- simulator/loi/luon.c
++++ half_step.c
+@@ -348,7 +348,7 @@
+     ncho=w; if(st%2==0){ int cn[4]={0,0,0,0}; for(int k=0;k<NL;k++){ Veh*o=E+LST[k]; if(o->mv!=MVT) continue; double z=(o->ip-LB[o->lib].iin)*RS; if(z>-20&&z<24) cn[o->arm]++; } for(int a=0;a<4;a++) RHO[a]=fmin(1,cn[a^1]/P.NRO); }
+     for(int k=0;k<NL;k++) E[LST[k]].vm=v0m(E+LST[k]); for(int k=0;k<NL;k++) congbo(E+LST[k]); if(st%2==0) thutu(); if(P.TGK>0&&st%10==0){ gokhoa(); NKET=0; for(int k=0;k<NL&&NKET<64;k++){ Veh*e=E+LST[k]; if(e->in&&e->cls!=MC&&e->v<.5&&T-e->tneo>P.TKX&&e->ip<LB[e->lib].iout) KET[NKET++]=LST[k]; } }
+     for(int k=0;k<NL;k++){ Veh*e=E+LST[k]; int per=2; if(!e->in&&e->v<.05&&e->why!=0&&e->sig>=0){ double tr; if(den(e->sig,T,&tr)==2&&!(e->lag<0&&kexanh(e->sig)-T<3)) per=6; } if((st+LST[k])%per==0||e->trav>(NP-6)*e->ds) quyet(e); }
+-    buoc(dt);
++    buoc(dt/2); buoc(dt/2);
+     int m=0; for(int k=0;k<NL;k++){ Veh*e=E+LST[k]; Lib*L=LB+e->lib; int xo=e->ip>=L->iout+(int)(45/RS)||e->ip>=L->n-12; if(P.XOA>0&&e->in&&fmin(e->tstop,T-e->tvao)>P.XOA&&e->ip<L->iout+10){xo=1;ST[3]+=1;} if(xo){e->act=0; IDX[e->id]=-1; for(int j=0;j<VM;j++) ORD[LST[k]*VM+j]=ORD[j*VM+LST[k]]=0;} else LST[m++]=LST[k]; } NL=m;
+     if(st%2==1&&T>=trec){ for(int k=0;k<NL;k++){ Veh*e=E+LST[k]; Lib*L=LB+e->lib; if(e->ip<L->iin-45/RS||e->ip>L->iout+40/RS) continue; if(no>=maxout){rc=2;break;} float*o=out+10*no++; o[0]=T+dt;o[1]=e->id;o[2]=e->x+e->of*e->c;o[3]=e->y+e->of*e->s;o[4]=atan2(e->s,e->c);o[5]=e->v;o[6]=e->why;o[7]=e->q;o[8]=e->lib;o[9]=(e->ip-L->iin)*RS; } }
+     if(rc) break; ST[0]+=NL;

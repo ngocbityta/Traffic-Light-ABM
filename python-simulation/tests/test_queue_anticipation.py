@@ -34,10 +34,13 @@ class QueueAnticipationTests(unittest.TestCase):
 
     @staticmethod
     def _first_brake(sim, bike, limit=100):
+        # The first deceleration above 1 m/s^2. (22/12/2026: any loss of speed
+        # counted before; with the jam distance of the movement guard in the
+        # car-following law both bikes ease off by 0.01 m/s in the first tick.)
         for tick in range(1, limit + 1):
             speed = bike.speed
             sim.step(1)
-            if bike.speed < speed - 1e-7:
+            if bike.speed < speed - 1.0 * DT:
                 return tick * DT, speed, bike.speed
         return None
 

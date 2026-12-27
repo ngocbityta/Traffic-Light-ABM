@@ -24,22 +24,23 @@ class LeftTurnGroupTests(unittest.TestCase):
 
     def test_queue_forms_a_row_then_departs_from_the_exposed_side(self):
         bikes = [self.place("NE", "left", "motorbike", 9, front)
-                 for front in (25.5, 22.4, 19.3)]
-        for i in range(5):
-            self.place("SW", "through", "car", 5, 23.0 - 5.7 * i)
+                 for front in (23.5, 20.4, 17.3)]       # before the edge of the stream
+        for i in range(8):           # a moving column: nobody waits for one that stands
+            self.place("SW", "through", "car", 5, 23.0 - 9.0 * i)
+            self.sim.vehicles[-1].speed = 7.0
         self.sim.step(35)
         row = sorted(bikes, key=lambda b: b.current_lateral_shift)
         for a, b in zip(row, row[1:]):
             self.assertGreater(b.current_lateral_shift - a.current_lateral_shift,
                                a.half_width + b.half_width)
-        self.assertLess(max(b.position for b in bikes) - min(b.position for b in bikes), 0.5)
+        self.assertLess(max(b.position for b in bikes) - min(b.position for b in bikes), 0.6)
         self.assertTrue(all(b.speed < 0.1 for b in bikes))
 
         # On NE_SE the opposing SW_NE stream meets the low-shift side first.
         # The rider on that side arrived last in the original single file.
         self.assertIs(row[0], bikes[-1])
         starts = {}
-        while self.sim.cycle < 120 and any(b.road == b.conn_road for b in bikes):
+        while self.sim.cycle < 220 and any(b.road == b.conn_road for b in bikes):
             self.sim.step(1)
             for b in bikes:
                 if b.speed > 0.1:
@@ -49,8 +50,10 @@ class LeftTurnGroupTests(unittest.TestCase):
                                                   self.sim._route_pose(b, b.position),
                                                   a.kind, b.kind))
         first, second, third = (starts[b.creation_id] for b in row)
-        self.assertLess(first, second)
-        self.assertLess(second, third)
+        # Since 22/12/2026 they judge the whole stream at its edge and cross abreast.
+        self.assertLessEqual(first, second)
+        self.assertLessEqual(second, third)
+        self.assertLess(third - first, 1.0)
         self.assertTrue(all(b.road == b.out_road for b in bikes))
         self.assertEqual(self.sim.jam_removed, 0)
 

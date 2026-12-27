@@ -81,7 +81,10 @@ class EvasionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.sim = LeVanLuongSimulator(seed=2)
-        cls.sim.step(2500)
+        # (22/12/2026) 0.80 m sublanes and BRT: 57 motorbike evasion gaps in
+        # 2,500 ticks (< 80 needed for the share check). (23/12/2026) Fewer left
+        # turners stand in the opposing stream: 77 in 4,500 ticks, so 5,000.
+        cls.sim.step(5000)
 
     def test_both_strategies_occur_and_shares_are_plausible(self):
         ad = self.sim._negotiation
@@ -100,8 +103,11 @@ class EvasionTests(unittest.TestCase):
         self.assertEqual(self.sim.road_safety_corrections, 0)
         for v in self.sim.vehicles:
             if v.road == v.conn_road:
-                n = self.sim.roads[v.road]["num_lanes"]
-                self.assertTrue(0 <= v.lane <= n - v.occupied)
+                # (22/12/2026) On a connector of a BRT approach the motorbike
+                # may use the 4 BRT sublanes beyond ``num_lanes`` (12 of 16);
+                # the bound is the sublane count of the vehicle's type.
+                n = self.sim._lane_count(v.road, v.kind)
+                self.assertTrue(0 <= v.lane <= n - v.occupied, (v.road, v.kind, v.lane, n))
 
     def test_disabled_evasion_does_nothing(self):
         sim = LeVanLuongSimulator(seed=2)

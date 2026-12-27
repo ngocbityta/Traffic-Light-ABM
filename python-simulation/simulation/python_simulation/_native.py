@@ -58,7 +58,10 @@ def load_if_built(name, source):
 
 
 class _PythonAnnotations:
+    """Stands in for the ``cython`` package where it is not installed."""
     compiled = False
+    # Types used in the annotations of parameters, which Python evaluates.
+    double, Py_ssize_t, bint = float, int, bool
 
     @staticmethod
     def annotation_typing(enabled):

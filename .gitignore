@@ -62,8 +62,12 @@ Claude outputs/
 validation/sim_runs/
 validation/__pycache__/
 
-# Local reports
+# Local reports and calibration scratch runs
 /reports/
+/calibration_20261227/
+/Output LeVanLuong/
+/AI-Scientist/
+/field_data_templates/
 
 # Local Colab CLI checkout
 /google-colab-cli/
@@ -95,6 +99,7 @@ build/
 dist/
 *.egg-info/
 *.c
+!lane-free/simulator/loi/luon.c
 *.o
 *.dylib
 *.dll

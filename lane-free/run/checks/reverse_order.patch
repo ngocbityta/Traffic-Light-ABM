@@ -1,0 +1,11 @@
+--- simulator/loi/luon.c
++++ reverse_order.c
+@@ -306,7 +306,7 @@
+ 
+ /* ---- mot buoc 0,1 s: di theo duong da chon; than xe that khong bao gio duoc cham nhau */
+ static void buoc(double dt){
+-  for(int k=0;k<NL;k++){ Veh*e=E+LST[k]; const Lib*L=LB+e->lib; double ac=e->acmd,a=e->a; a=ac>a?fmin(ac,a+P.JUP*dt):fmax(ac,a-(ac<-3?4:1)*P.JDN*dt); if(e->v<=0&&a<0) a=0; double v1=e->v+a*dt; if(v1<0) v1=0; if(v1<.12&&ac<=.05) v1=0; double d=.5*(e->v+v1)*dt,con=e->dm-e->trav; if(d>con){ d=fmax(0,con); v1=fmin(v1,fmax(0,sqrt(2*2.0*fmax(0,con)))); }
++  for(int k=NL-1;k>=0;k--){ Veh*e=E+LST[k]; const Lib*L=LB+e->lib; double ac=e->acmd,a=e->a; a=ac>a?fmin(ac,a+P.JUP*dt):fmax(ac,a-(ac<-3?4:1)*P.JDN*dt); if(e->v<=0&&a<0) a=0; double v1=e->v+a*dt; if(v1<0) v1=0; if(v1<.12&&ac<=.05) v1=0; double d=.5*(e->v+v1)*dt,con=e->dm-e->trav; if(d>con){ d=fmax(0,con); v1=fmin(v1,fmax(0,sqrt(2*2.0*fmax(0,con)))); }
+     double x,y,c,s,f=1; int hit=0;
+     if(d>1e-6){ for(int z=0;z<3;z++){ tai(e,e->trav+d*f,&x,&y,&c,&s); hit=camvao(k,x,y,c,s); if(!hit) break; f*=.4; }
+       if(hit){ Veh*o=E+hit-1; double vo=fmax(0,o->v*(o->c*e->c+o->s*e->s)); ST[1]+=1; if(e->v>vo+1.5) ST[2]+=1; e->v=fmin(e->v,vo); e->a=0; d=0; e->why=o->id+1; }

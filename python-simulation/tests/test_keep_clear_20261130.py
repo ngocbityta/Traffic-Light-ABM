@@ -113,14 +113,17 @@ class ClaimWithdrawTests(unittest.TestCase):
                           if d.first == "m" and d.second == "f"])
 
     def test_not_at_once(self):
-        # The time rule alone (the clear check below would drop it at once).
-        stop = standoff_scene(kc_neg(claim_clear_check=False), hold_time=0.2)
+        # The time rule alone (the clear check below would drop it at once, and so does
+        # the rule of 22/12/2026 to cross the whole stream or wait at its edge).
+        alone = dict(claim_clear_check=False, left_clear_stream=False)
+        stop = standoff_scene(kc_neg(**alone), hold_time=0.2)
         self.assertTrue(math.isfinite(stop["f"][0]))
-        stop = standoff_scene(kc_neg(claim_clear_check=False), hold_time=1.0)
+        stop = standoff_scene(kc_neg(**alone), hold_time=1.0)
         self.assertEqual(stop["f"][0], math.inf)
 
     def test_old_rule_keeps_the_claim_for_squeeze_after(self):
-        stop = standoff_scene(kc_neg(claim_withdraw_after=-1.0), hold_time=1.0)
+        stop = standoff_scene(kc_neg(claim_withdraw_after=-1.0, left_clear_stream=False),
+                              hold_time=1.0)
         self.assertTrue(math.isfinite(stop["f"][0]))
 
 
@@ -141,7 +144,7 @@ class ClaimClearCheckTests(unittest.TestCase):
         self.assertLessEqual(stop["m"][0], z.a_in)
 
     def test_without_the_check_it_claims_and_pins_the_through_vehicle(self):
-        stop = self.scene(kc_neg(claim_clear_check=False))
+        stop = self.scene(kc_neg(claim_clear_check=False, left_clear_stream=False))
         self.assertTrue(math.isfinite(stop["f"][0]))
 
 

@@ -12,6 +12,8 @@ class DynamicFilteringTests(unittest.TestCase):
         arm, road = "SE", "SE_in"
         lane_count = sim.roads[road]["num_lanes"]
         first = lane_count // 4
+        lo, hi = sim._corridor(road, "motorbike", 1, "through")
+        assert lo <= first - 1 and first + 2 <= hi, (lo, hi, first)
         # Ego in its legal through corridor. Two vehicles bound an oblique
         # opening at the same longitudinal station, with an asymmetric gap.
         specs = [(first, 40.0, 8.0), (first-1, 41.0, 8.0),
@@ -21,6 +23,10 @@ class DynamicFilteringTests(unittest.TestCase):
         for lane, position, speed in specs:
             sim._create_vehicle(arm, "through", "motorbike", lane, 40)
             v = sim.vehicles[-1]
+            # (22/12/2026) Since 20/12 a through request is spread over the
+            # through corridor in safe mode (requested 4 -> 5 on SE_in); the
+            # scene pins the sublanes it was built for (all in the corridor).
+            v.lane = lane
             v.position, v.speed, v.road = position, speed, road
             v.current_lateral_shift = v.start_lateral_shift = v.target_lateral_shift = lane * SUBLANE_WIDTH
             v.lane_change_progress = 1.0

@@ -106,11 +106,13 @@ DEFAULT_CONFIG = {"junction_model": "negotiation", "yellow": 4.0,
 SIGNAL_FIELDS = {"signal_control", "max_green", "ext_step", "countdown_lock",
                  "decision_lead", "observation_zone",
                  # Fixed plan split (30/11/2026); absent = simulator default.
-                 "green_lvl", "green_hdt"}
+                 "green_lvl", "green_hdt", "signal_plan", "split_hdt_timing"}
 # Knot escape (28/11/2026): seconds a vehicle stands blocked on its connector
 # before it steers around the standing body in front; 0 disables it. Not in
 # DEFAULT_CONFIG either: the simulator default (5 s) applies when absent.
-ALLOWED = (set(DEFAULT_CONFIG) | {"negotiation_params", "guard_teleport", "knot_after"}
+# Speed limit inside the box (17/12/2026); absent = simulator default (40 km/h).
+ALLOWED = (set(DEFAULT_CONFIG) | {"negotiation_params", "guard_teleport", "knot_after",
+                                  "junction_speed_kmh", "junction_speed_hdt_kmh"}
            | SIGNAL_FIELDS)
 
 

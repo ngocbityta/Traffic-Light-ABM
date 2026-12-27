@@ -72,6 +72,12 @@ class JunctionIntegrationTests(unittest.TestCase):
         sim = self.make_sim()
         through = self.create(sim, "SW", "through")
         entering = self.create(sim, "SE", "right")
+        # (22/12/2026) Safe mode spawns a through vehicle inside its corridor
+        # since 20/12; the scene needs it in the kerb sublane, the exit band of
+        # the right turner, so it is put there by hand.
+        through.lane = 0
+        through.current_lateral_shift = through.start_lateral_shift = (
+            through.target_lateral_shift) = (through.occupied - 1) / 2.0 * SUBLANE_WIDTH
         through.road = through.conn_road
         through.position = through.connector_end - through.length / 2 - 0.05
         through.speed = 3.0
@@ -118,7 +124,12 @@ class JunctionIntegrationTests(unittest.TestCase):
         # A token granted at the very end of green used to survive all-red and
         # the next phase, leaving a motionless "committed" phantom on the stop
         # line that blocked every conflicting movement.
-        sim = self.make_sim()
+        # (22/12/2026) The default plan is ``split_hdt`` since 17/12; its
+        # signal heads follow the cycle clock, not ``sim.phase``, so the
+        # scene pins the two-phase plan whose phase it sets by hand. (It
+        # passed before only because the waiting car stood in the kerb
+        # sublane and lost its token by the wrong-lane rule.)
+        sim = self.make_sim(signal_plan="two_phase")
         sim.phase = "LVL"
         waiting = self.create(sim, "NE", "through")
         waiting.position = sim._stop_position(waiting)
@@ -156,7 +167,10 @@ class JunctionLivenessTests(unittest.TestCase):
     whole LVL phase."""
 
     def make_sim(self):
-        sim = LeVanLuongSimulator(seed=1, flow_per_approach=0)
+        # (22/12/2026) ``kerb_on_green`` is off: with it, the kerb sublane is open to
+        # through riders on green and the vehicle below would not be in a wrong lane.
+        sim = LeVanLuongSimulator(seed=1, flow_per_approach=0,
+                                  behavior={"kerb_on_green": False})
         sim.cycle = 10
         sim.phase = "LVL"
         return sim
@@ -164,6 +178,11 @@ class JunctionLivenessTests(unittest.TestCase):
     def wrong_lane_through(self, sim, arm="NE"):
         sim._create_vehicle(arm, "through", False, 0, 40)
         vehicle = sim.vehicles[-1]
+        # (22/12/2026) Safe mode spawns a through vehicle inside its corridor
+        # since 20/12; the wrong-lane vehicle is put in the kerb sublane by hand.
+        vehicle.lane = 0
+        vehicle.current_lateral_shift = vehicle.start_lateral_shift = (
+            vehicle.target_lateral_shift) = 0.0
         self.assertNotEqual(vehicle.lane, sim._route_target_lane(vehicle))
         vehicle.position = sim._stop_position(vehicle)
         vehicle.speed = 0.0

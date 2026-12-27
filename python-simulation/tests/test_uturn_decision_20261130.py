@@ -355,7 +355,15 @@ class GeometryTests(unittest.TestCase):
                             if z.kind != "diverge":
                                 count[neg._uturn_relation(u, f, z)] += 1
         # Central pool (e = 3, 4, 5) with W = 0.80 m and car occ = 3.
-        self.assertEqual(dict(count), {"same": 60, "beside": 4, "swept": 34, "cross": 6})
+        # (22/12/2026) Lane-width corridors (20/12): the through corridor the
+        # foes are enumerated over changed (``turn_lane_bounds``). Enumerated
+        # with the old corridor formula the current code gives 60/4/33/6 and
+        # the upstream code 60/4/34/6: one more pair differs through the other
+        # corridor changes of 20/12 (left corridor of 4 sublanes).
+        # Later that day the connectors became smooth curves
+        # (``smooth_connector_lines``): two slivers of zones where the 13-point
+        # lines bent beside the stop line are gone ("cross" 2 -> 0, "swept" + 1).
+        self.assertEqual(dict(count), {"same": 62, "beside": 2, "swept": 29})
 
     def test_adapter_gives_uturners_merge_point_and_scale(self):
         cfg = load_sim_config()
@@ -442,9 +450,11 @@ class WorkedExampleTests(unittest.TestCase):
     def test_c_probabilities_and_decisions(self):
         self.draw(0.30)
         for foes, expected in (
+                # (22/12/2026) On the smooth connectors the merge zone of sublane
+                # 5 starts 0.05 s earlier: TG 0.56 -> 0.51 s.
                 (((3, 45.0), (4, 38.0), (5, 45.0)), (0.0020, 0.0248)),
-                (((4, 38.0), (5, 45.0)), (0.0256, 0.2496)),
-                (((5, 45.0),), (0.1183, 0.6297))):
+                (((4, 38.0), (5, 45.0)), (0.0272, 0.2616)),
+                (((5, 45.0),), (0.1049, 0.5978))):
             for wait, p_expected in zip((0.0, 20.0), expected):
                 self.neg = fresh_negotiator()
                 self.draw(0.30)

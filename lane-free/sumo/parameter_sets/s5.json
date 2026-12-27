@@ -1,0 +1,21 @@
+{
+ "v_left": 20.261,
+ "v_uturn": 6.075,
+ "ignore": 0.97,
+ "blocker": 2.28,
+ "t_impatience": 45.0,
+ "v_box": 25.0,
+ "v_hdt": 23.1813,
+ "a_lat": 3.0,
+ "a_mc": 1.5,
+ "T_mc": 0.6667,
+ "T_car": 1.2,
+ "sigma": 0.344,
+ "startup": 0.119,
+ "gap_minor": 0.6,
+ "impatience": 0.0,
+ "keep_clear": -1,
+ "pushy": 0.5,
+ "assertive": 1.2186,
+ "gap_lat": 0.1903
+}

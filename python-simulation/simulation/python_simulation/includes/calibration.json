@@ -1,0 +1,145 @@
+{
+ "status": "calibrated on 20.6 min of hour 1 (23/12/2026)",
+ "set": "S2",
+ "best": {
+  "negotiation": {
+   "uturn_car_decel_share": 0.6,
+   "leave_accel_share": 1.0,
+   "clearing_new_window": 6.0,
+   "left_commit": true,
+   "group_claim_window": 2.0718,
+   "overtake": false
+  },
+  "behavior": {
+   "cars_in_lanes": true,
+   "uturn_inner_lane": true,
+   "left_corridor_lanes": {
+    "NW": 2
+   },
+   "approach_scan_reach": 4,
+   "moto_lc_cooldown": 1.5,
+   "spawn_least_queue": true,
+   "car_through_wide": true,
+   "clearing_speed": 13.88888888888889,
+   "driver_box_speed": true
+  },
+  "junction_speed_kmh": 25.6959,
+  "junction_speed_hdt_kmh": 21.3299,
+  "vehicle": {
+   "motorbike": {
+    "lat_accel": 1.5354,
+    "accel": 2.5761,
+    "headway": 0.3212
+   },
+   "car": {
+    "lat_accel": 1.5354
+   }
+  },
+  "gap_shift_s": 0.022,
+  "gap_shift_car_s": 0.022
+ },
+ "parameters": [
+  {
+   "name": "v_box",
+   "symbol": "$v_{\\text{box}}$ (LVL)",
+   "meaning": "Box speed limit from LVL (km/h)",
+   "before": "40.0",
+   "range": "22.0--26.5",
+   "value": "25.7",
+   "raw": 25.6959
+  },
+  {
+   "name": "v_hdt",
+   "symbol": "$v_{\\text{box}}$ (HDT)",
+   "meaning": "Box speed limit from HDT (km/h)",
+   "before": "40.0",
+   "range": "18.0--21.5",
+   "value": "21.3",
+   "raw": 21.3299
+  },
+  {
+   "name": "a_lat",
+   "symbol": "$a_{\\text{lat}}$",
+   "meaning": "Lateral acceleration on curves, motorcycles and cars (m/s$^2$)",
+   "before": "3.00",
+   "range": "1.30--1.80",
+   "value": "1.54",
+   "raw": 1.5354
+  },
+  {
+   "name": "a_mc",
+   "symbol": "$a_{\\text{MC}}$",
+   "meaning": "Acceleration of motorcycles (m/s$^2$)",
+   "before": "2.0",
+   "range": "2.5--3.0",
+   "value": "2.6",
+   "raw": 2.5761
+  },
+  {
+   "name": "T_mc",
+   "symbol": "$T_{\\text{MC}}$",
+   "meaning": "Time headway of motorcycles (s)",
+   "before": "0.60",
+   "range": "0.30--0.45",
+   "value": "0.32",
+   "raw": 0.3212
+  },
+  {
+   "name": "delta",
+   "symbol": "$\\delta$",
+   "meaning": "Shift of the critical gap (s)",
+   "before": "0.00",
+   "range": "$-$0.40--0.50",
+   "value": "0.02",
+   "raw": 0.022
+  },
+  {
+   "name": "tau_claim",
+   "symbol": "$\\tau_{\\text{claim}}$",
+   "meaning": "Duration of a group claim (s)",
+   "before": "5.0",
+   "range": "0.5--2.5",
+   "value": "2.1",
+   "raw": 2.0718
+  }
+ ],
+ "objective": 0.00419,
+ "rules": {
+  "overtake": false,
+  "driver": true
+ },
+ "errors": {
+  "flow NE": -0.0012,
+  "flow SW": -0.0067,
+  "flow SE": -0.0064,
+  "flow NW": -0.0049,
+  "median SW:L": -0.1622,
+  "p85 SW:L": 0.0309,
+  "median SW:T": -0.0424,
+  "p85 SW:T": 0.1352,
+  "median SW:U": -0.0017,
+  "p85 SW:U": -0.0353,
+  "median NE:L": -0.0009,
+  "p85 NE:L": 0.1158,
+  "median NE:T": -0.0138,
+  "p85 NE:T": 0.117,
+  "median NE:U": 0.018,
+  "p85 NE:U": -0.2095,
+  "median NW:L": -0.0581,
+  "p85 NW:L": 0.1814,
+  "median NW:T": -0.0522,
+  "p85 NW:T": -0.0757,
+  "median SE:L": 0.0114,
+  "p85 SE:L": 0.0006,
+  "median SE:T": -0.0275,
+  "p85 SE:T": 0.062
+ },
+ "seeds": [
+  601,
+  602,
+  603,
+  604
+ ],
+ "n_design": 40,
+ "n_confirm": 4
+}

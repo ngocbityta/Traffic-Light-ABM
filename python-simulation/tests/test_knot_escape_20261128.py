@@ -75,7 +75,12 @@ class KnotEscapeTests(unittest.TestCase):
         # The left turner stands with its rear part over the crossing (as
         # 1540 in front of 1524, seed 42000406); the bike's nose is 0.15 m
         # short of the left turner's flank.
-        _put_on_connector(sim, other, best[2] + 0.75)
+        # (22/12/2026) At 0.80 m sublanes the escape may offset at most one
+        # sublane (0.70 m in 0.175 m steps); with the centre 0.75 m past the
+        # crossing (rear 0.20 m over it, the 1.05 m layout) no offset within
+        # one sublane gets past, so the test of the moving blocker below
+        # passed vacuously. The rear end now reaches 5 cm over the crossing.
+        _put_on_connector(sim, other, best[2] + other.length / 2.0 - 0.05)
         # Bring the bike up until its body would touch, then 0.1 m back.
         polys = [(other, sim._body_polygons(other))]
         progress = best[1] - 4.0

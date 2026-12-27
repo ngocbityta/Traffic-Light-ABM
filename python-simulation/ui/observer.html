@@ -55,6 +55,21 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
 .signal-copy span{font-size:10px;color:var(--muted);white-space:nowrap}
 .signal-count{font-size:20px;line-height:1;font-weight:800;font-variant-numeric:tabular-nums;color:#fff;min-width:52px;text-align:right}
 .legend-item{display:flex;align-items:center;gap:5px}
+.field-hud{position:absolute;top:132px;left:12px;padding:9px 11px;border:1px solid #344b5a;border-radius:10px;background:rgba(8,14,20,.9);box-shadow:0 8px 24px #0007;pointer-events:none;z-index:3;font-size:11px;color:#c6d6df;max-width:300px}
+.field-hud[hidden]{display:none}
+.field-title{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:5px}
+.field-title strong{font-size:12px;color:#fff}
+.field-title span,.field-note{color:var(--muted)}
+.field-hud table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.field-hud th{font-weight:600;color:var(--muted);text-align:right;padding:1px 0 3px 12px;border-bottom:1px solid #2b3f4f}
+.field-hud td{text-align:right;padding:3px 0 0 12px;color:#edf4f6}
+.field-hud th:first-child,.field-hud td:first-child{text-align:left;padding-left:0;font-weight:700}
+.field-hud td.near{color:var(--green)}
+.field-hud td.mid{color:var(--amber)}
+.field-hud td.far{color:var(--red)}
+.field-note{margin-top:6px;line-height:1.35}
+.seed-wrap input{height:34px;width:74px;border-radius:8px;border:1px solid #314553;background:#0b131b;color:var(--text);padding:0 8px;font:inherit;font-size:13px;font-weight:600}
+.seed-wrap input:focus{outline:2px solid #53d8c455;border-color:var(--teal)}
 .swatch{width:9px;height:9px;border-radius:50%;display:inline-block}
 .swatch.car{border-radius:2px;width:12px;height:7px;background:var(--orange)}
 .swatch.bike{background:var(--teal)}
@@ -74,7 +89,7 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
 .decision.show{display:block}
 .actions{display:none;gap:8px;background:rgba(11,17,24,0.9);padding:6px;border-radius:10px;border:1px solid #314553}
 .actions.show{display:flex}
-@media(max-width:720px){.legend-hud,.zoom-hint{display:none}.topbar{padding:8px 10px}}
+@media(max-width:720px){.legend-hud,.zoom-hint,.field-hud{display:none}.topbar{padding:8px 10px}}
 </style>
 </head>
 <body>
@@ -93,6 +108,9 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
     <option value="2.0">2.0x · Nhanh 2x</option>
    </select>
   </label>
+  <label class="speed-wrap seed-wrap" for="seed" title="Đổi seed rồi bấm Đặt lại. Cùng seed cho cùng một lượt chạy với phép kiểm tra field_check.">
+   <span>Seed</span><input id="seed" type="number" step="1" value="1">
+  </label>
  </div>
  <div class="bar-group">
   <label class="chk"><input type="checkbox" id="toggleBlinkers" checked><span>Xi-nhan</span></label>
@@ -110,6 +128,11 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
   <div class="signal-head" aria-hidden="true"><i id="lampRed" class="lamp red"></i><i id="lampYellow" class="lamp yellow"></i><i id="lampGreen" class="lamp green"></i></div>
   <div class="signal-copy"><strong id="signalHudPhase">Đang tải đèn</strong><span id="signalHudDirection">—</span><span id="signalHudController" style="display:block;font-size:11px;opacity:.8"></span></div>
   <strong id="signalHudTimer" class="signal-count">—</strong>
+ </div>
+ <div id="fieldHud" class="field-hud" role="group" aria-label="Lưu lượng vào nút: mô phỏng so với thực địa" hidden>
+  <div class="field-title"><strong>So với thực địa</strong><span id="fieldClock"></span></div>
+  <table><thead><tr><th>Nhánh vào</th><th>Thực địa</th><th>Mô phỏng</th><th>Lệch</th></tr></thead><tbody id="fieldRows"></tbody></table>
+  <div id="fieldNote" class="field-note"></div>
  </div>
  <div class="legend-hud" aria-hidden="true">
   <span class="legend-item"><i class="swatch bike"></i>Xe máy</span>
@@ -142,7 +165,6 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
 <div hidden aria-hidden="true">
  <select id="mode"><option value="fixed" selected>fixed</option><option value="train">train</option></select>
  <select id="rate"><option value="1" selected>1</option><option value="5">5</option><option value="20">20</option></select>
- <input id="seed" type="number" step="1" value="1">
  <button id="step1" type="button"></button>
  <button id="step50" type="button"></button>
  <span id="phaseDesc"></span><span id="roadCount"></span><span id="activeLanesCount"></span>
@@ -382,8 +404,18 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
   return [at.point[0]+at.tangent[1]*dist,at.point[1]-at.tangent[0]*dist];
  }
 
+ function signalColorOfState(st){
+  if(st==='green')return colors.LVL;
+  if(st==='yellow')return colors.YELLOW;
+  return colors['ALL-RED'];
+ }
+
  function signalFor(road){
   if(road.kind!=='approach')return '#5d7280';
+  const sig=state?.signals?.[road.arm];
+  if(sig){
+   return signalColorOfState(sig.through);
+  }
   const phase=String(state?.phase||'').toUpperCase().replace('_','-');
   const yellow=String(state?.yellow_phase||'').toUpperCase();
   const yellowArms=yellow==='LVL'?['NE','SW']:yellow==='HDT'?['SE','NW']:[];
@@ -898,11 +930,22 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
    const dx=lastPt[0]-prevPt[0],dy=lastPt[1]-prevPt[1],len=Math.hypot(dx,dy)||1;
    const tx=dx/len,ty=dy/len,w=r.width||12.8;
    const curbPt=[lastPt[0]+ty*w,lastPt[1]-tx*w];
+   const sig=state?.signals?.[r.arm];
    const sigColor=signalFor(r);
+   const leftColor=sig?signalColorOfState(sig.left):sigColor;
+   const splitLeft=leftColor!==sigColor;
+   const leftFrac=splitLeft?Math.min(0.4,3/Math.max(4,Number(r.num_lanes)||11)):0;
+   const splitPt=splitLeft?[lastPt[0]+(curbPt[0]-lastPt[0])*leftFrac,lastPt[1]+(curbPt[1]-lastPt[1])*leftFrac]:lastPt;
    if(useGL){
     const col=hexToRGBA(sigColor,1);
     const hw=Math.max(0.45,1.2/Math.max(0.5,cam.zoom*0.6));
-    pushSegDyn(lastPt[0],lastPt[1],curbPt[0],curbPt[1],hw,col);
+    if(splitLeft){
+     const lcol=hexToRGBA(leftColor,1);
+     pushSegDyn(lastPt[0],lastPt[1],splitPt[0],splitPt[1],hw,lcol);
+     pushSegDyn(splitPt[0],splitPt[1],curbPt[0],curbPt[1],hw,col);
+    }else{
+     pushSegDyn(lastPt[0],lastPt[1],curbPt[0],curbPt[1],hw,col);
+    }
     const mx=(lastPt[0]+curbPt[0])*0.5,my=(lastPt[1]+curbPt[1])*0.5;
     const rad=Math.max(1.0,2.2/Math.max(0.6,cam.zoom*0.6));
     pushCircleDyn(mx,my,rad+0.35,12,[1,1,1,1]);
@@ -911,9 +954,14 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
    }
    const c=project(lastPt),c2=project(curbPt);
    ctx.save();
-   ctx.strokeStyle=sigColor;
    ctx.lineWidth=Math.max(3,Math.min(6,1.2*worldScale));ctx.lineCap='round';
-   ctx.beginPath();ctx.moveTo(c.x,c.y);ctx.lineTo(c2.x,c2.y);ctx.stroke();
+   if(splitLeft){
+    const cs=project(splitPt);
+    ctx.strokeStyle=leftColor;ctx.beginPath();ctx.moveTo(c.x,c.y);ctx.lineTo(cs.x,cs.y);ctx.stroke();
+    ctx.strokeStyle=sigColor;ctx.beginPath();ctx.moveTo(cs.x,cs.y);ctx.lineTo(c2.x,c2.y);ctx.stroke();
+   }else{
+    ctx.strokeStyle=sigColor;ctx.beginPath();ctx.moveTo(c.x,c.y);ctx.lineTo(c2.x,c2.y);ctx.stroke();
+   }
    const midX=(c.x+c2.x)/2,midY=(c.y+c2.y)/2;
    ctx.fillStyle=sigColor;ctx.beginPath();ctx.arc(midX,midY,Math.max(4,Math.min(7,1.4*worldScale)),0,Math.PI*2);ctx.fill();
    ctx.strokeStyle='#ffffff';ctx.lineWidth=1;ctx.stroke();
@@ -1362,7 +1410,8 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
   const mode=data.mode||state.mode||el('mode').value;
   {const ctl=data.controller??state.controller,flow=data.flow_per_approach??state.flow_per_approach;
    const dec=data.agent_decisions??state.agent_decisions,act=data.agent_last_action??state.agent_last_action;
-   setTxt('signalHudController',[ctl,flow!=null?`${Math.round(flow)} xe/h mỗi nhánh`:null,
+   const obs=data.observed_demand??state.observed_demand;
+   setTxt('signalHudController',[ctl,flow!=null?(obs?`Nhu cầu thực địa · TB ${Math.round(flow)} xe/h/nhánh`:`${Math.round(flow)} xe/h mỗi nhánh`):null,
     dec!=null?`${dec} quyết định${act!=null?` · gần nhất: ${act===0?'LVL':'HDT'}`:''}`:null].filter(Boolean).join(' · '));}
   el('mode').value=mode==='train'?'train':'fixed';
   waitingAction=mode==='train'&&Boolean(data.dqn_waiting_action??state.dqn_waiting_action);
@@ -1381,6 +1430,7 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
   el('decisionStatus').textContent=waitingAction?'Đang chờ quyết định · chọn hướng LVL hoặc HDT để tiếp tục.':'Đang chờ quyết định điều khiển.';
 
   updateSignalDisplay();
+  updateField(data.field??state.field);
 
   el('cycle').textContent=format(state.cycle);
   el('time').textContent=`${format(state.time_sec)} s`;
@@ -1408,6 +1458,28 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
 
  function format(n){return n==null?'—':Number(n).toLocaleString('vi-VN')}
 
+ // Observed scenario: flow counted at the lines of the video against the flow
+ // counted at the same lines in this run (server: Observer.field_state).
+ function updateField(field){
+  const hud=el('fieldHud');
+  if(!hud)return;
+  hud.hidden=!field;
+  if(!field)return;
+  setTxt('fieldClock',field.clock?`video ${field.clock}`:'');
+  el('fieldRows').innerHTML=['NE','SW','SE','NW'].map(arm=>{
+   const a=field.arms?.[arm]||{},e=a.error;
+   const cls=e==null?'':Math.abs(e)<=.05?'near':Math.abs(e)<=.1?'mid':'far';
+   const err=e==null?'—':`${e>0?'+':e<0?'−':''}${Math.abs(e*100).toLocaleString('vi-VN',{maximumFractionDigits:1})}%`;
+   return`<tr><td>${arm}_in</td><td>${format(a.observed_veh_h)}</td><td>${format(a.simulated_veh_h)}</td><td class="${cls}">${err}</td></tr>`;
+  }).join('');
+  const num=x=>Number(x).toLocaleString('vi-VN',{maximumFractionDigits:1});
+  const clock=field.warmup_left_s>0?`Khởi động, còn ${num(field.warmup_left_s)} s rồi bắt đầu đếm.`:
+   field.elapsed_min>=field.window_min?`Xe/h vào nút, đủ ${num(field.window_min)} phút (số chu kỳ đèn nguyên).`:
+   `Xe/h vào nút, đã đếm ${num(field.elapsed_min)} / ${num(field.window_min)} phút.`;
+  const p=field.parameters||{};
+  el('fieldNote').textContent=`${clock} Tham số: ${p.file||p.name||'mặc định'}${p.status?` (${p.status})`:''}.`;
+ }
+
  function updateSignalDisplay(){
   if(!state)return;
   const phase=String(state.phase||'—').toUpperCase();
@@ -1425,9 +1497,20 @@ canvas:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
   }
   el('phaseTimer').textContent=Number.isFinite(remaining)?`${remaining.toFixed(1)}s`:'—';
   el('signalHudPhase').textContent=yellow?`ĐÈN VÀNG · ${yellow}`:isRed?'ĐÈN ĐỎ':`ĐÈN XANH · ${phase}`;
-  el('signalHudDirection').textContent=yellow?`Hướng ${yellow} sắp kết thúc`:phase==='LVL'?'Lê Văn Lương · NE/SW':phase==='HDT'?'Hoàng Đạo Thúy · SE/NW':'Đỏ toàn phần · chuyển pha';
+  const sigs=state.signals;
+  let dirLabel=yellow?`Hướng ${yellow} sắp kết thúc`:phase==='LVL'?'Lê Văn Lương · NE/SW':phase==='HDT'?'Hoàng Đạo Thúy · SE/NW':'Đỏ toàn phần · chuyển pha';
+  if(sigs&&state.signal_plan==='split_hdt'&&phase==='HDT'){
+   const nw=sigs.NW||{},se=sigs.SE||{},parts=[];
+   if(nw.through==='green')parts.push(`NW thẳng+trái (${Number(nw.through_remaining_sec||0).toFixed(0)}s)`);
+   else if(nw.through==='yellow')parts.push(`NW thẳng vàng (${Number(nw.through_remaining_sec||0).toFixed(0)}s)`);
+   if(nw.left==='green'&&nw.through!=='green')parts.push(`NW rẽ trái/QĐ (${Number(nw.left_remaining_sec||0).toFixed(0)}s)`);
+   else if(nw.left==='yellow')parts.push(`NW trái vàng (${Number(nw.left_remaining_sec||0).toFixed(0)}s)`);
+   if(se.through==='green')parts.push(`SE thẳng+trái (${Number(se.remaining_sec||0).toFixed(0)}s)`);
+   if(parts.length)dirLabel=parts.join(' · ');
+  }
+  el('signalHudDirection').textContent=dirLabel;
   el('signalHudTimer').textContent=Number.isFinite(remaining)?`${remaining.toFixed(1)}s`:'—';
-  el('phaseDesc').textContent=yellow?`Đèn vàng ${yellow} · còn ${Number.isFinite(remaining)?remaining.toFixed(1):'—'} giây`:phase==='LVL'?'Đèn xanh hướng Lê Văn Lương (NE/SW)':phase==='HDT'?'Đèn xanh hướng Hoàng Đạo Thúy (SE/NW)':phase==='—'?'Chưa có dữ liệu':'Đèn đỏ toàn phần · chuyển pha';
+  el('phaseDesc').textContent=yellow?`Đèn vàng ${yellow} · còn ${Number.isFinite(remaining)?remaining.toFixed(1):'—'} giây`:dirLabel;
  }
 
  async function request(path,options={}){
