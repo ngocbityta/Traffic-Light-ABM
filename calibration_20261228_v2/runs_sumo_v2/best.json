@@ -1,0 +1,104 @@
+{
+ "id": "sv2g10_0",
+ "stage": "g10",
+ "ok": true,
+ "p": {
+  "v_left": 13.4413,
+  "v_uturn": 14.0,
+  "ignore": 0.96,
+  "blocker": 0.6023,
+  "t_impatience": 42.3022,
+  "v_box": 26.8903,
+  "v_hdt": 25.4147,
+  "a_lat": 3.1167,
+  "a_mc": 1.4769,
+  "T_mc": 0.533,
+  "T_car": 1.0,
+  "sigma": 0.3702,
+  "startup": 0.2,
+  "gap_minor": 0.1445,
+  "impatience": 0.0,
+  "keep_clear": -1,
+  "pushy": 0.7896,
+  "assertive": 1.315,
+  "gap_lat": 0.0822,
+  "v_left_hdt": 21.8808,
+  "v_right": 19.3157,
+  "speedDev": 0.14,
+  "speedDev_car": 0.1576,
+  "speedFactor_mc": 0.9687,
+  "speedFactor_car": 1.0071,
+  "a_car": 1.4228,
+  "b_mc": 2.282,
+  "b_car": 2.2,
+  "gap_mc": 0.4,
+  "gap_car": 0.878,
+  "crossing_gap": 3.0203,
+  "drive_yellow": 1.303,
+  "ignore_junc": 0.9693,
+  "ignore_speed": 26.448,
+  "lc_imp": 0.5,
+  "lc_sublane": 1.9646,
+  "lc_speed": 2.0338,
+  "v_lat_mc": 1.251,
+  "v_lat_car": 0.644,
+  "lat_align_mc": "arbitrary",
+  "cfm": "Krauss",
+  "layout": "meas",
+  "hv_len": 6.5,
+  "lat_res": 0.8,
+  "step_len": 0.2,
+  "sync_arrival": true
+ },
+ "summary": {
+  "n_pass": 25,
+  "n_total": 31,
+  "j31": 1.0751,
+  "max_r": 6.9853,
+  "mean_r": 0.9493,
+  "obj": 6.15192,
+  "failed": [
+   "q_SW",
+   "q_SE",
+   "khe_1",
+   "khe50",
+   "tbTO_L",
+   "tbTO_T"
+  ],
+  "worst": [
+   [
+    "khe_1",
+    6.985,
+    69.853
+   ],
+   [
+    "khe50",
+    3.727,
+    -74.545
+   ],
+   [
+    "tbTO_L",
+    1.296,
+    -19.445
+   ],
+   [
+    "q_SE",
+    1.195,
+    -5.976
+   ],
+   [
+    "tbTO_T",
+    1.084,
+    -16.253
+   ],
+   [
+    "q_SW",
+    1.011,
+    -5.054
+   ]
+  ],
+  "chong_h": 4755.7,
+  "xoa_h": 19.42
+ },
+ "wall": 156.9
+}

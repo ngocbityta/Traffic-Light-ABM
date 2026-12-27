@@ -1,0 +1,23 @@
+To the Editors of Simulation Modelling Practice and Theory
+
+Dear Editors,
+
+please consider our manuscript "First come, first served at permitted left turns: A trajectory-based rule and lane-free microsimulation of a motorcycle-dominated intersection" for publication as a research paper.
+
+Most traffic simulators let left turners at a permitted phase wait until the opposing stream leaves a gap. In cities where motorcycles dominate, people do something else. We measured what, in two hours of video from a camera above an intersection in Hanoi. Seen 3.5 s before an encounter, the difference between the two arrival times tells who will go first in nine of ten cases. In the single encounter, the right of way brings no advantage that we could measure: the chances are even at the same difference as in pairs of vehicles that never met. A through vehicle that lets a left turner pass loses little more than one second.
+
+We think that the paper fits your journal for three reasons.
+
+1. It turns a measured rule of behavior into a simulation model in which vehicles move freely in the plane, without lanes. The paper gives the algorithm, and the repository holds the code, all parameters with the way in which each was set, and the table of encounters.
+2. It tests more than flows and travel times. The 31 criteria also cover who goes first, how hard the others brake and what is visible in the box, for a second hour of video. The updated model (Z5, locked strictly on hour 1 with 31/31 across 8 seeds) meets 30 of 31 criteria on hour 2 with zero overlaps or removals. SUMO 1.27.1 (SL2015), fairly calibrated on the same 31 criteria with matched geometry, heavy-vehicle length and arrival timing, meets 23/31 on hour 1 and 15/31 on hour 2 while requiring 96% priority-ignoring and producing 4,659–5,788 overlapping body pairs/h. The paper says openly which criterion Z5 misses, that hour 2 had guided three earlier corrections, and why.
+3. Paired simulation runs show what would change under strict priority, which most simulators assume: left turners would stand for 12.2 s instead of 1.5 s on average, while the through traffic would gain hardly anything.
+
+The manuscript is original, has not been published before and is not under consideration elsewhere. All authors have approved it. The use of generative AI is declared in the manuscript. The supplementary material contains the geometry of the U-turns, the objective of the calibration, the settings of SUMO, further checks of the rule, the robustness runs and a checklist after the STRESS guidelines.
+
+Thank you for your time. We look forward to the comments of the reviewers.
+
+Yours sincerely,
+
+Manh-Khai Tran (corresponding author), on behalf of all authors
+Department of Civil and Transport Engineering, Hanoi University, Hanoi, Vietnam
+[e-mail address]

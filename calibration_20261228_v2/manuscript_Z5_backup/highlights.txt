@@ -1,0 +1,8 @@
+Highlights
+
+- The difference in arrival times tells who goes first in 90.5% of 14,442 cases
+- In the single encounter, the right of way brings no measurable advantage
+- A lane-free simulator (Z5) with this rule meets 30 of 31 criteria in hour 2
+- Fairly calibrated SUMO 1.27.1 meets 15 of 31 criteria, with 5,788 overlaps/h
+- Under strict priority, simulated left turners stand 12 s instead of 1.5 s
+- Yielding costs a through vehicle little more than one second

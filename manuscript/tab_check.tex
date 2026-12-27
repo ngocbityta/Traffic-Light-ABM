@@ -1,49 +1,49 @@
 \begin{tabular}{@{}lrrr@{\hspace{12pt}}rrr@{\hspace{12pt}}l@{}}
 \toprule
- & \multicolumn{3}{c}{Hour 1 (calibration)} & \multicolumn{3}{c}{Hour 2 (test)} & \\
+ & \multicolumn{3}{c}{Hour 1 (calibration)} & \multicolumn{3}{c}{Hour 2 (held-out test)} & \\
 \cmidrule(lr){2-4}\cmidrule(lr){5-7}
-Measure & Video & Model & SUMO & Video & Model & SUMO & Criterion\\
+Measure & Video & Z6 & SUMO\textsubscript{fair} & Video & Z6 & SUMO\textsubscript{fair} & Criterion\\
 \midrule
-Entering flow, NE (veh/h) & 4,187 & 4,195 & 4,118 & 4,818 & 4,790 & 4,592 & $\pm$5\%\\
-Entering flow, SW (veh/h) & 3,785 & 3,776 & 3,747 & 4,552 & 4,518 & 4,377 & $\pm$5\%\\
-Entering flow, NW (veh/h) & 2,632 & 2,625 & 2,552 & 3,130 & 3,050 & \textit{2,924} & $\pm$5\%\\
-Entering flow, SE (veh/h) & 2,017 & 2,012 & 1,963 & 2,351 & 2,343 & \textit{2,234} & $\pm$5\%\\
+Entering flow, NE (veh/h) & 4,193 & 4,188 & 4,001 & 4,834 & 4,817 & \textit{4,302} & $\pm$5\%\\
+Entering flow, SW (veh/h) & 3,766 & 3,768 & 3,582 & 4,493 & 4,474 & \textit{4,203} & $\pm$5\%\\
+Entering flow, NW (veh/h) & 2,580 & 2,574 & 2,496 & 3,075 & 3,051 & \textit{2,890} & $\pm$5\%\\
+Entering flow, SE (veh/h) & 2,015 & 2,013 & \textit{1,901} & 2,350 & 2,336 & \textit{2,124} & $\pm$5\%\\
 \addlinespace
-Median time, LVL, through (s) & 7.4 & 6.9 & 6.8 & 8.2 & 7.3 & 6.9 & \\
-Median time, LVL, left (s) & 13.5 & 14.4 & 9.1 & 14.6 & 16.7 & 9.2 & \\
-Mean error of the medians of 7 movements (\%) & & 4 & \textit{18} & & 6 & \textit{20} & $\le$15\%\\
-\quad of their mean times (\%) & & 4 & \textit{21} & & 8 & \textit{26} & $\le$15\%\\
-\quad of their 85th percentiles (\%) & & 3 & 21 & & 7 & \textit{28} & $\le$25\%\\
+Median time, LVL, through (s) & 7.4 & 6.9 & 7.2 & 8.2 & 7.2 & 7.3 & \\
+Median time, LVL, left (s) & 13.5 & 13.1 & 14.3 & 14.7 & 14.9 & 15.2 & \\
+Mean error of the medians of 7 movements (\%) &  & 4 & 11 &  & 6 & 12 & $\le$15\%\\
+\quad of their mean times (\%) &  & 6 & 13 &  & 11 & \textit{18} & $\le$15\%\\
+\quad of their 85th percentiles (\%) &  & 5 & 16 &  & 9 & 20 & $\le$25\%\\
 \addlinespace
-Left turner first (\% of crossings) & 46 & 42 & 46 & 46 & 42 & 47 & $\pm$5 points\\
-Lead for even chances (s) & 0.68 & 0.96 & 0.46 & 0.63 & \textit{0.98} & 0.41 & $\pm$0.3 s\\
-Braking of the through vehicles that yield (m/s$^2$) & 0.98 & 0.78 & 1.17 & 0.98 & 0.76 & 1.09 & $\pm$25\%\\
-\quad of these, stopped (\%) & 0.7 & 2.6 & 0.0 & 0.8 & 2.9 & 0.0 & $\pm$5 points\\
-\quad speed at the crossing point (m/s) & 5.9 & 6.6 & 6.7 & 5.4 & 6.3 & 6.7 & $\pm$25\%\\
-Left turners standing for $\ge1$~s (\%) & 18 & 19 & \textit{7} & 23 & 27 & \textit{8} & $\pm$10 points\\
+Left turner first (\% of crossings) & 45 & 43 & 46 & 46 & 43 & 46 & $\pm$5 points\\
+Lead for even chances (s) & 0.69 & 0.88 & 0.90 & 0.62 & 0.87 & 0.92 & $\pm$0.3 s\\
+Braking of the through vehicles that yield (m/s$^2$) & 0.97 & 0.84 & 1.13 & 0.98 & 0.90 & 0.89 & $\pm$25\%\\
+\quad of these, stopped (\%) & 0.7 & 2.4 & 0.0 & 0.8 & 2.6 & 0.0 & $\pm$5 points\\
+\quad speed at the crossing point (m/s) & 5.9 & 6.5 & 6.6 & 5.4 & 6.2 & 6.5 & $\pm$25\%\\
+Left turners standing for $\ge1$~s (\%) & 19 & 16 & 19 & 23 & 24 & \textit{33} & $\pm$10 points\\
 \addlinespace
-Vehicles in the box & 29.9 & 29.6 & 26.2 & 38.3 & 37.0 & \textit{31.9} & $\pm$15\%\\
-Entering in 10~s of green, LVL arm & 38.3 & 38.2 & 43.7 & 44.1 & 41.2 & 41.0 & $\pm$15\%\\
-\quad NW & 34.6 & 31.9 & 30.5 & 34.0 & 29.7 & 30.5 & $\pm$15\%\\
-\quad SE & 32.1 & 33.9 & 36.4 & 33.3 & 34.5 & 33.6 & $\pm$15\%\\
-Left turners within 1~s of an opposing vehicle (\%) & 21 & 30 & \textit{91} & 23 & 26 & \textit{95} & $\pm$10 points\\
-Pairs of overlapping bodies per hour & -- & 0 & 5,349 & -- & 0 & 7,767 & \\
-Vehicles removed or teleported per hour & -- & 0.0 & 7.8 & -- & 0.0 & 9.9 & \\
+Vehicles in the box & 29.9 & 28.7 & 26.7 & 38.5 & 34.8 & \textit{30.9} & $\pm$15\%\\
+Entering in 10~s of green, LVL arm & 38.4 & 39.4 & 33.9 & 43.2 & 42.8 & \textit{35.3} & $\pm$15\%\\
+\quad NW & 33.7 & 32.3 & 29.1 & 32.5 & 31.3 & 28.9 & $\pm$15\%\\
+\quad SE & 32.1 & 34.1 & 34.7 & 33.1 & 34.5 & 35.3 & $\pm$15\%\\
+Left turners within 1~s of an opposing vehicle (\%) & 20 & 26 & \textit{91} & 22 & 25 & \textit{94} & $\pm$10 points\\
+Pairs of overlapping bodies per hour & -- & 0 & 4,849 & -- & 0 & 6,140 & \\
+Vehicles removed or teleported per hour & -- & 0.0 & 26.2 & -- & 0.0 & 23.5 & \\
 \addlinespace
-Mean time of left turns, LVL (s) & 15.4 & 15.8 & \textit{10.0} & 17.0 & 18.4 & \textit{10.1} & $\pm$10\%\\
-\quad NW & 10.2 & 10.0 & \textit{12.3} & 11.0 & 10.4 & \textit{16.2} & $\pm$10\%\\
-\quad SE & 9.7 & 9.8 & 9.3 & 9.2 & 9.7 & 9.3 & $\pm$10\%\\
-Left turners in the middle, error (\%) &  & 9 & \textit{58} &  & 16 & \textit{58} & $\le$25\%\\
-\quad through vehicles, error (\%) &  & 33 & \textit{51} &  & 31 & \textit{56} & $\le$35\%\\
-Advance of the left turners, error (\%) &  & 5.4 & \textit{20.8} &  & \textit{10.0} & \textit{26.8} & $\le$10\%\\
-Left turners that never stop (\%) & 81.7 & 74.3 & \textit{90.3} & 77.0 & \textit{64.6} & \textit{90.0} & $\pm$8 points\\
-Gap that left turners pass through (s) & 4.5 & 4.1 & \textit{0.9} & 4.4 & 4.3 & \textit{0.8} & $\pm$20\%\\
-Left before the line at the end of green, error (veh.) &  & 1.3 & 1.4 &  & 0.9 & 2.2 & $\le$3 veh.\\
-Jerk, 85th percentile (m/s$^3$) & 1.31 & 0.98 & 1.13 & 1.36 & \textit{1.02} & 1.17 & $\pm$25\%\\
-Cars and HV, LVL: mean time of left turns (s) & 18.8 & 19.3 & \textit{9.5} & 21.6 & 23.0 & \textit{9.6} & $\pm$15\%\\
-\quad of through movements (s) & 9.4 & 9.7 & \textit{7.3} & 10.8 & 11.2 & \textit{7.6} & $\pm$15\%\\
-\quad still in the box when NW gets green & 2.3 & 3.1 & \textit{4.4} & 5.2 & \textit{8.1} & 5.9 & $\pm$1.5 veh.\\
+Mean time of left turns, LVL (s) & 15.5 & 14.3 & 15.1 & 16.9 & 16.1 & 17.0 & $\pm$10\%\\
+\quad NW & 10.3 & 10.0 & 10.3 & 11.2 & \textit{9.9} & 10.4 & $\pm$10\%\\
+\quad SE & 9.5 & 9.6 & 9.6 & 9.5 & 9.2 & 9.7 & $\pm$10\%\\
+Left turners in the middle, error (\%) &  & 15 & 23 &  & 14 & 21 & $\le$25\%\\
+\quad through vehicles, error (\%) &  & 24 & 22 &  & 25 & \textit{36} & $\le$35\%\\
+Advance of the left turners, error (\%) &  & 3.2 & 9.5 &  & 2.2 & \textit{10.2} & $\le$10\%\\
+Left turners that never stop (\%) & 81.4 & 76.3 & 77.0 & 76.7 & \textit{67.3} & \textit{63.6} & $\pm$8 points\\
+Gap that left turners pass through (s) & 4.5 & 4.0 & \textit{1.1} & 4.4 & 4.1 & \textit{1.0} & $\pm$20\%\\
+Left before the line at the end of green, error (veh.) &  & 1.5 & 1.4 &  & 1.3 & 1.2 & $\le$3 veh.\\
+Jerk, 85th percentile (m/s$^3$) & 1.29 & 1.02 & 1.32 & 1.33 & 1.07 & 1.33 & $\pm$25\%\\
+Cars and HV, LVL: mean time of left turns (s) & 18.9 & 17.2 & \textit{15.2} & 21.7 & 19.4 & \textit{16.4} & $\pm$15\%\\
+\quad of through movements (s) & 9.2 & 9.5 & \textit{7.6} & 10.8 & 10.4 & \textit{7.6} & $\pm$15\%\\
+still in the box when NW gets green & 2.1 & 2.7 & 2.5 & 5.0 & 5.0 & 4.6 & $\pm$1.5 veh.\\
 \midrule
-Criteria met & & 31 of 31 & 17 of 31 & & 26 of 31 & 14 of 31 & \\
+Criteria met & & 31 of 31 & 26 of 31 & & 29 of 31 & 16 of 31 & \\
 \bottomrule
 \end{tabular}

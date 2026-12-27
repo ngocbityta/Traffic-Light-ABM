@@ -1,0 +1,51 @@
+% Strict priority and the three elements of the observed behavior at a permitted left turn. 1 unit = 1 cm.
+\begin{tikzpicture}[font=\scriptsize,
+  road/.style={fill=black!7}, lane/.style={draw=white, line width=0.9pt, dash pattern=on 4pt off 3pt},
+  mid/.style={draw=black!55, line width=0.7pt}, note/.style={font=\fontsize{7}{8}\selectfont, align=center},
+  turn/.style={fill=OkabeOrange, draw=white, line width=0.3pt}, opp/.style={fill=OkabeBlue, draw=white, line width=0.3pt},
+  ghost/.style={draw=OkabeBlue, fill=OkabeBlue!12, line width=0.5pt, densely dashed},
+  path/.style={draw=OkabeOrange!80, line width=0.6pt, densely dotted},
+  go/.style={-{Stealth[length=3pt]}, line width=0.6pt}]
+  % \moto{style}{x,y}{angle}, \carbody{style}{x,y}{angle}
+  \newcommand{\moto}[3]{\path[#1, rotate around={#3:(#2)}] ($(#2)+(-0.17,-0.065)$) rectangle ($(#2)+(0.17,0.065)$);}
+  \newcommand{\carbody}[3]{\path[#1, rounded corners=1pt, rotate around={#3:(#2)}] ($(#2)+(-0.40,-0.15)$) rectangle ($(#2)+(0.40,0.15)$);}
+  \newcommand{\scene}[1]{%
+    \path[road] (0,0.55) rectangle (4.0,2.55);
+    \draw[mid] (0,1.25) -- (4.0,1.25); \draw[lane] (0,1.90) -- (4.0,1.90);
+    \draw[path] (0.15,0.95) .. controls (1.35,0.95) and (1.75,1.35) .. (1.85,2.52);
+    \node[anchor=south west, inner sep=0pt] at (0.02,2.66) {#1};}
+  % (a) strict priority
+  \begin{scope}
+    \scene{(a) Strict priority}
+    \moto{turn}{1.18,1.08}{14} \moto{turn}{0.80,0.94}{3} \moto{turn}{0.95,0.72}{3} \moto{turn}{0.40,0.95}{0}
+    \carbody{opp}{2.05,1.57}{0} \moto{opp}{1.25,2.22}{0} \moto{opp}{2.45,2.12}{0} \carbody{opp}{3.40,2.22}{0} \moto{opp}{3.00,1.42}{0} \moto{opp}{3.55,1.62}{0}
+    \draw[go, OkabeBlue] (1.60,1.57) -- (1.20,1.57); \draw[go, OkabeBlue] (2.95,2.22) -- (2.68,2.22);
+    \node[note, text=OkabeOrange!85!black] at (2.0,0.20) {left turners wait for a gap\\in which nobody brakes};
+  \end{scope}
+  % (b) first come, first served
+  \begin{scope}[xshift=4.45cm]
+    \scene{(b) First come, first served}
+    \moto{turn}{1.56,1.52}{58} \moto{turn}{1.12,1.05}{14} \moto{turn}{0.74,0.94}{3} \moto{turn}{0.95,0.72}{3}
+    \carbody{opp}{2.75,1.57}{0} \moto{opp}{2.60,2.20}{0} \carbody{opp}{3.45,2.22}{0}
+    \draw[red!75!black, line width=1.1pt] (3.21,1.44) -- (3.21,1.70); \draw[go, OkabeBlue] (2.31,1.57) -- (2.05,1.57);
+    \draw[go, OkabeOrange!85!black] (1.66,1.69) -- (1.80,2.05);
+    \node[note, text=OkabeBlue] at (2.0,0.20) {whoever would be there first\\goes first, the other slows down};
+  \end{scope}
+  % (c) following the group
+  \begin{scope}[xshift=8.9cm]
+    \scene{(c) Following the group}
+    \moto{turn}{1.83,2.27}{84} \moto{turn}{1.68,1.80}{72} \moto{turn}{1.42,1.40}{46} \moto{turn}{1.04,1.03}{12}
+    \draw[OkabeOrange!85!black, densely dashed, rotate around={56:(1.48,1.65)}] (1.48,1.65) ellipse (0.98 and 0.27);
+    \carbody{opp}{2.75,1.57}{0} \moto{opp}{2.50,2.20}{0} \moto{opp}{2.95,2.06}{0} \carbody{opp}{3.52,2.24}{0}
+    \node[note, text=OkabeOrange!85!black] at (2.0,0.20) {close followers are more\\likely to get through as well};
+  \end{scope}
+  % (d) keeping clear
+  \begin{scope}[xshift=13.35cm]
+    \scene{(d) Keeping clear}
+    \moto{turn}{1.83,2.27}{84} \moto{turn}{1.04,1.03}{12} \moto{turn}{0.64,0.95}{0}
+    \draw[red!75!black, line width=1.0pt] (2.18,1.29) -- (2.18,2.52);
+    \carbody{opp}{2.68,1.57}{0} \moto{opp}{2.45,2.20}{0} \moto{opp}{2.95,2.10}{0}
+    \carbody{ghost}{1.60,1.57}{0} \moto{ghost}{1.52,2.16}{0}
+    \node[note, text=OkabeBlue] at (2.0,0.20) {wait before the path of the\\others, not inside it};
+  \end{scope}
+\end{tikzpicture}

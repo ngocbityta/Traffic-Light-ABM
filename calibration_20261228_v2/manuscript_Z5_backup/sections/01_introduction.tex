@@ -1,0 +1,29 @@
+\section{Introduction}
+\label{sec:intro}
+
+Signalized intersections in Southeast Asian cities carry dense traffic dominated by motorcycles, which share weakly channelized space with cars, buses and trucks~\cite{lee2009,tuan2010}. Many of them operate with permitted left turns: left turners and U-turners receive green together with the opposing through traffic. The signal then decides who may enter the area between the stop lines, which we call the \emph{box}. Inside the box, vehicles of very different size and agility have to settle among themselves who goes first.
+
+By law, the through vehicle has the right of way, and the left turner waits for a gap in which nobody has to brake (Fig.~\ref{fig:rules}a). Most simulators and capacity procedures assume the same. On the street, this priority is not strict. Left-turning motorcycles in Hanoi cross in groups, for which opposing drivers slow down or steer around~\cite{tuan2010}; left-turning cars in China do so as well~\cite{bai2017,bai2021}; and at intersections without signals, drivers without priority go first more often if they arrive first~\cite{deceunynck2013}. What decides who goes first in a dense stream of motorcycles, how the other one gives way, and what this means for the intersection as a whole has hardly been measured. Yet a simulator that assumes the wrong rule predicts the wrong waiting times, and cannot tell what a road authority would gain from protecting left turns or from enforcing the right of way.
+
+Two difficulties explain this gap. Dozens of vehicles interact at the same time, so that one needs the paths of all of them. And the effect of one rule can only be isolated when everything else is held fixed. That takes a simulation in which vehicles neither overlap nor vanish, and which reproduces behavior to which it was not fitted.
+
+\begin{figure}[!htbp]
+    \centering
+    \resizebox{\textwidth}{!}{\input{fig_rules}}
+    \caption{Left turners (orange) and opposing traffic (blue) at a permitted left turn: (a)~strict priority, as the law has it, and (b)--(d)~three elements of the behavior studied here. The red bar in~(b) marks a vehicle that brakes. The red line in~(d) is where opposing traffic stops to keep the path of the left turners clear; the dashed vehicles show where it would stand otherwise.}
+    \label{fig:rules}
+\end{figure}
+
+This paper addresses both difficulties at an intersection in Hanoi where \val{FMcShareR}\% of the vehicles are motorcycles. Two hours of video from a camera 44~m above the road give the trajectories of the vehicles in the box. They show who went first in \val{TnPairsUse} encounters between a left turner and an opposing through vehicle in the first hour and in \val{HnPairs} in the second one. The answer is simple: \emph{first come, first served}, in the sense that whoever would reach the crossing point first goes first, not whoever has waited longer. In the single encounter, the right of way brings no advantage that we could measure. The one who comes second makes room, and through vehicles do so early and gently instead of stopping. We turn this observation into a rule for a lane-free microsimulation, in which all vehicles move and weave in the plane, calibrate the model on the first hour and test it on the second one. Paired simulation runs then show what each element of the behavior is worth. We ask three questions:
+\begin{description}
+\item[RQ1.] Who goes first where a left turner and an opposing vehicle cross, what is the right of way worth in this, and how does the other one give way?
+\item[RQ2.] Does a simulation with this rule, calibrated on one hour, reproduce the flows, the traversal times, the interactions and the vehicles in the box of another hour, compared with an existing simulator?
+\item[RQ3.] What would change if drivers insisted on the right of way, and what are the other elements of the behavior worth: weaving, following the group, keeping clear of others, and precedence for vehicles that are still in the box when the signal changes?
+\end{description}
+The contributions are
+\begin{enumerate}
+\item a rule for the order of crossing, compared with the right of way, with gap acceptance and with pairs of vehicles that never met (Section~\ref{sec:rule}); without a new estimate, it predicts \val{TAccLvlOnHdt}\% of the encounters on the crossing road, \val{TAccLvlOnU}\% of those of U-turners and \val{HAcc}\% of those in the next hour;
+\item a simulator built on this rule, in which vehicles move freely in the plane and weave around each other without overlapping bodies, in traffic as dense as in the video (Section~\ref{sec:model});
+\item a calibration that also uses what is visible in the box, and a comparison with the sublane model of SUMO on a second hour (Section~\ref{sec:calval});
+\item an experiment on what strict priority would do to waiting, times and the number of left turns served, and on what the other elements of the behavior are worth (Section~\ref{sec:design}).
+\end{enumerate}

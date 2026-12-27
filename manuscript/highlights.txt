@@ -1,7 +1,8 @@
 Highlights
 
-- The difference in arrival times tells who goes first in 90.5% of 14,442 cases
-- In the single encounter, the right of way brings no measurable advantage
-- A lane-free simulator with this rule meets 26 of 31 criteria in a second hour
-- Under strict priority, simulated left turners stand 12 s instead of 1.5 s
-- Yielding costs a through vehicle little more than one second
+- Arrival-time lead alone predicts who goes first in 90.6% of 14,260 encounters
+- In single encounters, right of way brings no measurable advantage
+- Lane-free model Z6 hits 31/31 (hour 1) and 29/31 (hour 2), zero body overlaps
+- Fairly calibrated SUMO 1.27.1 hits 26/31 (hour 1) and 16/31 (hour 2, 6,140 overlaps/h)
+- Enforcing strict priority in hour 2 raises left-turn standing from 1.2 to 13.5 s
+- Yielding costs an opposing through vehicle little more than one second

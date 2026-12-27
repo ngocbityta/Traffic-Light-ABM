@@ -1,0 +1,91 @@
+\section{Simulation model}
+\label{sec:model}
+
+Since riders and drivers do not follow lines inside the box, the simulator moves vehicles freely in the plane, without lanes or a grid. It has four layers: vehicles and the paths that they follow loosely, their motion, the order in which they pass each other, and the signals. Vehicles move every 0.1~s, and each of them decides anew every 0.2~s (Algorithm~\ref{alg:step}). The structure can be used at other sites, but the constants come from this intersection. Table~\ref{tab:params} lists the main ones, and the repository all of them: \val{PnCal} were calibrated, \val{PnMea} read from the trajectories, \val{PnDer} follow from others, and \val{PnSet}, among them many technical limits, were set by hand. The simulator is written in C and called from Python; with about \val{KNet} vehicles in the network at a time, it runs \val{KRealTime}~times faster than real time on one processor core.
+
+\begin{algorithm}[!htbp]
+\caption{One time step of 0.1~s.}
+\label{alg:step}
+\footnotesize
+\begin{algorithmic}[1]
+\State Place the vehicles that arrive, each on the path with the shortest queue, where they touch nobody
+\State Update the signals, the desired speeds and the motion that every vehicle announces
+\State Every 0.2~s: settle for every pair whose paths overlap who goes first (Section~\ref{sec:layer3})
+\State Every 1~s: if standing vehicles wait for each other in a loop, let one of them give way (Section~\ref{sec:standing})
+\For{every vehicle $i$ that decides in this step (each does so every 0.2~s)}
+\For{every candidate path of $i$}
+\State $a\gets$ largest acceleration, at most $a_i^{\text{free}}$, with which $i$ stays clear for $H$ seconds of those who go before it
+\Statex \hspace{\algorithmicindent}\hspace{\algorithmicindent}\phantom{$a\gets{}$}and of those who go after it if these brake with $b_c$, and does not come to rest in the way of the former
+\State $U\gets$ value of this path with this acceleration, Eq.~\eqref{eq:utility}
+\EndFor
+\State Take the path with the largest $U$ (a new one only if it gains more than $\delta$) and announce it
+\EndFor
+\For{every vehicle, one after the other}
+\State Move it along its path; if its body would touch another one, only 40\% or 16\% of the way, or not at all
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Layer 1: Vehicles and reference paths}
+\label{sec:layer1}
+
+The fleet has three classes: motorcycles (MC, 1.9~m long and 0.7~m wide), passenger cars (4.5 and 1.7~m) and heavy vehicles (HV), i.e.\ trucks and buses (6.5 and 2.45~m); all attributes are in the supplementary material. The \emph{body} of a vehicle of length $L$ and width $W$ is a rectangle with round ends, i.e.\ all points within $W/2$ of a segment on its axis. It turns about its rear axle, with a radius of at least $R_{\min}$, so that its front swings out in a tight turn.
+
+Every vehicle follows a \emph{reference path} from its approach to its exit, but only loosely. The paths come from the trajectories of hour~1 (Section~\ref{sec:field}): each of \val{MPaths}~observed vehicles contributes its own, smoothed and prolonged along the approach and the exit. A new vehicle draws three paths of its arm, movement and class, from vehicles that crossed the stop line at a similar time after the onset of green, and takes the one with the shortest queue. Before the stop line, all but the right turners keep to the part of the road where such vehicles wait in the video, which leaves a gap at the curb. Shortly before the line, the vehicle changes to the path closest to the place where it really is; for those who turn left or around, paths that cut across those of the left turners coming towards them count as further away.
+
+\subsection{Layer 2: Motion in the plane}
+\label{sec:layer2}
+
+\subsubsection{Path and acceleration}
+\label{sec:motion}
+In each decision, a vehicle compares \emph{candidate paths}. Each of them leads back to the reference path displaced sideways by a distance $q$: by the displacement that the vehicle has now, or by one of up to eight others, 0.5--2.6~m to either side of it (0.4--1.8~m for cars and heavy vehicles). The vehicle steers towards a point of the displaced path that lies the further ahead the faster it drives; the radius $R_{\min}$, the lateral acceleration $a_{\text{lat}}$ and a limited steering rate keep the path drivable. A vehicle that is slow and blocked also tries to steer more sharply and to follow up to three other reference paths that lead through its position.
+
+Along a candidate path, the vehicle takes the largest constant acceleration, up to that of the intelligent driver model on a free road~\cite{treiber2000},
+\begin{equation}
+a_i^{\text{free}}=a_i\big[1-(v_i/v_{0,i})^4\big],
+\label{eq:free}
+\end{equation}
+with which its body stays clear, during the next $H=\val{PHorizon}$~s, of the bodies of those who go \emph{before} it, moving as they have announced, and of those who go \emph{after} it, braking comfortably with $b_c$ from now on. Layer~3 decides who goes before whom; of two vehicles in one stream, the one behind goes second. A vehicle that a third one has held up for more than \val{PHeldUp}~s is treated as standing, and others no longer wait for it. To stay \emph{clear} means to keep the distance $s_{0}+T_iv_i$ behind a vehicle that drives in the same direction, and to the side a margin of $m_\parallel$ from vehicles that drive in parallel and of $m_\times+m_vv_i$ from all others. Whoever lets a crossing vehicle pass stays behind it by a further time gap: \val{PGapThr}~s for riders who go straight on, \val{PGapLeft}~s for those who turn left, and \val{PGapLeftCar}~s for left-turning cars, which cannot squeeze through and therefore wait in front of the opposing lanes for a larger gap (Section~\ref{sec:yield}). Below 2.5~m/s, the margins shrink in proportion to the speed down to a third, and those that a vehicle already falls short of need not be restored at once: riders squeeze through where cars wait.
+
+Let $S$ be the distance that the vehicle covers in $H$ seconds with this acceleration, and $D\le 12$~m the length of the path ahead that standing bodies leave free. The vehicle chooses the candidate with the largest value of
+\begin{equation}
+U=S+\kappa D-c_q\,|\Delta q|-c_r\,|q|,
+\label{eq:utility}
+\end{equation}
+where $\Delta q$ is the change of its displacement, which it changes only if $U$ gains more than $\delta$, $c_q$ (Table~\ref{tab:params}) and $c_r=\val{PCr}$ are the costs of a sideways move and of being away from the reference path, and $\kappa$ weighs the space ahead. Some moves cost more, because the video hardly shows them: \val{PRightCost}~times as much for a left turner who has to wait and moves to the right, i.e.\ deeper into the box, and \val{PLeftBox}~times (on the approach \val{PLeftApp}~times) for a through vehicle that moves to the left, where others wait to turn. The vehicle then \emph{announces} its motion, i.e.\ this path with the acceleration that it would take if there were only those who go before it, and all others reckon with that in their next decisions. A vehicle that has to let others pass thus slows down early, and weaves through a stream if there is a path on which nobody who goes before it has to react.
+
+One more condition concerns the end of the horizon: a vehicle does not plan to come to rest in the way of one that goes before it, i.e.\ on the next \val{PClearAhead}~m of that vehicle's path, if it can also stop in front of this path. Nor does anybody enter the box on green as long as a vehicle left there from the previous phase is in the way close to the line, or while a car or a heavy vehicle has been stuck for 10~s on the next \val{PStuckAhead}~m of the path.
+
+The desired speed $v_{0,i}$ is normally distributed around the mean of the class, with a coefficient of variation of \val{PVsd}\%, and is lowered where the path is curved to $\sqrt{a_{\text{lat}}R}$; on the approach, it is multiplied by $f_{\text{app}}$. As observed (Section~\ref{sec:yield}), left turners who face an opposing stream are more careful than others: they drive at the share $f_L(1-d_L\rho)$ of their desired speed until they are across it, where $\rho$ rises from 0 to 1 as the number of opposing through vehicles in and just before the box rises from 0 to \val{PNro}. Left turners on the crossing road, most of whom meet no opposing stream, drive at the share $f_H$.
+
+\subsubsection{Moving without contact}
+\label{sec:guards}
+Every 0.1~s, the vehicles are moved one after the other along their chosen paths, with a jerk of at most 6~m/s$^3$ (24~m/s$^3$ when braking harder than 3~m/s$^2$). Before a vehicle is moved, its new body is compared with the present bodies of all others. If it would touch one of them, the move is shortened to 40\%, then to 16\%; otherwise the vehicle stays where it is. Since a new vehicle is only placed where it touches nobody, two bodies never overlap at any time step. Section~\ref{sec:check} reports how often this safeguard acts.
+
+\subsection{Layer 3: Who goes first}
+\label{sec:layer3}
+
+\subsubsection{Order of arrival}
+\label{sec:order}
+In every decision, Layer~3 settles for each pair of vehicles whose paths overlap within the horizon which of the two passes the common area first. A turning vehicle and an opposing through vehicle are ordered by Eq.~\eqref{eq:order}, with the coefficients estimated from the trajectories (Table~\ref{tab:logit}); none of them was tuned. The time $t_{ij}$ that $i$ needs to reach the area that its path shares with that of $j$ is computed at the first point of overlap (in the updated Z5 calibration; the earlier Z4 version averaged entry and exit times, which over-penalized long crossing paths). In all other pairs, the vehicle with the smaller $t$ goes first, where the announced motion counts if a vehicle has to wait for a third one; only a car that turns around in front of vehicles of its own arm is given a head start of \val{PUcarLead}~s (Section~\ref{sec:fcfs}). An order is reversed only if the lead changes by more than \val{PHys}~s.
+
+The random part of Eq.~\eqref{eq:order} is correlated between pairs, because the two streams take turns in bursts (Section~\ref{sec:yield}). Of its variance, \val{PWaveShare}\% belongs to a random process that all encounters on one crossing have in common and whose correlation after a time $\Delta t$ is $e^{-(\Delta t/\tau_{\text w})^2}$; the rest belongs to the two drivers, some of whom are more assertive than others. Fitted to the encounters of hour~1, the process has $\tau_{\text w}=\val{PWaveTauFit}$~s; because the motion blurs the bursts in the simulation, \val{PWaveTau}~s are used there. The draw for every single encounter still follows Eq.~\eqref{eq:order}.
+
+Three exceptions follow from the situation. (i)~A vehicle left in the box when the signal has changed goes before those whose green came later. (ii)~If two vehicles have come to a stop because of each other, the one whose body stands in the way of the other one goes first, if it can go on. (iii)~A car or heavy vehicle that turns left and is already among the opposing lanes goes before everybody who can still brake for it with \val{PCarBrake}~m/s$^2$ or less.
+
+Under \emph{strict priority}, the variant studied in Section~\ref{sec:design}, the opposing through vehicle goes first in every pair, whatever the times, and exception~(iii) does not apply. A left turner can then pass only through a gap longer than the horizon, when standing vehicles have to be untangled, or when the signal has changed.
+
+\subsubsection{U-turns}
+\label{sec:uturn}
+% ===== Phần của Duy (mô hình quay đầu), rút gọn theo phản biện ngày 27/12: công thức bán kính, lựa chọn lối ra và hình nằm ở phụ lục trực tuyến (supplement). Duy đọc lại. =====
+\input{sections/03b_uturn}
+% ===== Hết phần của Duy =====
+
+\subsubsection{Standing vehicles}
+\label{sec:standing}
+In dense traffic, some vehicles come to stand in each other's way all the same. A rider who stands in the way of a vehicle that is to go first, or of a larger one, walks the motorcycle aside, by up to 2~m. A vehicle that is stuck nose to nose rolls back a little, and those behind it make room. If several vehicles wait for each other in a loop, the one that can get out of the way most easily gives way to the one behind it for 8~s (a car: 14~s, for which it also rolls back or takes a wider arc). In front of the stop line, a car that is held up by one beside or behind it may also steer out of its lane. As a last resort, a vehicle is removed if it has stood in the box for 120~s; how often all this happens is reported in Section~\ref{sec:check}.
+
+\subsection{Layer 4: Signals}
+\label{sec:layer4}
+
+Signals have one head per movement and follow a plan that may differ from cycle to cycle. Right turners may proceed on red, and some U-turners do. When the light turns yellow, a driver stops if a deceleration of \val{PYellow}~m/s$^2$ is enough for it. Riders stop around the stop line, those at the two edges of the queue further forward than the others, as observed. The reaction time of the first row, until it begins to accelerate, is normally distributed with a mean of \val{PLag}~s and a standard deviation of \val{PLagSd}~s; where it is negative, the rider sets off before the green, as some do in the video. Everybody else starts \val{PWaveMc}~s (cars: \val{PWaveCar}~s) after the vehicle right in front has set off, so that the start runs back through the queue.

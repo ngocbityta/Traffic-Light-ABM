@@ -1,0 +1,60 @@
+[
+  {
+    "name": "V2_fair_chkjunc",
+    "ok": true,
+    "n_pass": 20,
+    "tb_L": 14.9,
+    "ov": {
+      "total": 1417,
+      "same_lane": 85,
+      "same_arm": 228,
+      "cross_arm": 1107
+    },
+    "col_total": 1387,
+    "col_junc": 1360,
+    "teleports": 9,
+    "lc_sublane": 18,
+    "wall": 183.1
+  },
+  {
+    "name": "V2_C0_respect_chkjunc",
+    "ok": false,
+    "err": "timeout>240s",
+    "wall": 242.0
+  },
+  {
+    "name": "V2_C4_col_teleport",
+    "ok": false,
+    "err": "timeout>240s",
+    "wall": 242.0
+  },
+  {
+    "name": "V2_C1_dt02_tele_col",
+    "ok": false,
+    "err": "timeout>240s",
+    "wall": 242.0
+  },
+  {
+    "name": "V2_C5_fair_heavy_weave",
+    "ok": true,
+    "n_pass": 21,
+    "tb_L": 14.8,
+    "ov": {
+      "total": 1502,
+      "same_lane": 32,
+      "same_arm": 152,
+      "cross_arm": 1319
+    },
+    "col_total": 1522,
+    "col_junc": 1515,
+    "teleports": 12,
+    "lc_sublane": 115,
+    "wall": 241.1
+  },
+  {
+    "name": "V2_C1_dt01_safe_weave",
+    "ok": false,
+    "err": "timeout>240s",
+    "wall": 241.5
+  }
+]

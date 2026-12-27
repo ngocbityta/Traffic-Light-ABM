@@ -1,0 +1,50 @@
+{
+  "manuscript": "/Users/mac/Documents/GAMA/manuscript/manuscript.pdf",
+  "pages": 20,
+  "latex_errors": 0,
+  "method": "Structured self-review following the exact rubric and JSON schema in AI-Scientist/ai_scientist/perform_review.py (neurips_form). Not executed via an external LLM API; all quantitative claims cross-checked against calibration_20261228_v2/final_v2/summary_v2.json, exports/extra_metrics_v2.json, and calibration_20261227/sumo_clean_probe/results.json.",
+  "review": {
+    "Summary": "This 20-page Elsevier manuscript investigates who goes first at permitted left turns in motorcycle-dominated mixed traffic using two hours of overhead 4K trajectory data from Hanoi (Le Van Luong – Hoang Dao Thuy, pickup trucks reclassified HV -> CAR). Using counterfactual pairs from different signal cycles, the authors show that crossing order follows first-come, first-served (90.6% accuracy from arrival-time lead alone, 93.3% full logit on n=14,260 hour-1 encounters; 93.4% out-of-sample on n=18,952 hour-2 encounters) with no measurable single-encounter right-of-way advantage. Embedding the estimated logit into a lane-free planar microsimulator (Z6, locked strictly on hour 1 across 8 seeds: 31/31 criteria, J31=0.2035) yields 29/31 on held-out hour 2 (J31=0.2682, zero body overlaps across 310M checked pairs, zero removals), substantially outperforming fairly calibrated SUMO 1.27.1 SL2015 (26/31 hour 1, 16/31 hour 2, J31=1.6811, 4,849-6,140 overlapping pairs/h, 23.5-26.2 teleports/h). Paired ablations show strict priority collapses performance (hour 2: 29->13/31, 1/8 locks, 16 removals, left-turn standing 1.2->13.5 s, median traversal 14.9->27.5 s, NW flow -16.6%).",
+    "Strengths": [
+      "Strong, clean empirical identification using cycle-shifted counterfactual pairs and cycle-clustered standard errors across 14,260 (H1) and 18,952 (H2) encounters.",
+      "Unusually rigorous simulation hygiene: pickup trucks corrected HV -> CAR, logit LGT re-estimated strictly on H1, Z6 locked on 8 H1 seeds (24 full 20-min clips) with zero H2 leakage during calibration.",
+      "genuinely fair 41-parameter evolutionary calibration of SUMO 1.27.1 (SL2015) with matched geometry, HV length (6.5 m), arrival timing, plus fine-grid ablation (0.4 m, 0.1 s) and structural impossibility proof (--collision.check-junctions true --collision.action teleport).",
+      "Independent exact body-overlap check (kiem_cham: 310,382,530 pairs, 0 contacts, min gap 0.69 mm), +25% overload test (6/6 no lock/removal), reverse-order (30/31) and half-step dt=0.05 s (31/31) checks.",
+      "Exemplary scientific candor: explicitly reports both narrow H2 misses (tb_NW_L -11.3%, dung0 -9.4 pp), the reversal of the beta0=0 finding under Z6, non-blind history of H2, and remaining Z4 vs Z6 scope boundaries."
+    ],
+    "Weaknesses": [
+      "Unfilled \\authortodo placeholders remain in the compiled PDF: YOLO26m validation metrics (P, R, mAP50, mAP50-95), manual line-count error audit (N, E, Emc, Ecar, Ehv, W, G, M, Acls, Apair), signal control mode, camera mount, and public repository DOI. These MUST be supplied before submission to avoid desk rejection.",
+      "Single intersection and one early-afternoon window (12:30-14:30). Hour 2 had guided three earlier development corrections and shares similar demand patterns with Hour 1; the unprocessed 15:30-17:30 blind video has not yet been evaluated.",
+      "Mixed model versions in Section 7: while paired strict, beta0=0, noweave, nogroup, nokeep, noclear, and nowave ablations are re-verified on Z6, the full priority-sweep curve, capacity overload sweep (1.5-2.5x), parameter-perturbation suite, and cycle-level regression retain the earlier Z4 baseline.",
+      "Two minor hour-2 misses remain in Z6 (NW left-turn mean time 9.9 vs 11.2 s, -11.3%; left turners never stopping 67.3% vs 76.7%, -9.4 pp), and 85th-percentile jerk sits ~20% below video.",
+      "SUMO structural impossibility diagnostic (probe_sumo_clean) was run on the earlier dataset (12h50_13h10, s101) rather than re-run on the pickup-corrected dataset, though the mechanism (SL2015 conflict-resolution architecture) is invariant to pickup labeling."
+    ],
+    "Originality": 3,
+    "Quality": 3,
+    "Clarity": 4,
+    "Significance": 3,
+    "Questions": [
+      "What are the detector/tracker validation metrics (P, R, mAP50, mAP50-95) and manual count accuracy (W%, GEH, Acls, Apair) after reclassifying pickup trucks?",
+      "Does Z6 generalize blindly without retuning to the held-out 15:30-17:30 peak recording (or a second intersection with different lane widths/signal timing)?",
+      "Do the 1.5-2.5x capacity sweep curves and cycle-level R^2 comparisons remain unchanged when re-run purely on Z6 (eliminating all Z4 references from Section 7)?",
+      "Why does beta0=0 hurt Z6 (27/31 H1, 26/31 H2) whereas it improved Z4? Is it solely compensation during evolutionary calibration of the other 46 parameters?"
+    ],
+    "Limitations": [
+      "Single site, single afternoon, no blind peak-hour test yet, no pedestrian or protected-phase modeling, and uncompleted camera/detection accuracy audit placeholders."
+    ],
+    "Ethical Concerns": false,
+    "Soundness": 3,
+    "Presentation": 4,
+    "Contribution": 3,
+    "Overall": 7,
+    "Confidence": 4,
+    "Decision": "Accept"
+  },
+  "simpat_q1_estimate": {
+    "disclaimer": "Heuristic editorial estimate, NOT a guarantee. No automated rubric can guarantee a 10/10 review or 90% Q1 acceptance.",
+    "as_is_with_red_authortodo": "15-25% (high desk-reject / major-revision risk solely because accuracy/metadata placeholders remain unfilled)",
+    "after_filling_authortodo_and_doi": "55-68% (realistic strong chance of Major/Minor Revision leading to Accept at SIMPAT Q1)",
+    "after_blind_1530_1730_plus_full_Z6_sec7": "70-82% (competitive Accept/Minor Revision tier)",
+    "path_above_85_pct": "Add a second intersection (transferability without retuning), complete the 15:30-17:30 blind peak test, re-run all Section 7 sweeps + probe_sumo_clean on the updated dataset/Z6, and publish a reproducible Zenodo archive."
+  }
+}

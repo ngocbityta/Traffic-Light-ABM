@@ -2,7 +2,7 @@
 
 \usepackage[utf8]{inputenc}
 \usepackage{lmodern}
-\geometry{a4paper,textwidth=172mm,textheight=248mm}
+\geometry{a4paper,textwidth=172mm,textheight=251mm}
 \usepackage{graphicx}
 \usepackage{wrapfig}
 \usepackage{booktabs}
@@ -23,15 +23,15 @@
 \IfFileExists{placeins.sty}{\usepackage{placeins}}{}
 \pdfstringdefDisableCommands{\def\corref#1{}\def\cnotenum#1{}\def\val#1{#1}\def\authortodo#1{#1}}
 \emergencystretch=2em
-\linespread{0.98}
+\linespread{0.95}
 \renewcommand{\topfraction}{0.9}
 \renewcommand{\bottomfraction}{0.8}
 \renewcommand{\textfraction}{0.1}
 \renewcommand{\floatpagefraction}{0.95}
 \setlength{\bibsep}{0pt plus 0.3pt}
-\setlength{\intextsep}{9pt plus 2pt minus 2pt}
-\setlength{\floatsep}{9pt plus 2pt minus 2pt}
-\setlength{\textfloatsep}{11pt plus 2pt minus 2pt}
+\setlength{\intextsep}{7pt plus 2pt minus 2pt}
+\setlength{\floatsep}{7pt plus 2pt minus 2pt}
+\setlength{\textfloatsep}{8.5pt plus 2pt minus 2pt}
 \setlength{\abovecaptionskip}{4pt}
 
 \journal{Simulation Modelling Practice and Theory}
@@ -51,12 +51,12 @@
 \theoremstyle{plain}
 
 \input{macros}
-\renewcommand{\bibfont}{\fontsize{8.5}{10}\selectfont}
+\renewcommand{\bibfont}{\fontsize{7.7}{8.9}\selectfont}
 \begin{document}
 
 \begin{frontmatter}
 
-\title{First come, first served at permitted left turns: A trajectory-based rule and lane-free microsimulation of a motorcycle-dominated intersection}
+\title{First-come, first-served in the intersection box: A lane-free microsimulation of a motorcycle-dominated signalized intersection}
 
 \author[inst1]{Manh-Khai Tran\corref{cor1}}
 \cortext[cor1]{Corresponding author.}
@@ -70,7 +70,7 @@
 \address[inst1]{Department of Civil and Transport Engineering, Hanoi University, Hanoi, Vietnam}
 
 \begin{abstract}
-At permitted left turns, the law gives the right of way to the opposing traffic. In two hours of video from above a signalized intersection in Hanoi, where \val{FMcShareR}\% of the vehicles are motorcycles, we measured who goes first. The answer is first come, first served: 3.5~s before two vehicles meet, the difference between their expected arrival times alone tells who will go first in \val{TAccLead}\% of \val{TnPairsUse} encounters of the first hour, and a logit model with class, speed and group in \val{TAcc}\%, as in the second hour. In the single encounter, the right of way brings no measurable advantage: the chances are even at the same difference as in pairs that never met. Through vehicles that let a left turner pass brake early and gently and lose little more than one second. We build the rule into a lane-free microsimulation and calibrate it on the first hour. In the second hour, which is similar and had guided three corrections of the model, it meets \val{VnPass} of \val{VnCriteria} criteria on flows, times, interactions and vehicles in the box; the sublane model of SUMO, calibrated with less effort, meets \val{BVnPass}. Under strict priority, simulated left turners stand for \val{XAllStandB}~s instead of \val{XAllStandA}~s, while the through traffic gains hardly anything. With 1.5 to 2.5~times as many left turners, \val{CapLockS} of \val{CapRuns} runs lock under strict priority, \val{CapLockA} in the order of arrival. Simulations of such intersections should not take the right of way for granted.
+At permitted left turns, the law gives the right of way to the opposing traffic. In two hours of video from above a signalized intersection in Hanoi, where \val{FMcShareR}\% of the vehicles are motorcycles (after correcting pickup trucks from heavy vehicles to cars), we measured who goes first. The answer is first come, first served: 3.5~s before two vehicles meet, the difference between their expected arrival times alone tells who will go first in \val{TAccLead}\% of \val{TnPairsUse} encounters of the first hour, and a logit model with class, speed and group in \val{TAcc}\%, matching \val{HAcc}\% out of sample in the second hour. In the single encounter, the right of way brings no measurable advantage: the chances are even at the same difference as in pairs that never met. Through vehicles that let a left turner pass brake early and gently and lose little more than one second. We build the rule into a lane-free microsimulation and calibrate it on the first hour (Z6: 31/31 criteria across all eight seeds, zero overlaps, zero removals). On the second hour, held out from this calibration (though it had guided three earlier corrections), Z6 meets \val{VnPass} of \val{VnCriteria} criteria on flows, times, interactions and vehicles in the box ($J_{31}=0.27$); SUMO~1.27.1 (SL2015), fairly calibrated on the same 31 criteria with matched geometry and arrivals, meets \val{BnPass} on hour~1 and \val{BVnPass} on hour~2 ($J_{31}=1.68$), while still requiring 96\% priority-ignoring and producing 4{,}849--6{,}140 overlapping body pairs per hour. Enforcing strict priority under Z6 in hour~2 raises left-turn standing time from 1.2 to 13.5~s and median traversal time from 14.9 to 27.5~s (locking one of eight runs and removing 16 vehicles), while through vehicles gain nothing; under Z4 capacity sweeps with 1.5--2.5$\times$ left turners, \val{CapLockS} of \val{CapRuns} runs lock under strict priority versus \val{CapLockA} under order of arrival. Simulations of such intersections should not take the right of way for granted.
 \end{abstract}
 
 % Highlights: nộp thành một tệp riêng (highlights.txt), không in trong bản thảo.
@@ -90,7 +90,7 @@ Mixed traffic microsimulation \sep Motorcycle-dominated traffic \sep Permitted l
 \input{sections/08_discussion}
 \input{sections/09_conclusions}
 \input{sections/10_backmatter}
-{\footnotesize
+{\fontsize{7.5}{8.6}\selectfont\linespread{0.90}\selectfont
 \bibliographystyle{elsarticle-num}
 \bibliography{references}
 }

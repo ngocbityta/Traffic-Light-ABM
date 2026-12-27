@@ -1,0 +1,31 @@
+[
+  {
+    "name": "V2_C0_respect_chkjunc",
+    "ok": true,
+    "n_pass": null,
+    "tb_L": null,
+    "ov": {
+      "total": 674,
+      "same_lane": 87,
+      "same_arm": 251,
+      "cross_arm": 341
+    },
+    "col_total": 496,
+    "col_junc": 476,
+    "teleports": 123,
+    "lc_sublane": 20,
+    "wall": 666.2
+  },
+  {
+    "name": "V2_C4_col_teleport",
+    "ok": false,
+    "err": "timeout>600s",
+    "wall": 602.3
+  },
+  {
+    "name": "V2_C1_dt02_tele_col",
+    "ok": false,
+    "err": "timeout>600s",
+    "wall": 602.3
+  }
+]
