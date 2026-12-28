@@ -16,6 +16,8 @@ __pycache__/
 *.toc
 *.nav
 *.snm
+*.blg
+*.spl
 
 # GAMA & Eclipse workspace artifacts
 .metadata/

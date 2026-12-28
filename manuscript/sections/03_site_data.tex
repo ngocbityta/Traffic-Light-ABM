@@ -3,24 +3,31 @@
 
 \subsection{Site}
 \label{sec:site}
-The data come from the intersection of Le Van Luong (LVL) and Hoang Dao Thuy (HDT) in Hanoi (Fig.~\ref{fig:site}), a skewed four-arm junction with median U-turns and left turns that are permitted against opposing traffic. Arms are named after the side on which they lie: LVL has the arms NE and SW, HDT the arms NW and SE. Stop lines, medians and lanes were measured in frames of the video that had been rectified to the road plane (Section~\ref{sec:recording}); their scale differs from that of a satellite image by less than 1\%. The approaches are 14.9~m (NE), 13.4~m (SW), 12.1~m (NW) and 15.6~m (SE) wide.
+The data come from the intersection of Le Van Luong (LVL) and Hoang Dao Thuy (HDT) in Hanoi (Fig.~\ref{fig:cam_plan}), a skewed four-arm junction with median U-turns and left turns that are permitted against opposing traffic. Arms are named after the side on which they lie: LVL has the arms NE and SW, HDT the arms NW and SE. Stop lines, medians and lanes were measured in frames of the video that had been rectified to the road plane (Section~\ref{sec:recording}); their scale differs from that of a satellite image by less than 1\%. The approaches are 14.9~m (NE), 13.4~m (SW), 12.1~m (NW) and 15.6~m (SE) wide.
 
 On LVL, a bus rapid transit (BRT) lane runs beside the median, on approaches and exits. Apart from the BRT buses, motorcycles may use it, but cars and other heavy vehicles may not. Riders on LVL therefore turn left from the BRT lane and cars from the innermost mixed lane, which through cars share; both turn right from the curb lane.
 
-The signal has 4~s of yellow after every green and no all-red interval. A cycle has three phases: all movements from LVL, then through and left-turning traffic from the NW arm, then all movements from the SE arm. The green for left turns from NW goes on for some time after SE has received green, so left turns against opposing traffic occur on both roads. The green times change from cycle to cycle (\authortodo{Khai: how is the signal operated?}): read from the trajectories, the green of LVL lasts \val{TgLvlMin}--\val{TgLvlMax}~s, and \val{TcycMin}--\val{TcycMax}~s pass from one start of green to the next. All simulations of the two hours run with the \val{TnCycles} observed cycles.
+The signal has 4~s of yellow after every green and no all-red interval. A cycle has three phases: all movements from LVL, then through and left-turning traffic from the NW arm, then all movements from the SE arm. The green for left turns from NW goes on for some time after SE has received green, so left turns against opposing traffic occur on both roads. The green times change from cycle to cycle (the signal appears to operate adaptively/automatically, though controller logs were not available): read from the trajectories, the green of LVL lasts \val{TgLvlMin}--\val{TgLvlMax}~s, and \val{TcycMin}--\val{TcycMax}~s pass from one start of green to the next. All simulations of the two hours run with the \val{TnCycles} observed cycles.
 
 \begin{figure}[!htbp]
     \centering
-    \includegraphics[width=\textwidth,trim=6 3 6 6,clip]{fig_site.pdf}
-    \caption{The box, north up. (a)~Paths of a random sample of the vehicles of hour~1, by movement. (b)~The vehicles in the video 22~s after the start of a green of LVL. (c)~The calibrated model at the same moment, with the same signals and demand. Vehicles outside the box are drawn pale; grey vehicles have no known movement.}
-    \label{fig:site}
+    \includegraphics[width=0.58\textwidth]{fig_camera_plan.pdf}
+    \caption{Layout of the LVL--HDT intersection (north up; road geometry surveyed, building footprint schematic), showing the camera mount on the BRG Le Van Luong building at the east corner and its $58^\circ$ horizontal field of view over the box.}
+    \label{fig:cam_plan}
+\end{figure}
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.60\textwidth]{fig_camera_side.pdf}
+    \caption{Side elevation along the optical axis showing camera height ($44.3$~m), pitch angle ($38.5^\circ$), ground distance to the center of the intersection box ($55.7$~m) and vertical field of view covering all four stop lines (4K, $f=3{,}462$~px).}
+    \label{fig:cam_side}
 \end{figure}
 
 \subsection{Video survey and trajectories}
 \label{sec:recording}
 \label{sec:observables}
 \label{sec:video}
-The intersection was recorded on Thursday, 10 December 2026, from 12:30 to 14:30, with a DJI Osmo Action 5 Pro camera at 4K and 50 frames per second. The camera stood 44.3~m above the road, on \authortodo{Khai: building or mast}, and looked down at 38.5$^\circ$ below the horizontal; its estimated focal length of 3{,}462~px corresponds to a horizontal field of view of 58$^\circ$. With these data, every image point is mapped to the road plane. The picture covers the four stop lines and the whole box. The two hours were processed in seven clips of 7 to 21~min. Hour~1 (12:30--13:30) is used for estimation and calibration, hour~2 (13:30--14:30) for testing; for the simulator, this test is not a blind one (Section~\ref{sec:heldout}).
+The intersection was recorded on Thursday, 10 December 2026, from 12:30 to 14:30, with a DJI Osmo Action 5 Pro camera at 4K and 50 frames per second. The camera stood 44.3~m above the road, on the BRG Le Van Luong building at the east corner between the NE and SE arms (Figs.~\ref{fig:cam_plan} and~\ref{fig:cam_side}), and looked down at 38.5$^\circ$ below the horizontal; its estimated focal length of 3{,}462~px corresponds to a horizontal field of view of 58$^\circ$. With these data, every image point is mapped to the road plane. The picture covers the four stop lines and the whole box. The two hours were processed in seven clips of 7 to 21~min. Hour~1 (12:30--13:30) is used for estimation and calibration, hour~2 (13:30--14:30) for testing; for the simulator, this test is not a blind one (Section~\ref{sec:heldout}).
 
 % ===== Phần của Phong (xử lý hình ảnh). Khải ghép ngày 27/12 từ bản Phong gửi; độ lệch camera, tỷ lệ mất dấu, số xe vào và ra tính lại từ dữ liệu.
 % ===== Chữ đỏ: số chỉ Phong có (kết quả huấn luyện và đếm tay). =====

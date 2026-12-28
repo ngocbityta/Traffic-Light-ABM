@@ -1,8 +1,8 @@
 Highlights
 
-- Arrival-time lead alone predicts who goes first in 90.6% of 14,260 encounters
-- In single encounters, right of way brings no measurable advantage
+- Across left turns, U-turns and same-arm conflicts, crossing follows arrival order
+- Arrival-time lead alone predicts 90.6% of 14,260 encounters; no right-of-way edge
 - Lane-free model Z6 hits 31/31 (hour 1) and 29/31 (hour 2), zero body overlaps
 - Fairly calibrated SUMO 1.27.1 hits 26/31 (hour 1) and 16/31 (hour 2, 6,140 overlaps/h)
-- Enforcing strict priority in hour 2 raises left-turn standing from 1.2 to 13.5 s
-- Yielding costs an opposing through vehicle little more than one second
+- Strict priority raises left-turn standing from 1.0 to 10.5 s across seven clips
+- At 1.5-2.5x left-turn demand, 12/18 strict runs lock vs 3/18 arrival-order runs

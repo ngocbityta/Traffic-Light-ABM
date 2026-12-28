@@ -19,6 +19,8 @@
 \InputIfFileExists{values_tham.tex}{}{}
 \InputIfFileExists{values_sim4.tex}{}{}
 \InputIfFileExists{values_v5.tex}{}{}
+\InputIfFileExists{values_v6.tex}{}{}
+\InputIfFileExists{values_v7.tex}{}{}
 \renewcommand{\thesection}{S\arabic{section}}
 \renewcommand{\thetable}{S\arabic{table}}
 \renewcommand{\thefigure}{S\arabic{figure}}
@@ -29,32 +31,25 @@
 \begin{document}
 \begin{center}
 {\large\bfseries Supplementary material}\\[4pt]
-First come, first served at permitted left turns: A trajectory-based rule and lane-free\\ microsimulation of a motorcycle-dominated intersection
+First-come, first-served in the intersection box: A lane-free microsimulation\\ of a motorcycle-dominated signalized intersection
 \end{center}
 
 \noindent Sections, tables, figures and equations without the letter S are those of the article.
 
-% ===== Phần của Duy (mô hình quay đầu): hình học và lựa chọn lối ra, chuyển từ bài chính sang đây ngày 27/12. =====
-\section{U-turns: paths and exits}
+% ===== Phần của Duy (mô hình quay đầu): chỉ giữ công thức hình học và lựa chọn lối ra, đã bỏ fig_uturn.pdf và câu trùng bài chính. =====
+\section{U-turns: formulas for path drawing}
 \label{s:uturn}
-\begin{figure}[!htbp]
-\centering
-\includegraphics[width=0.52\textwidth]{fig_uturn.pdf}
-\caption{U-turns on the NE arm, from the trajectories of hour~1: riders (light green) and cars (dark green). They meet left turners of the same arm (orange) and opposing through traffic (blue).}
-\label{s:fig}
-\end{figure}
-
-\emph{Path.} U-turners are motorcycles and cars, and now and then a heavy vehicle. They share the green with the left turners of their arm and the opposing through traffic (Fig.~\ref{s:fig}); in the video, \val{URedLo}--\val{URedHi}\% of them also turn on red. A U-turn runs straight past the stop line, around the median nose on a near semicircle and straight into the exit leg. Riders start next to the median, or beside the bus lane; cars start further to the right, because they need a wider arc. The radius at the center of the vehicle is
+Where trajectories are not available to supply U-turn paths, a path around a median of width $w_{\text m}$ can be approximated as a semicircle between approach offset $x_{\text{in}}$ and exit offset $x_{\text{out}}$ from the median, with center-line radius
 \begin{equation}
-R=\tfrac12\,(w_{\text m}+x_{\text{in}}+x_{\text{out}}),
+R=\tfrac12\,(w_{\text m}+x_{\text{in}}+x_{\text{out}}).
 \end{equation}
-where $w_{\text m}$ is the width of the median and $x_{\text{in}}$ and $x_{\text{out}}$ are the distances of the center from the median on the approach and the exit. At the intersection of the article, $w_{\text m}=\val{UWm}$~m. Riders start \val{UStartSw}~m from the median on SW and, beside the bus lane, \val{UStartNe}~m on NE, and leave \val{UExitMc}~m from it; cars start at \val{UStartCar}~m and leave at \val{UExitCar}~m (medians). The medians of the single radii are \val{URadSw}, \val{URadNe} and \val{URadCar}~m. On the arc, U-turners drive at the share $f_U$ of the curve speed $\sqrt{a_{\text{lat}}R}$ (Table~3 of the article), because they take their curve more slowly than others.
+At the surveyed intersection, $w_{\text m}=\val{UWm}$~m; median offsets are $x_{\text{in}}=\val{UStartSw}$~m (SW) and \val{UStartNe}~m (NE, beside the bus lane) with $x_{\text{out}}=\val{UExitMc}$~m for riders, and \val{UStartCar} / \val{UExitCar}~m for cars (median radii \val{URadSw}, \val{URadNe} and \val{URadCar}~m).
 
-\emph{Exit choice.} A U-turner chooses where to leave before it starts. If $e$ counts the exit sublanes of 0.8~m from the median, the choice follows a multinomial logit model (Ben-Akiva and Lerman, Discrete Choice Analysis, MIT Press, 1985) in which the probability falls with the distance from a preferred sublane $e_0$,
+For exit sublanes $e$ of width 0.8~m counted from the median, a multinomial logit model gives
 \begin{equation}
-P(e)\propto \pi^{|e-e_0|}.
+P(e)\propto \pi^{|e-e_0|},
 \end{equation}
-The video gives $e_0=\val{UeMc}$ and $\pi=\val{UqMc}$ for riders ($n=\val{UnMc}$), and $e_0=\val{UeCar}$ and $\pi=\val{UqCar}$ for cars ($n=\val{UnCar}$). Riders thus do not take the shortest way: only \val{UInnerMc}\% of them leave on the four innermost sublanes. In the simulations of the article, the observed paths already contain this choice. The formulas for $R$ and $P(e)$ are meant for sites where paths have to be drawn; this use has not been tested.
+with $e_0=\val{UeMc}$, $\pi=\val{UqMc}$ for riders ($n=\val{UnMc}$, only \val{UInnerMc}\% exiting on the four innermost sublanes) and $e_0=\val{UeCar}$, $\pi=\val{UqCar}$ for cars ($n=\val{UnCar}$). In the article's simulations, observed paths already contain this choice; synthetic path drawing has not been tested.
 % ===== Hết phần của Duy =====
 
 \section{Vehicles}
@@ -112,38 +107,17 @@ Penalty: longest stand in the box beyond 35~s & & 20~s & 1.0\\
 
 \section{Settings of SUMO}
 \label{s:sumo}
-Table~\ref{s:tabsumo} lists the calibrated settings of the SUMO baseline (sublane model, step 0.2~s, lateral resolution 0.8~m). Networks, routes and scripts are in the repository.
+Table~\ref{s:tabsumo} lists the calibrated settings of the SUMO~1.27.1 baseline (\texttt{sv2g10\_0}, SL2015 sublane model, step 0.2~s, lateral resolution 0.8~m, heavy-vehicle length 6.5~m, matched geometry and arrival timing). Networks, routes and scripts are in the repository.
 
 \begin{table}[!htbp]
 \centering
-\caption{Calibrated settings of SUMO.}
+\caption{Fairly calibrated settings of SUMO~1.27.1 (SL2015, \texttt{sv2g10\_0}).}
 \label{s:tabsumo}
 \small
-\begin{tabular}{@{}llr@{}}
-\toprule
-Setting & Attribute or option & Value\\
-\midrule
-Speed of left turns / U-turns in the box (km/h) & \texttt{speed} of the connection & \val{SuVLeft} / \val{SuVU}\\
-Speed of through and other movements, LVL / HDT (km/h) & \texttt{speed} of the connection & \val{SuVBox} / \val{SuVHdt}\\
-Probability of ignoring vehicles with the right of way & \texttt{jmIgnoreFoeProb} & \val{SuIgnore}\\
-\quad and those already crossing & \texttt{jmIgnoreJunctionFoeProb} & \val{SuIgnore}\\
-Time after which a vehicle that blocks the box is ignored (s) & \texttt{-{}-ignore-junction-blocker} & \val{SuBlocker}\\
-Gap for crossing (s) & \texttt{jmTimegapMinor} & \val{SuGap}\\
-Time until a waiting driver becomes impatient (s) & \texttt{-{}-time-to-impatience} & \val{SuImp}\\
-Acceleration of motorcycles (m/s$^2$) & \texttt{accel} & \val{SuAmc}\\
-Headway of motorcycles / cars (s) & \texttt{tau} & \val{SuTmc} / \val{SuTcar}\\
-Driver imperfection & \texttt{sigma} & \val{SuSigma}\\
-Startup delay (s) & \texttt{startupDelay} & \val{SuStart}\\
-Lateral gap (m) & \texttt{minGapLat} & \val{SuLat}\\
-Pushiness / assertiveness in lateral moves & \texttt{lcPushy} / \texttt{lcAssertive} & \val{SuPushy} / \val{SuAssert}\\
-Time until a stuck vehicle is teleported (s) & \texttt{-{}-time-to-teleport} & 120\\
-\bottomrule
-\end{tabular}
+\InputIfFileExists{tab_sumo.tex}{}{}
 \end{table}
 
-Two checks were made with one seed per clip. With the observed speed of the U-turns (10 instead of \val{SuVU}~km/h), SUMO meets \val{BUOne} criteria in hour~1 and \val{BUTwo} in hour~2, about as many as with the calibrated set (\val{BnPass} and \val{BVnPass} over four seeds). If nobody ignores vehicles that have the right of way or are already crossing (both probabilities zero, hour~1), left turners on LVL need \val{BNoLeft}~s in the median instead of the observed \val{FMedLeftLvl}~s and stand for \val{BNoStand}~s on average, \val{BNoNW}\% fewer vehicles than in the video enter from NW, \val{BNoTele}~vehicles per hour are teleported, and \val{BNoOverlap}~pairs of bodies per hour still overlap.
-
-\section{Checks of the rule}
+\section{Additional checks of the rule}
 \label{s:rule}
 Table~\ref{s:tabrule} lists checks of the rule that decides who goes first (Section~4.2 of the article), for left turners on LVL in hour~1.
 
@@ -156,12 +130,9 @@ Table~\ref{s:tabrule} lists checks of the rule that decides who goes first (Sect
 \toprule
  & Lead & All terms & Right of way\\
 \midrule
-As in the article: 3.5~s before the first one passes & \val{TAccLead} & \val{TAcc} & \val{TAccLaw}\\
 State 5~s before, refitted & -- & \val{TAccFive} & \val{TLawFive}\\
-State 6.5~s before, refitted & -- & \val{TAccSix} & \val{TLawSix}\\
 First moment at which one could be at the crossing point within 2.5~s & \val{TAccTrigLead} & \val{TAccTrig} & --\\
 Fitted on two clips, applied to the third & -- & \val{TAccOutMin}--\val{TAccOutMax} & --\\
-Last through vehicle before and first one behind each left turner & \val{QAdjLead} & \val{QAdjFull} & \val{QAdjLaw}\\
 Random errors of 0.5~m in the positions and 0.5~m/s in the speeds & \val{QNoise} & -- & --\\
 \bottomrule
 \end{tabular}
@@ -181,7 +152,7 @@ Table~\ref{s:tabrobust} gives the results of the runs in which \val{NbPar} param
 \InputIfFileExists{tab_robust.tex}{}{}
 \end{table}
 
-Table~\ref{s:tabsteps} gives two numerical checks: vehicles moved in the reverse order within a step, and steps of 0.05~s instead of 0.1~s. In the order of arrival, the standing time changes little. Under strict priority, \val{NumBreakArt} of \val{NumRunsArt} runs break down with the step of the article (one locks; in two, 16 and 20 vehicles are removed) and \val{NumBreakHalf} of \val{NumRunsHalf} with the shorter step (two lock; in one, 56 vehicles are removed), but not the same ones. In the runs that do not break down, left turners stand for \val{NumStrictArt} and \val{NumStrictHalf}~s on average.
+Table~\ref{s:tabsteps} gives two numerical checks: vehicles moved in the reverse order within a step, and steps of 0.05~s instead of 0.1~s (Z6). In the order of arrival, the standing time changes little. Under strict priority, \val{NumBreakArt} of \val{NumRunsArt} runs break down with the step of the article and \val{NumBreakHalf} of \val{NumRunsHalf} with the shorter step. In the runs that do not break down, left turners stand for \val{NumStrictArt} and \val{NumStrictHalf}~s on average.
 
 \begin{table}[!htbp]
 \centering
@@ -205,7 +176,7 @@ Table~\ref{s:tabvariants} counts how many of the 31 criteria of Table~4 of the a
 
 \section{Left turners: number and timing}
 \label{s:capacity}
-Table~\ref{s:tabcap} belongs to Fig.~5d of the article. The left turners from LVL are multiplied by the factor in the first column; every added vehicle arrives within 10~s of an observed one and is of the same class. Vehicles that have stood in the box for 120~s are removed, as in all runs; this happened in some of the runs with high demand.
+Table~\ref{s:tabcap} gives the run-by-run data behind Fig.~6d of the article. Every added LVL left turner arrives within 10~s of an observed one of the same class; vehicles standing for 120~s are removed.
 
 \begin{table}[!htbp]
 \centering
@@ -237,7 +208,7 @@ The items are those of the STRESS guidelines for agent-based simulation (Monks e
 No. & Item & Where and what\\
 \midrule
 \gr{1. Objectives}
-1.1 & Purpose of the model & To find out what strict priority would change at a permitted left turn in motorcycle-dominated traffic, and what weaving, following the group, keeping clear and clearing first are worth (Section 1, RQ1--RQ3).\\
+1.1 & Purpose of the model & To capture arrival-order conflict resolution across the intersection box (left turns, U-turns, through and same-arm crossings) in motorcycle-dominated traffic, compare against fairly calibrated SUMO~1.27.1, and quantify what strict priority, weaving, groups, keeping clear and clearing first are worth (Section 1, RQ1--RQ3).\\
 1.2 & Model outputs & Entering flows, traversal times, standing times, order of crossing, braking of those who yield, vehicles in the box, close passes, left turns served. The same code computes them from observed and simulated trajectories (Sections 6.2 and 7.1, Table 4).\\
 1.3 & Experimentation aims & Six variants, each without one element; a series that shifts the constant of Eq.~(1); one with more left turners; one over random parameter sets (Section 7.1).\\
 \gr{2. Logic}
@@ -259,7 +230,7 @@ No. & Item & Where and what\\
 4.2 & Run length & One run covers one clip of the video (7--21~min); seven clips cover the two hours (Section 3.2).\\
 4.3 & Estimation approach & Several seeds per clip, common random numbers across variants, paired differences with $t$ intervals over runs and, for the main comparison, over clips (Section 7.1).\\
 \gr{5. Implementation}
-5.1 & Software & Own simulator, written in C and called from Python 3; SUMO 1.29 for the baseline (Sections 5 and 6.4).\\
+5.1 & Software & Own simulator, written in C and called from Python 3; SUMO 1.27.1 (SL2015) for the baseline (Sections 5 and 6.4).\\
 5.2 & Random sampling & Random numbers are a hash of the seed, the vehicle and the purpose, so that a vehicle draws the same numbers in every variant (Section 7.1).\\
 5.3 & Model execution & Fixed time steps of 0.1~s; decisions every 0.2~s; vehicles are moved one after the other (Algorithm 1). Reverse order and a step of 0.05~s were tested (Section 7.6).\\
 5.4 & System specification & One core of an x86-64 processor; the speed is given in Section 5.\\

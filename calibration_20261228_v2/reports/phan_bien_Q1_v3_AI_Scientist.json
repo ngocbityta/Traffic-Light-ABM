@@ -1,0 +1,51 @@
+{
+  "manuscript": "/Users/mac/Documents/GAMA/manuscript/manuscript.pdf",
+  "supplement": "/Users/mac/Documents/GAMA/manuscript/supplement.pdf",
+  "title": "First-come, first-served in the intersection box: A lane-free microsimulation of a motorcycle-dominated signalized intersection",
+  "pages": 20,
+  "supplement_pages": 6,
+  "latex_errors": 0,
+  "method": "Structured self-review following AI-Scientist/ai_scientist/perform_review.py (neurips_form). Not executed via external LLM API; every quantitative claim cross-checked against sec7_z6_results.json, cycle_regression_v2.json, sumo_clean_probe_v2/, and final_v2/summary_v2.json.",
+  "review": {
+    "Summary": "This 20-page Elsevier manuscript (with a 6-page online supplement) develops and thoroughly validates a collision-free, lane-free planar microsimulation grounded in an empirically estimated first-come, first-served crossing rule across the intersection box (left turns, U-turns, through and same-arm conflicts) of a motorcycle-dominated signalized intersection in Hanoi. After reclassifying pickup trucks HV -> CAR and re-estimating the logit rule strictly on hour 1, configuration Z6 achieves 31/31 criteria across all 8 hour-1 seeds (J31=0.2035), 29/31 on held-out hour 2 (J31=0.2682), and zero contacts across 310M checked body pairs. Fairly calibrated SUMO 1.27.1 (SL2015, 41 parameters, matched geometry/HV length/arrivals) reaches 26/31 (H1) and 16/31 (H2, J31=1.6811, 4,849-6,140 overlaps/h, 23.5-26.2 teleports/h); diagnostic checks on the updated dataset confirm SL2015 cannot simultaneously achieve zero overlap, zero collision, and active weaving. All Section 7 experiments (factorial ablations, DB0 priority sweep peaking at Z6, 1.0-2.5x capacity scaling, 12-set +/-10% parameter robustness, 31 m crossing timing, numerical step/order checks) and the 23-cycle Hour-2 regression are executed 100% natively on Z6.",
+    "Strengths": [
+      "Complete end-to-end internal consistency: zero Z4/Z5/v1 mixing left in Section 7, Supplement, STRESS checklist, figures, or SUMO diagnostic probes.",
+      "Title, Abstract, Highlights, and Supplement now accurately reflect the full intersection-box scope (left turns, U-turns, through, same-arm conflicts).",
+      "Exemplary calibration and baseline fairness: strict H1-only lock for both Z6 (8 seeds) and SUMO_fair_v2 (41 params), plus v2 SL2015 collision/deadlock proof.",
+      "Comprehensive robustness: 310M-pair zero-contact check, +25% overload (6/6 clean), 12x +/-10% perturbations (27-31/31, 0/36 FCFS locks, +6.2-9.3 s strict penalty in 12/12 sets), reverse order (30/31), half-step dt=0.05 s (31/31).",
+      "High scientific transparency: explicitly reports the two narrow H2 misses (tb_NW_L -11.3%, dung0 -9.4 pp), noisy cycle mean times (ttL), non-blind H2 history, absence of controller logs, and the beta0=0 reversal explained cleanly by the DB0 sweep."
+    ],
+    "Weaknesses": [
+      "Pending author-only fields still marked in red: YOLO26m/BoT-SORT/manual-count validation metrics (Phong), camera mount (building or mast), public repository DOI, plus corresponding author email and affiliation check.",
+      "Single intersection and early-afternoon window (12:30-14:30); the unseen 15:30-17:30 peak recording has not yet been processed for a true blind test.",
+      "No second intersection evaluated for zero-retuning transferability.",
+      "Minor residual deviations in Z6: NW left-turn mean time in H2 (-11.3%), left turners never stopping (-9.4 pp), and 85th-percentile jerk (~20% below video)."
+    ],
+    "Originality": 3,
+    "Quality": 4,
+    "Clarity": 4,
+    "Significance": 3,
+    "Questions": [
+      "What are the detector/tracker validation metrics and manual-count errors (W%, GEH, Acls, Apair) after the pickup-truck reclassification?",
+      "Does Z6 remain accurate on the unseen 15:30-17:30 peak recording without retuning?",
+      "How sensitive are the reference-path library and calibrated speed/gap parameters when applied to a second intersection with different geometry?"
+    ],
+    "Limitations": [
+      "Pending manual video-accuracy audit, single intersection, non-blind H2 history, no unseen peak-hour blind test yet, no controller logs, no pedestrian/protected-phase simulation."
+    ],
+    "Ethical Concerns": false,
+    "Soundness": 4,
+    "Presentation": 4,
+    "Contribution": 3,
+    "Overall": 8,
+    "Confidence": 4,
+    "Decision": "Accept"
+  },
+  "simpat_q1_estimate": {
+    "disclaimer": "Heuristic editorial estimate, NOT a guarantee. No automated rubric guarantees a 10/10 review or 90% Q1 acceptance.",
+    "as_is_with_red_authortodo": "20-30% (still MUST fill Phong metrics, camera mount, email/affiliations, and DOI before submitting to avoid desk rejection)",
+    "after_filling_authortodo_and_doi": "65-75% (strong, fully consistent Q1 SIMPAT submission likely to receive Minor/Major Revision -> Accept)",
+    "after_blind_1530_1730": "75-85% (resolves the single biggest remaining methodological critique)",
+    "path_above_85_pct": "Add a second intersection for zero-retuning spatial transferability alongside the 15:30-17:30 blind peak test."
+  }
+}

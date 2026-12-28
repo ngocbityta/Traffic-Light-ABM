@@ -1,0 +1,21 @@
+\begin{tabular}{@{}llr@{}}
+\toprule
+Setting & Attribute or option & Value\\
+\midrule
+Car-following model & \texttt{carFollowModel} & Krauss\\
+Speed of left turns / U-turns in the box (km/h) & \texttt{speed} of the connection & 13.4 / 14.0\\
+Speed of through and other movements, LVL / HDT (km/h) & \texttt{speed} of the connection & 26.9 / 25.4\\
+Speed of left turns on HDT / right turns (km/h) & \texttt{speed} of the connection & 21.9 / 19.3\\
+Probability of ignoring right-of-way foes & \texttt{jmIgnoreFoeProb} & 0.96\\
+\quad and foes already crossing & \texttt{jmIgnoreJunctionFoeProb} & 0.97\\
+Time after which a blocking vehicle is ignored (s) & \texttt{-\hspace{0pt}-ignore-junction-blocker} & 0.60\\
+Gap for crossing (s) & \texttt{jmTimegapMinor} & 0.14\\
+Time until impatience starts (s) & \texttt{-\hspace{0pt}-time-to-impatience} & 42.3\\
+Acceleration, motorcycles / cars (m/s$^2$) & \texttt{accel} & 1.48 / 1.42\\
+Headway, motorcycles / cars (s) & \texttt{tau} & 0.53 / 1.00\\
+Driver imperfection / startup delay (s) & \texttt{sigma} / \texttt{startupDelay} & 0.37 / 0.20\\
+Lateral gap (m) / alignment (MC) & \texttt{minGapLat} / \texttt{latAlignment} & 0.08 / arbitrary\\
+Pushiness / assertiveness in lateral moves & \texttt{lcPushy} / \texttt{lcAssertive} & 0.79 / 1.31\\
+Time until a stuck vehicle is teleported (s) & \texttt{-\hspace{0pt}-time-to-teleport} & 120\\
+\bottomrule
+\end{tabular}
