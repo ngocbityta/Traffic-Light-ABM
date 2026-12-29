@@ -107,7 +107,7 @@ Penalty: longest stand in the box beyond 35~s & & 20~s & 1.0\\
 
 \section{Settings of SUMO}
 \label{s:sumo}
-Table~\ref{s:tabsumo} lists the calibrated settings of the SUMO~1.27.1 baseline (\texttt{sv2g10\_0}, SL2015 sublane model, step 0.2~s, lateral resolution 0.8~m, heavy-vehicle length 6.5~m, matched geometry and arrival timing). Networks, routes and scripts are in the repository.
+Table~\ref{s:tabsumo} lists the calibrated settings of the SUMO~1.27.1 baseline (repository ID \texttt{sv2g10\_0}; SL2015 sublane model, step 0.2~s, lateral resolution 0.8~m, heavy-vehicle length 6.5~m, \texttt{speedDev} 0.140 for motorcycles and 0.158 for cars, \texttt{drive\_yellow} 1.30, \texttt{accel} 1.48/1.42~m/s$^2$, \texttt{decel} 2.28/2.20~m/s$^2$, matched geometry and arrival timing; 12~generations / 32~evaluated candidates; the center-aligned variant is \texttt{sv2g07\_0} and the locked main model Z6 is \texttt{v2g04\_0}). Networks, routes and scripts are in the repository.
 
 \begin{table}[!htbp]
 \centering
@@ -142,7 +142,7 @@ Whether a test with pairs that never met can find a privilege was checked in the
 
 \section{Robustness}
 \label{s:robust}
-Table~\ref{s:tabrobust} gives the results of the runs in which \val{NbPar} parameters deviate at random by up to $\pm$10\% from their calibrated values, all at the same time: the parameters of Table~3 of the article for every class, the lateral acceleration, desired speed, acceleration and time gap of heavy vehicles, the costs of moves to the left and right, and the factor on the cost of lateral moves on the approach. Every set runs the three clips of hour~1 under both rules, with seed~101. A clip in which a run locked is left out for both rules.
+Table~\ref{s:tabrobust} gives the results of the runs in which \val{NbPar} of the \val{PnCal} calibrated parameters deviate at random by up to $\pm$10\% from their calibrated values, all at the same time: the parameters of Table~3 of the article for every class, the lateral acceleration, desired speed, acceleration and time gap of heavy vehicles, the costs of moves to the left and right, and the factor on the cost of lateral moves on the approach. Every set runs the three clips of hour~1 under both rules, with seed~101. A clip in which a run locked is left out for both rules.
 
 \begin{table}[!htbp]
 \centering
@@ -152,7 +152,7 @@ Table~\ref{s:tabrobust} gives the results of the runs in which \val{NbPar} param
 \InputIfFileExists{tab_robust.tex}{}{}
 \end{table}
 
-Table~\ref{s:tabsteps} gives two numerical checks: vehicles moved in the reverse order within a step, and steps of 0.05~s instead of 0.1~s (Z6). In the order of arrival, the standing time changes little. Under strict priority, \val{NumBreakArt} of \val{NumRunsArt} runs break down with the step of the article and \val{NumBreakHalf} of \val{NumRunsHalf} with the shorter step. In the runs that do not break down, left turners stand for \val{NumStrictArt} and \val{NumStrictHalf}~s on average.
+Table~\ref{s:tabsteps} gives two numerical checks: vehicles moved in the reverse order within a step, and steps of 0.05~s instead of 0.1~s (Z6). Across all four hour-1 seeds (101--104, 12~runs each), reversing update order gives 0/12 locks under order of arrival (mean standing 0.92~s, range 0.68--1.44~s) and 1/12 locks under strict priority (mean standing 8.67~s, range 6.65--13.43~s; clip 13:10--13:30, seed~104 locked). Under strict priority with half the time step, \val{NumBreakArt} of \val{NumRunsArt} runs break down at 0.1~s and \val{NumBreakHalf} of \val{NumRunsHalf} at 0.05~s; across the 11 paired non-locked runs, left turners stand for 8.41~s at 0.1~s and 8.10~s at 0.05~s (8.15~s across all 12 runs at 0.05~s).
 
 \begin{table}[!htbp]
 \centering
@@ -168,7 +168,7 @@ Table~\ref{s:tabvariants} counts how many of the 31 criteria of Table~4 of the a
 
 \begin{table}[!htbp]
 \centering
-\caption{Criteria met (of 31) and mean error in units of the limit. Four seeds per clip; without the constant: two seeds per clip. --: not run.}
+\caption{Criteria met (of 31) and mean error in units of the limit. Hour~1: four seeds per clip (without the constant: two seeds; no weaving: 5 non-locked of 12 runs across seeds~101--104). Hour~2: seed~101 for the four non-weaving ablations (all four give 0/16 locks across seeds~101--104). --: not run.}
 \label{s:tabvariants}
 \footnotesize
 \InputIfFileExists{tab_variants.tex}{}{}
@@ -190,7 +190,7 @@ Table~\ref{s:tabtiming} belongs to Sections~3.3 and~7.4 of the article. It count
 
 \begin{table}[!htbp]
 \centering
-\caption{When left turners from LVL cross the opposing stream in hour~1 (PCU/h, both arms together). Model: seed~101.}
+\caption{When left turners from LVL cross the opposing stream in hour~1 (PCU/h, both arms together). Model: seed~101. Rows may differ from the sum of rounded entries by 1~PCU/h due to rounding.}
 \label{s:tabtiming}
 \footnotesize
 \InputIfFileExists{tab_timing.tex}{}{}

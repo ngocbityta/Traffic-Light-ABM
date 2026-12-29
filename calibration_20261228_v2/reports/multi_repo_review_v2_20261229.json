@@ -1,0 +1,47 @@
+{
+  "date": "2026-12-29",
+  "round": 2,
+  "manuscript": "/Users/mac/Documents/GAMA/manuscript/manuscript.pdf",
+  "supplement": "/Users/mac/Documents/GAMA/manuscript/supplement.pdf",
+  "pages": 21,
+  "supplement_pages": 6,
+  "abstract_words": 250,
+  "fixes_applied": [
+    "values_v6.tex: overrode stale TAccLvlOnHdt (95.6->95.3), TAccLvlOnU (92.5->91.2), UAccLead (91.8->90.9), TLeftStand (18->19), PnCal (44->46)",
+    "manuscript.tex: tempered Abstract to reflect S5 cross-cycle attenuation (~63%) and trimmed to exact 250 words",
+    "01_introduction.tex, 04_who_first.tex, 08_discussion.tex, 09_conclusions.tex: tempered 'no advantage' claims and reported exact S5 attenuation (0.54->1.19 s vs 0.58->1.61 s = 63%)",
+    "05_model.tex: clarified 8,783 complete unbroken H1 reference paths, removed DONV=0 tag, added Table S1 ref",
+    "06_calval.tex: formally defined J31 and composite selection objective, reconciled 44 (Z4) vs 46 (Z6) calibrated params, added (of Z6) qualifier on H2 non-access, listed all toggled SUMO C0 flags, clarified 674 unique overlapping pairs (5 multi-category), explained braking-jerk tension & Table 2 realized coefficient shrinkage, fixed dung0 unit (-8.9 pp vs +/-8 pp), removed dev IDs from main prose",
+    "07_experiment.tex: fixed HCM timing wording ('twice' -> 'over 1.5x, 164 vs 104 PCU/h, Table S9'), fixed capacity lock counts verbatim to Table S8 (FCFS: 1 at 1.5x, 2 at 2.5x, 0 at 2x; Strict: 1 at 1.5x, 6 at 2x, 5 at 2.5x), removed duplicated heading, explained 2-seed No weaving omission from Table 5 and 2-seed 7.8 s vs 4-seed 8.4 s, clarified 40/46 perturbed params",
+    "supplement.tex & tab_timing.tex: moved config IDs (v2g04_0, sv2g10_0, sv2g07_0) + speedDev (0.140/0.158) to S4, added Table S9 rounding note, changed 'Video (v2)' -> 'Video', clarified 40/46 in S6"
+  ],
+  "round1_vs_round2": [
+    {"repo": "WUBING2023/PaperSpine", "stars": 6715, "r1": 6.40, "r2_as_is": 6.68, "r2_excl_placeholders": 8.26, "delta_excl_vs_r1": 1.86, "verdict_excl": "Minor Revision"},
+    {"repo": "SamuelSchmidgall/AgentLaboratory", "stars": 5981, "r1": 4.67, "r2_as_is": 3.67, "r2_excl_placeholders": 4.67, "delta_excl_vs_r1": 0.00, "verdict_excl": "Reject (0/3 Accept)"},
+    {"repo": "Ahren09/AgentReview", "stars": 719, "r1": 5.00, "r2_as_is": 3.00, "r2_excl_placeholders": 6.00, "delta_excl_vs_r1": 1.00, "verdict_excl": "Major Revision (borderline Lean Accept)"},
+    {"repo": "ResearAI/DeepReviewer-v2", "stars": 602, "r1": 5.00, "r2_as_is": 4.00, "r2_excl_placeholders": 6.50, "delta_excl_vs_r1": 1.50, "verdict_excl": "Major Revision", "post_revision_target": [7.5, 8.2]},
+    {"repo": "zhu-minjun/Researcher (CycleReviewer)", "stars": 412, "r1": 5.00, "r1_panel_mean": 5.50, "r2_as_is": 4.00, "r2_as_is_panel_mean": 4.25, "r2_excl_placeholders": 5.00, "r2_excl_panel_mean": 5.50, "delta_excl_vs_r1": 0.00, "verdict_excl": "Major Revision"}
+  ],
+  "aggregate": {
+    "r1_mean": 5.21,
+    "r2_as_is_mean": 4.27,
+    "r2_excl_placeholders_mean": 6.09,
+    "r2_excl_placeholders_median": 6.00,
+    "r2_excl_placeholders_panel_mean": 6.19,
+    "delta_mean_excl_vs_r1": 0.88
+  },
+  "newly_caught_quick_fixes": [
+    "Sec 6.2 & 6.5 vs Z6 J31: residual prose says interaction metrics 'hardly entered the objective (6% weight)' (true for Z4 Eq.4, NOT Z6 J31 where 7/31=22.6% are interaction metrics)",
+    "Sec 7.4 CapHcm (~870 vs 1,320 veh/h, 1.52x) vs Sec 3.3 (419 vs 571 PCU/h, 1.36x)",
+    "Sec 7.2 VErrNW (2.6% vs Table 4 3,051/3,075 = -0.8%)",
+    "Sec 6.4/6.5/etc: pervasive 'updated dataset'/'Z4/Z5'/'Video (v2)' labels in figures and prose",
+    "Table S5 Set 2 delta-median (9.0 vs 8.9 s), Table S6 0.05 s mean standing (8.11 over 11 paired vs 8.17 over 12)"
+  ],
+  "structural_q1_limits": [
+    "Single intersection, midday 12:30-14:30 only (no blind 15:30-17:30 peak test yet)",
+    "Non-blind H2 history + H1 mean hits 25/27 non-flow criteria; cycle ttL error 126%",
+    "No 2D planar/social-force/GAMMA baseline or non-strict motorcycle analytical capacity baseline",
+    "Strict priority freezes H=4.1 s with zero adaptation; baseline standing time 0.8 vs 1.6 s inflates ~10x relative jump",
+    "CV methodology gaps aside from blanks: intrinsic lens distortion, GCP reprojection RMSE, 323-frame split disclosure, noise propagation into jerk/braking"
+  ]
+}

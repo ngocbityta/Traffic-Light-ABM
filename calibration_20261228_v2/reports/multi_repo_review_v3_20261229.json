@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-29",
+  "round": 3,
+  "manuscript": "/Users/mac/Documents/GAMA/manuscript/manuscript.pdf",
+  "supplement": "/Users/mac/Documents/GAMA/manuscript/supplement.pdf",
+  "pages": 21,
+  "supplement_pages": 5,
+  "abstract_words": 250,
+  "new_experiments_added_in_r3": [
+    "No weaving (NOSIDE=1.0) full 4-seed H1 (12 runs): 7/12 locked, 5 surviving mean 3.67 s (2.41-4.45 s), 13/31, err/lim=1.67",
+    "H2 ablations (nogroup, nokeep, noclear, nowave) 4 seeds (64 runs): 0/64 locked, mean stand 1.15-1.50 s, all 29/31 (0.44-0.46)",
+    "Adaptive strict-priority horizon sweep (H=2.0/2.5/3.0/3.5/4.1 s): locks 5/6->3/6->2/6->1/6->1/12, stand 15.45->16.41->10.86->9.46->8.41 s",
+    "Full 4-seed reverse update order H1 (24 runs): FCFS 0/12 locks (0.92 s), Strict 1/12 locks (8.67 s)",
+    "Noise propagation on cached Z6 H1 s101 (sigma=0.00/0.05/0.10/0.15 m): p85 jerk 1.02->1.27->1.87->2.56 m/s3 (5 cm matches video 1.29), phanh>3 8.9%->11.2%->17.9%->37.1%",
+    "Fitted gap-acceptance logit baseline (RQ1, n1=14,260, n2=18,952): tj only 66.8%/64.3%, full gap 78.5%/77.4% vs lead only 90.6%/91.2%",
+    "Exact H1->H2 Wald z-tests: betat invariant (3.36 vs 3.33, z=-0.15, p=0.88); gammas (-3.17, p=0.0015), beta0 (2.30, p=0.021), group (p=0.044)",
+    "Fixed CapHcm (870->953 veh/h, obs 1,298 = 1.36x), VErrNW (2.6->-0.8%), Z4-vs-Z6 J31 wording, Table S8 leverage (-5.5% 1.5x vs -13.1% all 5), EA budgets (Z6 14g/34 vs SUMO 12g/32), Table 5 footnote clip fix"
+  ],
+  "progression": [
+    {"repo": "WUBING2023/PaperSpine", "stars": 6715, "r1": 6.40, "r2_excl": 8.26, "r3_as_is": 5.80, "r3_excl": 7.50, "delta_r3_vs_r1": 1.10, "verdict_r3_excl": "Minor-to-Moderate Revision"},
+    {"repo": "SamuelSchmidgall/AgentLaboratory", "stars": 5981, "r1": 4.67, "r2_excl": 4.67, "r3_as_is": 3.00, "r3_excl": 5.33, "delta_r3_vs_r1": 0.66, "verdict_r3_excl": "Major Revision / Weak Reject (R1=6, R2=5, R3=5)"},
+    {"repo": "Ahren09/AgentReview", "stars": 719, "r1": 5.00, "r2_excl": 6.00, "r3_as_is": 3.00, "r3_excl": 6.00, "delta_r3_vs_r1": 1.00, "verdict_r3_excl": "Major Revision (5.8 continuous, 6 discrete)"},
+    {"repo": "ResearAI/DeepReviewer-v2", "stars": 602, "r1": 5.00, "r2_excl": 6.50, "r3_as_is": 4.80, "r3_excl": 6.80, "delta_r3_vs_r1": 1.80, "verdict_r3_excl": "Major Revision (target [7.6, 8.3])"},
+    {"repo": "zhu-minjun/Researcher (CycleReviewer)", "stars": 412, "r1": 5.00, "r2_excl": 5.50, "r3_as_is": 4.00, "r3_excl": 6.00, "delta_r3_vs_r1": 1.00, "verdict_r3_excl": "Major Revision (Traffic=7, Microsim=6, CV=5, Stats=6)"}
+  ],
+  "aggregate_excl_placeholders": {
+    "r1_mean": 5.21,
+    "r2_mean": 6.09,
+    "r3_mean": 6.33,
+    "r3_median": 6.00,
+    "total_gain_r1_to_r3": 1.12,
+    "r3_as_is_mean": 4.12
+  },
+  "honest_gap_to_8_across_all_5": [
+    "14 CV/manual-audit validation metrics (Phong) + intrinsic lens distortion / GCP RMSE (m) + 323-frame split disclosure + DOI + email",
+    "Unseen blind 15:30-17:30 peak-hour video test (zero retuning) — biggest single scientific jump (+0.7 to +1.2 pts)",
+    "Second intersection for zero-retuning transferability + testing synthetic paths (Section S1)",
+    "Equal-budget / competing 2D planar baseline (social-force / IAM / GAMMA) or non-strict motorcycle analytical capacity model",
+    "Small residual items: S5 seed-101 lead 0.96 s vs Table 2 0.87 s, independent draws row in Table 5, Table S6 rows for seeds 102-104, relocate Table S9 above S9 heading"
+  ]
+}

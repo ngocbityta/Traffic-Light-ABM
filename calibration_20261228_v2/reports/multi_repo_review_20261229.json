@@ -1,0 +1,92 @@
+{
+  "date": "2026-12-29",
+  "manuscript": "/Users/mac/Documents/GAMA/manuscript/manuscript.pdf",
+  "supplement": "/Users/mac/Documents/GAMA/manuscript/supplement.pdf",
+  "pages": 20,
+  "supplement_pages": 6,
+  "target_journal": "Simulation Modelling Practice and Theory (SIMPAT, Elsevier Q1)",
+  "method": "5 independent subagents executed in isolation, each strictly following the real GitHub rubric/prompt extracted directly from the repo's main branch on 2026-12-29 (no external LLM API keys called; star counts fetched live from api.github.com).",
+  "reference_baseline_sakana": {
+    "repo": "SakanaAI/AI-Scientist",
+    "stars": 15187,
+    "score_out_of_10": 8.0,
+    "decision": "Accept",
+    "note": "Prior single self-review (phan_bien_Q1_v3_AI_Scientist.json) — noticeably more lenient and missed several concrete inconsistencies caught by the 5 independent panels."
+  },
+  "repos": [
+    {
+      "repo": "WUBING2023/PaperSpine",
+      "stars": 6715,
+      "rubric": "3-agent evidence-grounded audit (Evidence, Method, Writing)",
+      "sub_scores": {"evidence": 5.5, "method": 6.8, "writing": 6.9},
+      "score_as_is": 6.4,
+      "score_post_blocker_fix": 7.1,
+      "decision": "Major revision needed",
+      "counts": {"blocker": 2, "major": 9, "minor": 7}
+    },
+    {
+      "repo": "SamuelSchmidgall/AgentLaboratory",
+      "stars": 5981,
+      "rubric": "3 harsh reviewer personas (ReviewersAgent: R1=5, R2=4, R3=5; note: JSON schema inherits from AI-Scientist NeurIPS form)",
+      "sub_scores": {"R1_experiments": 5, "R2_impact": 4, "R3_novelty": 5},
+      "score_as_is": 4.67,
+      "decision": "Reject (0/3 Accept)"
+    },
+    {
+      "repo": "Ahren09/AgentReview",
+      "stars": 719,
+      "rubric": "EMNLP 2024 Oral Stanford-Nature/ICLR rubric (also reused by google-research/paper-orchestra, 8,461 stars)",
+      "score_as_is": 5.0,
+      "ac_score_post_todo_and_blind_peak": 7.0,
+      "decision": "Borderline Reject",
+      "simpat_q1_odds": {"as_is": "10-15%", "after_todo_and_blind_peak": "65-75%"}
+    },
+    {
+      "repo": "ResearAI/DeepReviewer-v2",
+      "stars": 602,
+      "rubric": "Independent evidence-grounded deep audit (C1-C3 novelty gates + Final Score + Post-Revision Target)",
+      "sub_scores": {"research_value": 6, "novelty": 5, "methodological_rigor": 4},
+      "score_as_is": 5.0,
+      "post_revision_target": [6.0, 7.5],
+      "decision": "Desk-Return for placeholders -> Major Revision"
+    },
+    {
+      "repo": "zhu-minjun/Researcher (CycleReviewer)",
+      "stars": 412,
+      "rubric": "ICLR 2025 4-opinion specialist panel + Meta Review (Traffic=7, Microsim/SUMO=6, CV=4, Stats=5)",
+      "sub_scores": {"traffic_flow": 7, "microsim_sumo": 6, "computer_vision": 4, "statistics_design": 5},
+      "mean_panel_score": 5.5,
+      "score_as_is": 5.0,
+      "decision": "Reject (binary) / Desk-Return as-is -> Major Revision after TODOs"
+    }
+  ],
+  "aggregate_5_new_repos": {
+    "mean_overall": 5.21,
+    "median_overall": 5.0,
+    "range": "4.67 - 6.40",
+    "mean_post_fix_reported_range": "6.5 - 7.5"
+  },
+  "consensus_bugs_verified_to_fix_now": [
+    "Sec. 3.2: 14 missing CV/tracking/manual-audit placeholders ([P], [R], [mAP50], [mAP50-95], [N], [E], [Emc], [Ecar], [Ehv], [W], [G], [M], [Acls], [Apair])",
+    "Data availability: missing [Khai: DOI of the public repository] and corresponding author email in manuscript.tex:63",
+    "Sec. 1 vs Table 2: stale cross-prediction numbers (95.6%/92.5% vs 95.3%/91.2%)",
+    "Sec. 4.2 vs Table 2: stale U-turn literal FCFS (91.8% vs 90.9%)",
+    "Sec. 7.4 vs Table S8: lock-count text contradiction (arrival lock 1.5x seed 102, strict 1.5x count 1 vs 3)",
+    "Sec. 7.4 vs Table S9: 'twice what the HCM allows' (164 vs 104 PCU/h is 1.58x, not 2x; sum 584 vs 583)",
+    "Sec. 5 vs Sec. 6.3/7.3: 44 vs 46 calibrated parameter count discrepancy",
+    "Sec. 6.4: 674 overlaps vs 87+251+341=679 sum check",
+    "Sec. 6.6 vs Table 4: dung0 '-8.9% vs +/-8%' unit error (should be percentage points)",
+    "Sec. 7.5: duplicated heading sentence + 'No weaving' omitted from Table 5/S7 (only 2-seed earlier run cited)",
+    "Sec. 6.3: J31 metric formula/penalty not formally defined alongside J(theta)",
+    "Internal dev labels left in prose/tables (Z6, v2g04_0, sv2g10_0, DONV=0, dung0, khe_1, 12h50_13h10)"
+  ],
+  "consensus_scientific_gaps": [
+    "Single intersection + midday 12:30-14:30 only (no blind 15:30-17:30 peak test yet)",
+    "Non-blind H2 history + H1 mean alone hits 25/27 non-flow criteria; cycle-level ttL error 126%",
+    "Supplement S5 endogeneity: 'never met' placebo absorbs ~63% of strict-priority effect (+0.65 s of +1.03 s)",
+    "No 2D planar/social-force/GAMMA baseline or fitted gap-acceptance logit baseline (RQ1)",
+    "Strict priority freezes H=4.1 s without adaptation and excludes locked runs",
+    "Braking tail >3 m/s2 is 2.8x too high (9.4% vs 3.3%) while 85th-pct jerk is -20.8% below video",
+    "8,783 replayed H1 paths; synthetic S1 path formulas untested"
+  ]
+}
