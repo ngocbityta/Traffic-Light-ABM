@@ -1,0 +1,631 @@
+{
+  "SFM_sym": {
+    "id": "SFM_sym_g04_1",
+    "ts": {
+      "VSD": 0.21,
+      "ASD": 0.12,
+      "FHDT": 0.86,
+      "AL0": 2.13,
+      "AL1": 1.46,
+      "AL2": 1.17,
+      "LAGM": 0.36,
+      "LAGS": 0.84,
+      "SOM": 0.0,
+      "SOS": 1.0,
+      "SOC": -3.55,
+      "SOCS": 2.0,
+      "PUR": 0.3,
+      "XOA": 120.0,
+      "KHOA": 40.0,
+      "VRA": 14.15,
+      "V2": 6.8,
+      "V0": 7.6695,
+      "V1": 8.3382,
+      "VFL0": 0.7372,
+      "VFL1": 0.5922,
+      "VFU": 0.8477,
+      "TAU0": 0.852,
+      "TAU1": 0.817,
+      "A_PAR": 7.1865,
+      "B_PAR": 0.3761,
+      "A_CRS": 11.8643,
+      "B_CRS": 1.3164,
+      "LAM_DIR": 0.6153,
+      "K_BODY": 34.1686,
+      "LA_DIST": 3.0,
+      "A_MAX": 1.5916,
+      "B_MAX": 3.0757,
+      "STOP_BUF": 1.5544,
+      "FR_LAT": 0.9051,
+      "PRIO_W": 1.0
+    },
+    "h1_101": {
+      "n_pass": 18,
+      "j31": 2.08039,
+      "mean_r": 1.3172,
+      "max_r": 7.3398,
+      "obj": 11.51165,
+      "raw_obj": 11.51165,
+      "locks": 0,
+      "rem": 0.0,
+      "ov_h": 5309.3,
+      "failed": [
+        "phanh_med",
+        "khe_1",
+        "med",
+        "tb",
+        "p85",
+        "tb_LVL_L",
+        "tb_NW_L",
+        "tb_SE_L",
+        "e_giuaL",
+        "e_tien",
+        "khe50",
+        "giat85",
+        "tbTO_T"
+      ],
+      "worst": [
+        [
+          "giat85",
+          7.34,
+          183.495
+        ],
+        [
+          "phanh_med",
+          5.278,
+          131.959
+        ],
+        [
+          "tb_NW_L",
+          3.749,
+          37.493
+        ],
+        [
+          "khe_1",
+          2.914,
+          29.138
+        ],
+        [
+          "tb_SE_L",
+          1.962,
+          19.62
+        ],
+        [
+          "e_tien",
+          1.953,
+          19.527
+        ]
+      ],
+      "khe_1": 49.3,
+      "phanh_3": 7.99,
+      "phanh_med": 2.25,
+      "nguong": 0.56,
+      "trai_dung_s": 0.31,
+      "med_LVL_L": 11.56,
+      "med_LVL_T": 6.78,
+      "chong_h": 5309.3,
+      "xoa_h": 0.0
+    },
+    "h1_101_104": {
+      "n_pass": 18,
+      "j31": 2.09789,
+      "mean_r": 1.3308,
+      "max_r": 7.3417,
+      "obj": 11.59372,
+      "raw_obj": 11.59372,
+      "locks": 0,
+      "rem": 0.0,
+      "ov_h": 5332.1,
+      "failed": [
+        "phanh_med",
+        "khe_1",
+        "med",
+        "tb",
+        "p85",
+        "tb_LVL_L",
+        "tb_NW_L",
+        "tb_SE_L",
+        "e_giuaL",
+        "e_tien",
+        "khe50",
+        "giat85",
+        "tbTO_T"
+      ],
+      "worst": [
+        [
+          "giat85",
+          7.342,
+          183.542
+        ],
+        [
+          "phanh_med",
+          5.237,
+          130.928
+        ],
+        [
+          "tb_NW_L",
+          3.719,
+          37.192
+        ],
+        [
+          "khe_1",
+          2.745,
+          27.45
+        ],
+        [
+          "tb_SE_L",
+          2.219,
+          22.187
+        ],
+        [
+          "e_tien",
+          1.958,
+          19.578
+        ]
+      ],
+      "khe_1": 47.6,
+      "phanh_3": 8.43,
+      "phanh_med": 2.24,
+      "nguong": 0.54,
+      "trai_dung_s": 0.3,
+      "med_LVL_L": 11.45,
+      "med_LVL_T": 6.75,
+      "chong_h": 5332.1,
+      "xoa_h": 0.0
+    },
+    "h1_201_204": {
+      "n_pass": 15,
+      "j31": 2.18117,
+      "mean_r": 1.3593,
+      "max_r": 7.3571,
+      "obj": 12.00535,
+      "raw_obj": 11.95535,
+      "locks": 0,
+      "rem": 1.0,
+      "ov_h": 5279.4,
+      "failed": [
+        "phanh_med",
+        "trai_dung_pct",
+        "xa10_LVL",
+        "khe_1",
+        "med",
+        "tb",
+        "p85",
+        "tb_LVL_L",
+        "tb_NW_L",
+        "tb_SE_L",
+        "e_giuaL",
+        "e_tien",
+        "khe50",
+        "giat85",
+        "tbTO_L",
+        "tbTO_T"
+      ],
+      "worst": [
+        [
+          "giat85",
+          7.357,
+          183.928
+        ],
+        [
+          "phanh_med",
+          5.32,
+          132.99
+        ],
+        [
+          "tb_NW_L",
+          3.703,
+          37.035
+        ],
+        [
+          "khe_1",
+          2.78,
+          27.798
+        ],
+        [
+          "tb_SE_L",
+          2.245,
+          22.451
+        ],
+        [
+          "e_tien",
+          2.017,
+          20.169
+        ]
+      ],
+      "khe_1": 48.0,
+      "phanh_3": 8.11,
+      "phanh_med": 2.26,
+      "nguong": 0.53,
+      "trai_dung_s": 0.28,
+      "med_LVL_L": 11.23,
+      "med_LVL_T": 6.76,
+      "chong_h": 5279.4,
+      "xoa_h": 0.24
+    },
+    "h2_101_104": {
+      "n_pass": 14,
+      "j31": 2.51577,
+      "mean_r": 1.4684,
+      "max_r": 7.476,
+      "obj": 13.34522,
+      "raw_obj": 13.29522,
+      "locks": 0,
+      "rem": 1.0,
+      "ov_h": 7645.7,
+      "failed": [
+        "phanh_med",
+        "xa10_LVL",
+        "khe_1",
+        "med",
+        "tb",
+        "p85",
+        "tb_LVL_L",
+        "tb_NW_L",
+        "tb_SE_L",
+        "e_giuaL",
+        "e_giuaT",
+        "e_tien",
+        "khe50",
+        "giat85",
+        "tbTO_L",
+        "tbTO_T",
+        "sotTO"
+      ],
+      "worst": [
+        [
+          "giat85",
+          7.476,
+          186.901
+        ],
+        [
+          "phanh_med",
+          5.796,
+          144.898
+        ],
+        [
+          "khe_1",
+          3.093,
+          30.927
+        ],
+        [
+          "tb_NW_L",
+          3.092,
+          30.919
+        ],
+        [
+          "tb_SE_L",
+          2.593,
+          25.928
+        ],
+        [
+          "e_tien",
+          2.544,
+          25.441
+        ]
+      ],
+      "khe_1": 52.5,
+      "phanh_3": 10.41,
+      "phanh_med": 2.4,
+      "nguong": 0.58,
+      "trai_dung_s": 0.41,
+      "med_LVL_L": 12.31,
+      "med_LVL_T": 6.94,
+      "chong_h": 7645.7,
+      "xoa_h": 0.27
+    },
+    "elapsed_s": 3310.0,
+    "n_lhs_1clip": 48,
+    "n_evals_3clip": 40
+  },
+  "SFM_prio": {
+    "id": "SFM_prio_g07_1",
+    "ts": {
+      "VSD": 0.21,
+      "ASD": 0.12,
+      "FHDT": 0.86,
+      "AL0": 2.13,
+      "AL1": 1.46,
+      "AL2": 1.17,
+      "LAGM": 0.36,
+      "LAGS": 0.84,
+      "SOM": 0.0,
+      "SOS": 1.0,
+      "SOC": -3.55,
+      "SOCS": 2.0,
+      "PUR": 0.3,
+      "XOA": 120.0,
+      "KHOA": 40.0,
+      "VRA": 14.15,
+      "V2": 6.8,
+      "V0": 9.2391,
+      "V1": 6.3862,
+      "VFL0": 0.9042,
+      "VFL1": 0.7041,
+      "VFU": 0.826,
+      "TAU0": 0.7031,
+      "TAU1": 0.4939,
+      "A_PAR": 5.9959,
+      "B_PAR": 2.2194,
+      "A_CRS": 8.1069,
+      "B_CRS": 1.2532,
+      "LAM_DIR": 0.1854,
+      "K_BODY": 4.0,
+      "LA_DIST": 8.672,
+      "A_MAX": 2.5442,
+      "B_MAX": 5.0908,
+      "STOP_BUF": 1.4822,
+      "FR_LAT": 1.2,
+      "PRIO_W": 4.66
+    },
+    "h1_101": {
+      "n_pass": 19,
+      "j31": 1.86612,
+      "mean_r": 1.1905,
+      "max_r": 8.4272,
+      "obj": 9.83563,
+      "raw_obj": 9.83563,
+      "locks": 0,
+      "rem": 0.0,
+      "ov_h": 3650.5,
+      "failed": [
+        "phanh_med",
+        "trai_dung_pct",
+        "khe_1",
+        "tb",
+        "tb_LVL_L",
+        "tb_NW_L",
+        "e_giuaT",
+        "e_tien",
+        "dung0",
+        "khe50",
+        "giat85",
+        "tbTO_L"
+      ],
+      "worst": [
+        [
+          "giat85",
+          8.427,
+          210.681
+        ],
+        [
+          "phanh_med",
+          3.134,
+          78.351
+        ],
+        [
+          "khe_1",
+          2.954,
+          29.537
+        ],
+        [
+          "e_tien",
+          2.764,
+          27.636
+        ],
+        [
+          "tb_NW_L",
+          2.016,
+          20.159
+        ],
+        [
+          "khe50",
+          1.929,
+          -38.572
+        ]
+      ],
+      "khe_1": 49.7,
+      "phanh_3": 19.21,
+      "phanh_med": 1.73,
+      "nguong": 0.74,
+      "trai_dung_s": 1.25,
+      "med_LVL_L": 11.1,
+      "med_LVL_T": 6.09,
+      "chong_h": 3650.5,
+      "xoa_h": 0.0
+    },
+    "h1_101_104": {
+      "n_pass": 19,
+      "j31": 1.88186,
+      "mean_r": 1.1847,
+      "max_r": 8.3749,
+      "obj": 10.01729,
+      "raw_obj": 10.01729,
+      "locks": 0,
+      "rem": 0.0,
+      "ov_h": 3683.6,
+      "failed": [
+        "phanh_med",
+        "trai_dung_pct",
+        "khe_1",
+        "tb",
+        "tb_LVL_L",
+        "tb_NW_L",
+        "e_giuaT",
+        "e_tien",
+        "dung0",
+        "khe50",
+        "giat85",
+        "tbTO_L"
+      ],
+      "worst": [
+        [
+          "giat85",
+          8.375,
+          209.372
+        ],
+        [
+          "phanh_med",
+          3.216,
+          80.412
+        ],
+        [
+          "khe_1",
+          2.995,
+          29.951
+        ],
+        [
+          "e_tien",
+          2.764,
+          27.636
+        ],
+        [
+          "dung0",
+          2.179,
+          -17.435
+        ],
+        [
+          "khe50",
+          1.93,
+          -38.606
+        ]
+      ],
+      "khe_1": 50.1,
+      "phanh_3": 19.85,
+      "phanh_med": 1.75,
+      "nguong": 0.75,
+      "trai_dung_s": 1.29,
+      "med_LVL_L": 11.41,
+      "med_LVL_T": 6.09,
+      "chong_h": 3683.6,
+      "xoa_h": 0.0
+    },
+    "h1_201_204": {
+      "n_pass": 19,
+      "j31": 1.87594,
+      "mean_r": 1.1966,
+      "max_r": 8.3989,
+      "obj": 9.99669,
+      "raw_obj": 9.99669,
+      "locks": 0,
+      "rem": 0.0,
+      "ov_h": 3662.2,
+      "failed": [
+        "phanh_med",
+        "trai_dung_pct",
+        "khe_1",
+        "tb",
+        "tb_LVL_L",
+        "tb_NW_L",
+        "e_giuaT",
+        "e_tien",
+        "dung0",
+        "khe50",
+        "giat85",
+        "tbTO_L"
+      ],
+      "worst": [
+        [
+          "giat85",
+          8.399,
+          209.973
+        ],
+        [
+          "phanh_med",
+          3.34,
+          83.505
+        ],
+        [
+          "khe_1",
+          2.975,
+          29.749
+        ],
+        [
+          "e_tien",
+          2.812,
+          28.116
+        ],
+        [
+          "dung0",
+          2.004,
+          -16.035
+        ],
+        [
+          "khe50",
+          1.994,
+          -39.888
+        ]
+      ],
+      "khe_1": 49.9,
+      "phanh_3": 20.73,
+      "phanh_med": 1.78,
+      "nguong": 0.74,
+      "trai_dung_s": 1.15,
+      "med_LVL_L": 11.24,
+      "med_LVL_T": 6.09,
+      "chong_h": 3662.2,
+      "xoa_h": 0.0
+    },
+    "h2_101_104": {
+      "n_pass": 17,
+      "j31": 2.26986,
+      "mean_r": 1.3498,
+      "max_r": 8.8232,
+      "obj": 12.29415,
+      "raw_obj": 12.29415,
+      "locks": 0,
+      "rem": 0.0,
+      "ov_h": 5444.8,
+      "failed": [
+        "phanh_med",
+        "trai_dung_pct",
+        "xe_nut",
+        "khe_1",
+        "tb",
+        "p85",
+        "tb_NW_L",
+        "e_giuaT",
+        "e_tien",
+        "dung0",
+        "khe50",
+        "giat85",
+        "tbTO_L",
+        "tbTO_T"
+      ],
+      "worst": [
+        [
+          "giat85",
+          8.823,
+          220.58
+        ],
+        [
+          "phanh_med",
+          3.959,
+          98.98
+        ],
+        [
+          "dung0",
+          3.567,
+          -28.539
+        ],
+        [
+          "khe_1",
+          3.02,
+          30.196
+        ],
+        [
+          "e_tien",
+          2.761,
+          27.608
+        ],
+        [
+          "trai_dung_pct",
+          2.609,
+          26.087
+        ]
+      ],
+      "khe_1": 51.7,
+      "phanh_3": 23.19,
+      "phanh_med": 1.95,
+      "nguong": 0.84,
+      "trai_dung_s": 2.15,
+      "med_LVL_L": 14.58,
+      "med_LVL_T": 6.25,
+      "chong_h": 5444.8,
+      "xoa_h": 0.0
+    },
+    "elapsed_s": 3295.3,
+    "n_lhs_1clip": 48,
+    "n_evals_3clip": 40
+  }
+}
