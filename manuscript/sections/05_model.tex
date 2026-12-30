@@ -1,7 +1,7 @@
 \section{Simulation model}
 \label{sec:model}
 
-Because riders and drivers do not follow lanes inside the box, the simulator moves vehicles continuously in the plane without lanes or a grid. It comprises four layers: vehicles and reference paths, planar motion, crossing order, and signals. Vehicles update positions every 0.1~s and re-evaluate decisions every 0.2~s (Algorithm~\ref{alg:step}). While the architecture applies to other intersections, its constants come from this site. Table~\ref{tab:params} summarizes the main parameters and the repository lists all of them: \val{PnCal} calibrated, \val{PnMea} measured directly from trajectories, \val{PnDer} derived from others, and \val{PnSet} set manually (mostly numerical and safety bounds). Implemented in C and called from Python, the model runs \val{KRealTime}~times faster than real time on one CPU core with roughly \val{KNet} vehicles in the network.
+Because riders and drivers do not follow lanes inside the box, the simulator moves vehicles continuously in the plane without lanes or a grid. It comprises four layers: vehicles and reference paths, planar motion, crossing order, and signals. Vehicles update positions every 0.1~s and re-evaluate decisions every 0.2~s (Algorithm~\ref{alg:step}). While the architecture applies to other intersections, its constants come from this site. Table~\ref{tab:params} summarizes the main parameters and a parameter file (available on request) lists all of them: \val{PnCal} calibrated, \val{PnMea} measured directly from trajectories, \val{PnDer} derived from others, and \val{PnSet} set manually (mostly numerical and safety bounds). Implemented in C and called from Python, the model runs \val{KRealTime}~times faster than real time on one CPU core with roughly \val{KNet} vehicles in the network.
 
 \begin{algorithm}[!htbp]
 \caption{One time step of 0.1~s.}
@@ -60,7 +60,7 @@ Desired speeds $v_{0,i}$ are drawn normally around each class mean (CV \val{PVsd
 
 \subsubsection{Collision-free stepping}
 \label{sec:guards}
-Every 0.1~s, vehicles advance sequentially along their chosen paths with jerk capped at 6~m/s$^3$ (24~m/s$^3$ when braking harder than 3~m/s$^2$). Before committing a move, the target capsule is checked against all current capsules; if contact would occur, the step shrinks to 40\%, then 16\%, and otherwise holds at 0\%. Because arrivals are spawned contact-free, body overlaps are prevented by construction at every step. Section~\ref{sec:check} reports safeguard activation rates.
+Every 0.1~s, vehicles advance sequentially along their chosen paths with jerk capped at 6~m/s$^3$ (24~m/s$^3$ when braking harder than 3~m/s$^2$). Before committing a move, the target capsule is checked against all current capsules; if contact would occur, the step shrinks to 40\%, then 16\%, and otherwise holds at 0\%. Because arrivals are spawned contact-free, body overlaps are prevented by construction at every step. Section~\ref{sec:heldout} reports safeguard activation rates.
 
 \subsection{Layer 3: Who goes first}
 \label{sec:layer3}
@@ -81,7 +81,7 @@ Three situational rules override nominal ordering: (i)~vehicles remaining inside
 
 \subsubsection{Standing vehicles}
 \label{sec:standing}
-When dense flow produces local standstills, four recovery actions apply: a rider blocking a higher-priority or larger vehicle walks the motorcycle aside up to 2~m; nose-to-nose blocked vehicles nudge backward as followers yield space; in a circular waiting loop, the easiest vehicle to clear yields to its follower for 8~s (14~s for cars, allowing rollback or wider turning); and cars blocked near the stop line may steer laterally out of line. As a final failsafe, any vehicle motionless in the box for 120~s is removed. Intervention rates are reported in Section~\ref{sec:check}.
+When dense flow produces local standstills, four recovery actions apply: a rider blocking a higher-priority or larger vehicle walks the motorcycle aside up to 2~m; nose-to-nose blocked vehicles nudge backward as followers yield space; in a circular waiting loop, the easiest vehicle to clear yields to its follower for 8~s (14~s for cars, allowing rollback or wider turning); and cars blocked near the stop line may steer laterally out of line. As a final failsafe, any vehicle motionless in the box for 120~s is removed. Loop-opening and contact-safeguard rates are reported in Section~\ref{sec:heldout}.
 
 \subsection{Layer 4: Signals}
 \label{sec:layer4}

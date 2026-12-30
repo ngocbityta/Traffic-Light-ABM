@@ -1,0 +1,7 @@
+Highlights
+
+- Across left turns, U-turns and same-arm conflicts, crossing follows arrival order
+- Arrival-time lead alone predicts 90.6% of 14,260 encounters across crossing types
+- Lane-free model Z6 meets 31/31 (hour 1) and 29/31 (hour 2) with zero overlaps
+- Tuned SUMO 1.27.1 meets 26/31 (hour 1) and 16/31 (hour 2; 6,140 overlaps/h)
+- Strict priority raises left-turn standing 1.0 to 10.5 s (12/18 lock at 1.5-2.5x)

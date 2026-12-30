@@ -1,0 +1,114 @@
+\section{Experiment}
+\label{sec:design}
+
+\subsection{Design}
+\label{sec:exp_design}
+One-factor-at-a-time ablations disable one behavioral element of Z6 while holding all other parameters fixed: \emph{strict priority} enforces legal right of way for opposing through traffic (and disables the car/HV-in-lanes override~(iii) of Section~\ref{sec:order}); \emph{no weaving} locks every vehicle onto its reference path; \emph{no group} zeroes $\beta_g$ and $\gamma_g$ in Eq.~\eqref{eq:order}; \emph{no keeping clear} removes the end-of-horizon anti-blocking rule (Section~\ref{sec:motion}); \emph{no clearing first} disables leftover precedence at signal changes; and \emph{independent draws} removes burst correlation in Eq.~\eqref{eq:order}.
+
+All experiments run natively on Z6. Main ablations evaluate the three hour-1 clips (Table~\ref{tab:factorial}) and four hour-2 clips (Table~S7 lists 4-seed lock counts and seed-101 fit scores for the four non-weaving ablations; strict priority also appears in Table~\ref{tab:strict_sum}) with \val{XnSeedsText}~seeds/clip (12 and 16 runs per variant) using common random numbers (matched arrivals, signals, and per-vehicle hashes). Run-level paired differences with 95\% $t$-intervals appear in Table~\ref{tab:factorial} (primary outcome: LVL left-turn standing time $<$0.5~m/s per vehicle; secondary intervals are exploratory and unadjusted for multiplicity). To avoid pseudo-replication across seeds, the headline strict-priority contrast uses the seven clip means as statistical units (Table~\ref{tab:strict_sum}). A run terminates as \emph{locked} if $>$60 vehicles stand in the box for 40~s; vehicles motionless for 120~s are removed beforehand as a deadlock failsafe (Section~\ref{sec:standing}) and tallied in \emph{Rem.} Locked runs are counted separately and omitted from paired means, so surviving-run contrasts conservatively understate disruption.
+
+Four supplementary series probe sensitivity: (i)~shifting the logistic intercept $\beta_0$ across left- and U-turns (two seeds/clip, hour~1; plus $\beta_0=0$ checked in hour~2); (ii)~sweeping the prediction/gap horizon $H$ downward under both arrival order (control) and strict priority (2.0--3.5~s vs.\ 4.1~s, two seeds/clip, hour~1); (iii)~scaling LVL left-turn demand by 1.5$\times$, 2$\times$, and 2.5$\times$ under both rules (two seeds/clip, hour~1); and (iv)~simultaneously perturbing \val{NbPar} of the \val{PnCal} calibrated parameters (the main behavioral and dynamic set from Table~\ref{tab:params} across all classes) by up to $\pm$10\% in \val{NbSets}~random sets (one seed/clip; Table~S5), alongside sequential update-order and time-step checks (Table~S6).
+
+\subsection{Order of arrival or right of way}
+\label{sec:res_strict}
+Crossing order governs both left-turn delay and total system efficiency (Tables~\ref{tab:factorial} and~\ref{tab:strict_sum}). Under strict priority, turning vehicles lacking a clear gap accumulate inside the box, often clearing only after green ends. Averaged across the seven clip units, LVL left-turn standing rises from \val{XAllStandA} to \val{XAllStandB}~s (video: \val{XAllStandV}~s; $+$\val{XAllStandD}~$\pm$~\val{XAllStandCi}~s, \val{XClipLo}--\val{XClipHi}$\times$ per clip) and median traversal time increases by $+$\val{XAllLeftD}~$\pm$~\val{XAllLeftCi}~s. \val{XLockText} In run-level system metrics (Table~\ref{tab:strict_sum}), denser hour~2 shows leftovers at NW green jumping $+$22.5~$\pm$~6.2~veh and total four-arm entering flow dropping by 726~$\pm$~644~veh/h (about 5.0\% of the 15-pair matched Z6 baseline of 14{,}496~veh/h; full 16-run Table~\ref{tab:check} sum is 14{,}678~veh/h), versus a smaller, non-significant flow change in hour~1 ($-$85~$\pm$~103~veh/h).
+
+Crucially, through traffic gains no net benefit: across the seven clips, median through time shifts by only $+$\val{XAllThrD}~$\pm$~\val{XAllThrCi}~s while mean through time \emph{increases} by $+$\val{XAllThrMeanD}~$\pm$~\val{XAllThrMeanCi}~s because stalled left turners obstruct the box. Evaluated at the run level across all movements rather than per vehicle, strict priority adds $+$16.2~$\pm$~6.3~veh-h/h of network time in hour~1 ($+$12.5\% vs.\ 130.2~veh-h/h matched baseline) and $+$48.5~$\pm$~18.1~veh-h/h in hour~2 ($+$31.7\% vs.\ 152.8~veh-h/h matched baseline). Because Z6's through vehicles run 0.5--1.0~s faster than observed (Table~\ref{tab:check}), direct yielding losses could be slightly understated; still, the video indicates yielding costs just \val{QYieldCost}~s across \val{QYieldShare}\% of through arrivals (\val{QYieldMean}~s per arrival; yielding detection defined in Section~\ref{sec:yield}). We do not draw causal safety conclusions from the two diagnostic rows ($^\dagger$) in Table~\ref{tab:factorial}: baseline error in sharp yielding deceleration (9.4\% vs.\ 3.3\%, $+$6.1~points) exceeds the rule shift ($+$4.5~points), and baseline error in $<$1~s crossings ($+$6.0~points) is comparable in magnitude to the shift ($-$6.7~points).
+
+\begin{table}[!htbp]
+\centering
+\caption{One-factor-at-a-time hour-1 ablations versus Z6 (paired run-level mean $\pm$ 95\% CI half-width; bold intervals exclude zero). Video and Z6 columns reproduce 12-run Table~\ref{tab:check} benchmarks for reference; for strict priority, the 11-pair matched Z6 standing baseline is 0.79~s (giving 0.79 $+$ 7.62 = 8.41~s; Table~S6).}
+\label{tab:factorial}
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\resizebox{\textwidth}{!}{\InputIfFileExists{tab_factorial.tex}{}{\pending[5.0cm]{tab\_factorial.tex}}}
+\end{table}
+
+\begin{table}[!htbp]
+\centering
+\caption{Strict-priority minus arrival-order (Z6) contrasts across hour~1, hour~2, and the 7-clip headline unit ($\pm$ 95\% CI half-width). Only non-locked pairs enter differences (two clip means in the combined row each drop one locked run); \emph{Rem.}\ counts vehicles removed after 120~s motionless before termination.}
+\label{tab:strict_sum}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Scope (unit) & Pairs (locks) & Rem. & $\Delta$Standing (s) & $\Delta$Med.\ left (s) & $\Delta$Med.\ thr.\ (s) & $\Delta$Mean thr.\ (s)\\
+\midrule
+Hour~1 (run, df=10) & 11/12 (1) & 10 & +7.62 $\pm$ 1.14 & +7.96 $\pm$ 1.01 & +0.08 $\pm$ 0.07 & +1.13 $\pm$ 0.43\\
+Hour~2 (run, df=14) & 15/16 (1) & 28 & +10.88 $\pm$ 1.60 & +11.25 $\pm$ 1.50 & +0.19 $\pm$ 0.13 & +1.69 $\pm$ 0.57\\
+Combined (clip, df=6) & 7/7 clips (2) & 38 & +9.56 $\pm$ 2.42 & +9.90 $\pm$ 2.29 & +0.14 $\pm$ 0.12 & +1.43 $\pm$ 0.64\\
+\bottomrule
+\multicolumn{7}{@{}p{0.96\textwidth}@{}}{\footnotesize Run-level system-wide metrics (all movements, df=10 hour~1 and df=14 hour~2) are reported in Section~\ref{sec:res_strict} (network time, box leftovers, and four-arm entering flow).}
+\end{tabular}
+\end{table}
+
+\subsection{Priority strength and horizon sensitivity}
+\label{sec:res_priority}
+Shifting the logistic intercept $\beta_0$ (baseline $\beta_0=-2.40$, so positive $\Delta\beta_0$ favors left turners) trades delay smoothly between streams (Fig.~\ref{fig:priority}a--c; Table~\ref{tab:hsweep}A). Left-turn standing rises monotonically from \val{XPStandZ}~s at $\beta_0=0$ ($\Delta\beta_0=+2.40$) to \val{XPStandR}~s in Z6 ($\Delta\beta_0=0$), \val{XPStandX}~s at $\Delta\beta_0=-0.75$, and \val{XPStandS}~s under strict priority (even-chances lead reaching 1.54~s). Median through time shifts by only \val{XPThrGain}~s between $\beta_0=0$ (7.18~s) and strict priority (6.97~s), spanning 6.80--7.42~s across the full sweep. Overall 31-criterion fit peaks in-sample at Z6's calibrated intercept (31/31, $J_{31}=0.203$): shifting $\Delta\beta_0=+0.80$ matches the observed even-chances lead closely (0.72 vs.\ \val{TLeadHalf}~s; 30/31, $J_{31}=0.233$), whereas removing the intercept entirely ($\beta_0=0$) sends left turners in too early (27/31 hour~1; \val{ZnPassTwo}/31 hour~2, error/\,limit \val{ZRatioTwo}$\times$ vs.\ \val{VRatio}$\times$).
+
+To probe whether accepting shorter gaps would mitigate strict priority---and to separate gap acceptance from collision look-ahead---we swept the horizon $H$ downward from 4.1 to 2.0~s under \emph{both} arrival order (control) and strict priority on matched hour-1 seeds (101--102, 6 runs per cell; Table~\ref{tab:hsweep}B). Lowering $H$ degrades both rules once look-ahead drops below 3.0~s: even under arrival order, standing climbs from 0.82 to 4.88~s, mean through time from 7.78 to 10.29~s, and fit falls from 31 to 16/31, with 2/6 runs locking at $H=2.0$~s (both on the lighter 12:50--13:10 clip, leaving the two busier clips and artificially lifting surviving mean flow to 12{,}779~veh/h). Crucially, strict priority amplifies this disruption at every horizon: locks escalate from 0/6 at $H=4.1$~s to 5/6 at $H=2.0$~s (vs.\ 0/6 through $H=2.5$~s under arrival order), surviving standing remains 7.0--13.2~s higher than arrival order, mean through time climbs to 12.79--15.42~s, and entering flow drops by 8.1\% at $H=2.5$~s (11{,}494~veh/h) and to 10{,}192~veh/h for the lone surviving run at $H=2.0$~s (12:50--13:10, seed~101---14.1\% below that clip's 11{,}864~veh/h baseline). Because reducing $H$ simultaneously \emph{relaxes} gap acceptance (admitting shorter gaps) and shortens collision look-ahead, aggressive entries physically jam opposing traffic rather than rescuing throughput.
+
+\begin{table}[!htbp]
+\centering
+\caption{Hour-1 sensitivity sweeps (seeds~101--102; 6 runs per row/cell). Panel~A shifts $\beta_0=-2.40+\Delta\beta_0$ in Eq.~\eqref{eq:order} (0/6 locks in all rows; baseline standing 0.83~s is vehicle-weighted). Panel~B lowers horizon $H$ (time increment $H/16$ across 16 look-ahead steps) under both arrival order (control; 0.82~s unweighted 6-run mean) and strict priority.}
+\label{tab:hsweep}
+\scriptsize
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+\multicolumn{7}{@{}l}{\emph{Panel A: Priority intercept shift ($\beta_0$ sweep; 0/6 locks in all rows)}}\\
+Setting ($\Delta\beta_0$ / $\beta_0$) & Lead (s) & Standing (s) & Med.\ left (s) & Med.\ thr.\ (s) & Pass (/31) & $J_{31}$\\
+\midrule
+$+$3.20 ($\beta_0=+0.80$) & 0.27 & 0.32 & 11.5 & 7.42 & 24 & 0.673\\
+$+$2.40 ($\beta_0=0.00$) & 0.45 & 0.37 & 11.6 & 7.18 & 27 & 0.487\\
+$+$1.60 ($\beta_0=-0.80$) & 0.56 & 0.58 & 12.0 & 7.06 & 28 & 0.349\\
+$+$0.80 ($\beta_0=-1.60$) & 0.72 & 0.73 & 12.6 & 6.97 & 30 & 0.233\\
+0.00 (Z6, $\beta_0=-2.40$) & 0.88 & 0.83 & 13.1 & 6.88 & 31 & 0.203\\
+$-$0.75 ($\beta_0=-3.15$) & 0.99 & 1.10 & 13.9 & 6.85 & 30 & 0.234\\
+$-$1.50 ($\beta_0=-3.90$) & 1.10 & 1.46 & 14.5 & 6.80 & 29 & 0.343\\
+Strict priority & 1.54 & 7.83 & 20.9 & 6.97 & 17 & 2.803\\
+\bottomrule
+\end{tabular}
+
+\vspace{5pt}
+\setlength{\tabcolsep}{2.6pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}l@{\hspace{8pt}}rrrrr@{\hspace{10pt}}rrrrr@{}}
+\toprule
+\multicolumn{11}{@{}l}{\emph{Panel B: Matched horizon sweep ($H$ adaptation; seeds 101--102, 6 runs/cell; means over non-locked runs)}}\\
+ & \multicolumn{5}{c}{Arrival order (Z6 control)} & \multicolumn{5}{c}{Strict priority}\\
+\cmidrule(lr){2-6}\cmidrule(l){7-11}
+$H$ (s) & Locks & Stand (s) & Med.\ L / Mean T & Flow (/h) & Pass & Locks & Stand (s) & Med.\ L / Mean T & Flow (/h) & Pass\\
+\midrule
+4.1 (base) & 0/6 & 0.82 & 13.1 / 7.78 & 12{,}550 & 31 & 0/6 & 7.83 & 20.9 / 8.71 & 12{,}513 & 17\\
+3.5 & 0/6 & 1.21 & 13.5 / 7.95 & 12{,}541 & 29 & 1/6 & 9.46 & 21.1 / 8.94 & 12{,}381 & 16\\
+3.0 & 0/6 & 1.69 & 14.1 / 8.33 & 12{,}531 & 27 & 2/6 & 10.86 & 21.3 / 9.74 & 12{,}477 & 12\\
+2.5 & 0/6 & 3.17 & 15.2 / 9.23 & 12{,}524 & 22 & 3/6 & 16.41 & 24.3 / 12.79 & 11{,}494 & 11\\
+2.0 & 2/6 & 4.88 & 16.2 / 10.29 & 12{,}779$^\dagger$ & 16 & 5/6 & 15.45$^*$ & 19.8$^*$ / 15.42$^*$ & 10{,}192$^*$ & 5\\
+\bottomrule
+\multicolumn{11}{@{}p{0.97\textwidth}@{}}{\footnotesize $^*$Single surviving run ($n=1$); strongly affected by survivorship censoring. $^\dagger$Survivorship across 4/6 remaining runs (2/6 locked). Standing ranges (s) for strict priority: 7.08--8.46 ($H=4.1$), 8.44--10.72 (3.5), 8.44--12.74 (3.0), 9.54--29.36 (2.5), 15.45 (2.0); arrival order $J_{31}$ rises 0.20$\to$2.76, strict priority 2.80$\to$5.70.}
+\end{tabular}}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\IfFileExists{fig_priority.pdf}{\includegraphics[width=\textwidth,trim=6 6 6 6,clip]{fig_priority.pdf}}{\pending[4.2cm]{fig\_priority.pdf}}
+\caption{Effect of opposing-stream priority (hour~1; larger dot: calibrated Z6; squares: strict priority; dashed lines/vertical bar: video). (a)~Median traversal times. (b)~Left-turn standing time. (c)~LVL vehicles left in the box at NW green. (d)~LVL left turners served per hour under scaled left-turn demand (dots: arrival order; squares: strict priority; crosses: locked runs; grey line: all served; dotted: HCM capacity).}
+\label{fig:priority}
+\end{figure}
+
+\subsection{Capacity of the left turn}
+\label{sec:res_capacity}
+With the observed hour-1 mix (0.44~PCU/veh), HCM default passenger-car headways predict \val{CapHcm}~left turners/h on LVL (419~PCU/h), capturing 73\% of observed hour-1 throughput (\val{CapVid}~veh/h, 571~PCU/h; observed is \val{FHcmRatio}$\times$ HCM). Recomputed from hour~2's denser opposing flows (Section~\ref{sec:observed}), HCM captures 52\% of hour-2 throughput (\val{VHcmRatio}$\times$ HCM in PCU/h). Because baseline demand is not continuously saturated, observed throughput represents a lower bound on true capacity. At baseline demand both rules serve nearly all arrivals, but cross at different times (Table~S9, seed~101; video sum 561~PCU/h sits 10~PCU/h below Section~\ref{sec:observed} because a few tracks end before 31~m): after green ends, strict priority clears \val{LtAfterS}\% of left-turn PCUs (164~PCU/h, over 1.5$\times$ the 104~PCU/h HCM end-of-green allowance), versus \val{LtAfterM}\% under arrival order (74~PCU/h) and \val{LtAfter}\% in the video (67~PCU/h); even under strict priority, 63~PCU/h (10.8\%) still cross during HCM's queue-discharge window $g_q$.
+
+Under scaled LVL left-turn demand (1.5--2.5$\times$, 2 seeds/clip; Fig.~\ref{fig:priority}d, Table~S8), arrival order locks in \val{CapLockA}/\val{CapRuns}~runs (1/6 at 1.5$\times$, 0/6 at 2$\times$, 2/6 at 2.5$\times$), serving up to \val{CapMaxA}~veh/h (reducing NW entries by up to 40.1\% vs.\ the 2{,}757~veh/h seed-102 clip baseline; strict priority drops NW by 65.8\% in its lone 2.5$\times$ survivor). Strict priority locks in \val{CapLockS}/\val{CapRuns}~runs (1/6 at 1.5$\times$, 6/6 at 2$\times$, 5/6 at 2.5$\times$). Across the four surviving pairs at 1.5$\times$, strict priority serves 5.5\% fewer left turners (range $-$1.9\% to $-$13.9\%); at 2$\times$ no pair survives; and the single surviving pair at 2.5$\times$ ($-$43.5\%) drives the larger unweighted 5-pair mean drop (13.1\%; volume-weighted pooled: 16.5\%).
+
+\subsection{Weaving and secondary mechanisms}
+\label{sec:res_rules}
+At baseline hour-1 demand, weaving is essential for feasibility: locking vehicles onto their reference paths locks 7 of 12 runs (clustered by seed: three each on 101 and 103, one on 104, zero on 102), while surviving runs stand 3.67~s (range 2.41--4.45~s; 13/31 criteria, Table~S7; matched 5-pair difference $+$2.86 $\pm$ 0.89~s vs.\ 0.81~s Z6 baseline). Hour-2 no-weaving was omitted given this baseline collapse. By contrast, disabling group terms, keeping clear, clearing first, or burst correlation produces zero locks across all hour-1 (12/variant) and hour-2 (16/variant) runs, preserving Z6's hour-2 seed-101 score at 29/31 (error/\,limit 0.44--0.46, 16-run mean standing 1.15--1.50~s; Table~S7). In absolute terms their hour-1 standing shifts are small ($\le$\val{XSmallMax}~s vs.\ $+$7.62~s for strict priority), though relative to Z6's brief 0.8~s baseline $+$0.21~s represents roughly 26\%.
+
+\subsection{Robustness and numerical checks}
+\label{sec:res_robust}
+Across all \val{NbSets} simultaneous $\pm$10\% parameter perturbations (1~seed/clip, confounding minor Monte Carlo variation with parameter sensitivity; Table~S5), strict priority adds \val{RbStandLo}--\val{RbStandHi}~s to left-turn standing and \val{RbLeftLo}--\val{RbLeftHi}~s to median left-turn time, while shifting through medians by only \val{RbThrLo} to \val{RbThrHi}~s. Arrival-order runs meet \val{RbDatLo}--\val{RbDatHi}/31 criteria with zero locks (strict priority: \val{RbKet} lock).
+
+Numerical checks confirm stability of the headline rule effect (Table~S6). Reversing sequential update order across all four hour-1 seeds yields 0/12 locks under arrival order (mean standing 0.92~s, range 0.68--1.44~s; paired $+$0.14 $\pm$ 0.18~s vs.\ 0.78~s forward; seed~101 clears 30/31, missing never-stop left turners at $-$8.9 vs.\ $\pm$8 points) and 1/12 locks under strict priority (clip~13:10--13:30, seed~104---different from forward lock 12:30--12:50, seed~103; 11-run mean standing 8.67~s vs.\ 8.41~s forward, $+$0.26~s; range 6.65--13.43~s; 10 common non-locked pairs: $+$0.49 $\pm$ 1.48~s). Halving the movement step from 0.1 to 0.05~s (decision interval unchanged at 0.2~s) across all four seeds (12~CRN pairs) keeps arrival order at 31/31 ($J_{31}=0.198$ vs.\ 0.196; mean error/\,limit 0.38) with zero locks or vehicle removals: paired differences (0.05 minus 0.1~s) are $+$0.15 $\pm$ 0.13~s standing (0.78 to 0.94~s; range 0.45--1.38~s), $+$0.39 $\pm$ 0.24~s median left turn (13.05 to 13.44~s), $+$0.04 $\pm$ 0.06~s median through (6.90 to 6.93~s), $+$0.12 $\pm$ 0.15~s mean through (7.75 to 7.86~s), and $-$8 $\pm$ 14~veh/h entering flow (12{,}543 to 12{,}535~veh/h). For strict priority (all four seeds, 12~runs), \val{NumBreakArt}/\val{NumRunsArt} runs lock at 0.1~s versus \val{NumBreakHalf}/\val{NumRunsHalf} at 0.05~s (11 paired non-locked means: 8.41 vs.\ 8.10~s, difference $-$0.32 $\pm$ 1.13~s; 12-run mean 8.15~s at 0.05~s). These directional discretization shifts match in magnitude the secondary ablation shifts ($+$0.21 $\pm$ 0.14~s standing, $+$0.36 to $+$0.51~s median left turn in Table~\ref{tab:factorial}); only arrival order and weaving generate multi-second delays or widespread gridlock.

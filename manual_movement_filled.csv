@@ -1,0 +1,17 @@
+﻿window_id,clip,t_start_sec,t_end_sec,entry_arm,direction,algo_paired_count,manual_count,notes
+W1,sample_W1.mp4,0.0,600.0,NE,Quay đầu,34,34,
+W1,sample_W1.mp4,0.0,600.0,NE,Rẽ phải,120,119,adj=-1
+W1,sample_W1.mp4,0.0,600.0,NE,Rẽ trái,114,114,
+W1,sample_W1.mp4,0.0,600.0,NE,Đi thẳng,563,563,
+W1,sample_W1.mp4,0.0,600.0,NW,Quay đầu,9,9,
+W1,sample_W1.mp4,0.0,600.0,NW,Rẽ phải,88,86,adj=-2
+W1,sample_W1.mp4,0.0,600.0,NW,Rẽ trái,270,269,adj=-1
+W1,sample_W1.mp4,0.0,600.0,NW,Đi thẳng,175,174,adj=-1
+W1,sample_W1.mp4,0.0,600.0,SE,Quay đầu,2,2,
+W1,sample_W1.mp4,0.0,600.0,SE,Rẽ phải,152,150,adj=-2
+W1,sample_W1.mp4,0.0,600.0,SE,Rẽ trái,72,72,
+W1,sample_W1.mp4,0.0,600.0,SE,Đi thẳng,156,156,
+W1,sample_W1.mp4,0.0,600.0,SW,Quay đầu,36,35,adj=-1
+W1,sample_W1.mp4,0.0,600.0,SW,Rẽ phải,46,45,adj=-1
+W1,sample_W1.mp4,0.0,600.0,SW,Rẽ trái,105,105,
+W1,sample_W1.mp4,0.0,600.0,SW,Đi thẳng,491,491,

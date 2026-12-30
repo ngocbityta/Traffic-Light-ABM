@@ -1,0 +1,25 @@
+﻿window_id,clip,t_start_sec,t_end_sec,arm,boundary,veh_type,veh_label,algo_count,manual_count,notes
+W1,sample_W1.mp4,0.0,600.0,NE,Vao,xe_may_dap,Xe máy (kể cả xe đạp),700,704,FP=-1 FN=+5
+W1,sample_W1.mp4,0.0,600.0,NE,Vao,o_to_con,Ô tô con,136,134,Mis=-2/+0
+W1,sample_W1.mp4,0.0,600.0,NE,Vao,xe_nang,Xe nặng (buýt + tải),5,7,Mis=-0/+2
+W1,sample_W1.mp4,0.0,600.0,NE,Ra,xe_may_dap,Xe máy (kể cả xe đạp),775,773,FP=-3 FN=+1
+W1,sample_W1.mp4,0.0,600.0,NE,Ra,o_to_con,Ô tô con,183,182,FP=-1
+W1,sample_W1.mp4,0.0,600.0,NE,Ra,xe_nang,Xe nặng (buýt + tải),9,9,
+W1,sample_W1.mp4,0.0,600.0,SW,Vao,xe_may_dap,Xe máy (kể cả xe đạp),566,563,FP=-4 FN=+1
+W1,sample_W1.mp4,0.0,600.0,SW,Vao,o_to_con,Ô tô con,115,115,
+W1,sample_W1.mp4,0.0,600.0,SW,Vao,xe_nang,Xe nặng (buýt + tải),6,6,
+W1,sample_W1.mp4,0.0,600.0,SW,Ra,xe_may_dap,Xe máy (kể cả xe đạp),650,645,FP=-5
+W1,sample_W1.mp4,0.0,600.0,SW,Ra,o_to_con,Ô tô con,117,117,Mis=-1/+1
+W1,sample_W1.mp4,0.0,600.0,SW,Ra,xe_nang,Xe nặng (buýt + tải),7,7,Mis=-1/+1
+W1,sample_W1.mp4,0.0,600.0,SE,Vao,xe_may_dap,Xe máy (kể cả xe đạp),316,311,FP=-5
+W1,sample_W1.mp4,0.0,600.0,SE,Vao,o_to_con,Ô tô con,69,70,Mis=-0/+1
+W1,sample_W1.mp4,0.0,600.0,SE,Vao,xe_nang,Xe nặng (buýt + tải),4,3,Mis=-1/+0
+W1,sample_W1.mp4,0.0,600.0,SE,Ra,xe_may_dap,Xe máy (kể cả xe đạp),300,297,FP=-3
+W1,sample_W1.mp4,0.0,600.0,SE,Ra,o_to_con,Ô tô con,70,69,Mis=-1/+0
+W1,sample_W1.mp4,0.0,600.0,SE,Ra,xe_nang,Xe nặng (buýt + tải),1,2,Mis=-0/+1
+W1,sample_W1.mp4,0.0,600.0,NW,Vao,xe_may_dap,Xe máy (kể cả xe đạp),425,418,FP=-10 FN=+3
+W1,sample_W1.mp4,0.0,600.0,NW,Vao,o_to_con,Ô tô con,126,126,
+W1,sample_W1.mp4,0.0,600.0,NW,Vao,xe_nang,Xe nặng (buýt + tải),4,4,
+W1,sample_W1.mp4,0.0,600.0,NW,Ra,xe_may_dap,Xe máy (kể cả xe đạp),320,319,FP=-1
+W1,sample_W1.mp4,0.0,600.0,NW,Ra,o_to_con,Ô tô con,73,73,
+W1,sample_W1.mp4,0.0,600.0,NW,Ra,xe_nang,Xe nặng (buýt + tải),4,4,

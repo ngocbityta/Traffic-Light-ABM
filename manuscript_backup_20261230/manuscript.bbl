@@ -1,0 +1,167 @@
+\begin{thebibliography}{10}
+\expandafter\ifx\csname url\endcsname\relax
+  \def\url#1{\texttt{#1}}\fi
+\expandafter\ifx\csname urlprefix\endcsname\relax\def\urlprefix{URL }\fi
+\expandafter\ifx\csname href\endcsname\relax
+  \def\href#1#2{#2} \def\path#1{#1}\fi
+
+\bibitem{lee2009}
+T.-C. Lee, J.~W. Polak, M.~G.~H. Bell, New approach to modeling mixed traffic containing motorcycles in urban areas, Transp. Res. Rec. 2140 (2009) 195--205.
+\newblock \href {https://doi.org/10.3141/2140-22} {\path{doi:10.3141/2140-22}}.
+
+\bibitem{tuan2010}
+V.~A. Tuan, T.~Shimizu, An analysis of the interactions between vehicle groups at intersections under mixed traffic flow conditions, J. East. Asia Soc. Transp. Stud. 8 (2010) 1999--2017.
+\newblock \href {https://doi.org/10.11175/easts.8.1999} {\path{doi:10.11175/easts.8.1999}}.
+
+\bibitem{bai2017}
+Q.-W. Bai, Y.-H. Chen, Z.-W. Qu, P.-F. Tao, N.-B. Cao, Y.~Shen, Nonstrict priority left-turning maneuvers with a permitted phase at signalized intersections: Empirical study in {China}, J. Transp. Eng. Part A Syst. 143~(3) (2017) 04016009.
+\newblock \href {https://doi.org/10.1061/JTEPBS.0000015} {\path{doi:10.1061/JTEPBS.0000015}}.
+
+\bibitem{bai2021}
+Q.~Bai, Y.~Chen, Y.~Bie, Y.~Xing, H.~Yan, Estimating permitted left-turn capacities with nonstrict priority crossing maneuvers, J. Transp. Eng. Part A Syst. 147~(3) (2021) 04021003.
+\newblock \href {https://doi.org/10.1061/JTEPBS.0000506} {\path{doi:10.1061/JTEPBS.0000506}}.
+
+\bibitem{deceunynck2013}
+T.~{De Ceunynck}, E.~Polders, S.~Daniels, E.~Hermans, T.~Brijs, G.~Wets, Road safety differences between priority-controlled intersections and right-hand priority intersections: Behavioral analysis of vehicle--vehicle interactions, Transp. Res. Rec. 2365 (2013) 39--48.
+\newblock \href {https://doi.org/10.3141/2365-06} {\path{doi:10.3141/2365-06}}.
+
+\bibitem{mathew2015}
+T.~V. Mathew, C.~R. Munigety, A.~Bajpai, Strip-based approach for the simulation of mixed traffic conditions, J. Comput. Civ. Eng. 29~(5) (2015) 04014069.
+\newblock \href {https://doi.org/10.1061/(ASCE)CP.1943-5487.0000378} {\path{doi:10.1061/(ASCE)CP.1943-5487.0000378}}.
+
+\bibitem{lopez2018}
+P.~A. Lopez, M.~Behrisch, L.~Bieker-Walz, J.~Erdmann, Y.-P. Fl{\"o}tter{\"o}d, R.~Hilbrich, et~al., Microscopic traffic simulation using {SUMO}, in: Proc. 21st Int. Conf. Intell. Transp. Syst. (ITSC), IEEE, 2018, pp. 2575--2582.
+\newblock \href {https://doi.org/10.1109/ITSC.2018.8569938} {\path{doi:10.1109/ITSC.2018.8569938}}.
+
+\bibitem{kanagaraj2018}
+V.~Kanagaraj, M.~Treiber, Self-driven particle model for mixed traffic and other disordered flows, Phys. A Stat. Mech. Appl. 509 (2018) 1--11.
+\newblock \href {https://doi.org/10.1016/j.physa.2018.05.086} {\path{doi:10.1016/j.physa.2018.05.086}}.
+
+\bibitem{sun2019}
+J.~Sun, H.~Liu, Z.~Ma, Modelling and simulation of highly mixed traffic flow on two-lane two-way urban streets, Simul. Model. Pract. Theory 95 (2019) 16--35.
+\newblock \href {https://doi.org/10.1016/j.simpat.2019.04.005} {\path{doi:10.1016/j.simpat.2019.04.005}}.
+
+\bibitem{treiber2024}
+M.~Treiber, A.~A. Chaudhari, The intelligent agent model: A fully two-dimensional microscopic traffic flow model, in: Lecture Notes in Civil Engineering, Springer, 2024, pp. 319--326.
+\newblock \href {https://doi.org/10.1007/978-981-99-7976-9_39} {\path{doi:10.1007/978-981-99-7976-9_39}}.
+
+\bibitem{papageorgiou2021}
+M.~Papageorgiou, K.-S. Mountakis, I.~Karafyllis, I.~Papamichail, Y.~Wang, Lane-free artificial-fluid concept for vehicular traffic, Proc. IEEE 109~(2) (2021) 114--121.
+\newblock \href {https://doi.org/10.1109/JPROC.2020.3042681} {\path{doi:10.1109/JPROC.2020.3042681}}.
+
+\bibitem{dang2024}
+H.-T. Dang, B.~Gaudou, N.~Verstaevel, A literature review of dense crowd simulation, Simul. Model. Pract. Theory 134 (2024) 102955.
+\newblock \href {https://doi.org/10.1016/j.simpat.2024.102955} {\path{doi:10.1016/j.simpat.2024.102955}}.
+
+\bibitem{luo2022}
+Y.~Luo, P.~Cai, Y.~Lee, D.~Hsu, {GAMMA}: A general agent motion model for autonomous driving, IEEE Robot. Autom. Lett. 7~(2) (2022) 3499--3506.
+\newblock \href {https://doi.org/10.1109/LRA.2022.3144501} {\path{doi:10.1109/LRA.2022.3144501}}.
+
+\bibitem{huynh2013}
+D.~N. Huynh, M.~Boltze, A.~T. Vu, Modelling mixed traffic flow at signalized intersection using social force model, J. East. Asia Soc. Transp. Stud. 10 (2013) 1734--1749.
+\newblock \href {https://doi.org/10.11175/easts.10.1734} {\path{doi:10.11175/easts.10.1734}}.
+
+\bibitem{saval2023}
+A.~Saval, D.~P. Minh, K.~Chapuis, P.~Tranouez, C.~Caron, {\'E}.~Daud{\'e}, et~al., Dealing with mixed and non-normative traffic. {An} agent-based simulation with the {GAMA} platform, PLoS ONE 18 (2023) e0281658.
+\newblock \href {https://doi.org/10.1371/journal.pone.0281658} {\path{doi:10.1371/journal.pone.0281658}}.
+
+\bibitem{nguyen2025}
+V.~B. Nguyen, N.~S. Nguyen, Q.~T. Pham, V.~M. Nguyen, M.~T. Vu, Research on traffic organisation to prohibit left turn at signalised intersections in {Hanoi}, J. Sci. Technol. Civ. Eng. 19 (2025) 1--17.
+\newblock \href {https://doi.org/10.31814/stce.huce2025-19(2)-01} {\path{doi:10.31814/stce.huce2025-19(2)-01}}.
+
+\bibitem{chowdhury2024}
+M.~M.~H. Chowdhury, T.~Chakraborty, Calibration of {SUMO} microscopic simulation for heterogeneous traffic condition: The case of the city of {Khulna}, {Bangladesh}, Transp. Eng. 18 (2024) 100281.
+\newblock \href {https://doi.org/10.1016/j.treng.2024.100281} {\path{doi:10.1016/j.treng.2024.100281}}.
+
+\bibitem{minh2012}
+C.~C. Minh, K.~Sano, S.~Matsumoto, Maneuvers of motorcycles in queues at signalized intersections, J. Adv. Transp. 46 (2012) 39--53.
+\newblock \href {https://doi.org/10.1002/atr.144} {\path{doi:10.1002/atr.144}}.
+
+\bibitem{trinh2018}
+L.~T. Trinh, K.~Sano, A.~Jayasinghe, T.~V. Tran, Two-player game-theory-based analysis of motorcycle driver's behavior at a signalized intersection, Asian Transp. Stud. 5 (2018) 272--291.
+\newblock \href {https://doi.org/10.11175/eastsats.5.272} {\path{doi:10.11175/eastsats.5.272}}.
+
+\bibitem{trinh2021headon}
+L.~T. Trinh, K.~Sano, K.~Hatoyama, Modelling and simulating head-on conflict-solving behaviour of motorcycles under heterogeneous traffic condition in developing countries, Transp. A Transp. Sci. 17~(4) (2021) 921--945.
+\newblock \href {https://doi.org/10.1080/23249935.2020.1819911} {\path{doi:10.1080/23249935.2020.1819911}}.
+
+\bibitem{kimber1989}
+R.~M. Kimber, Gap-acceptance and empiricism in capacity prediction, Transp. Sci. 23~(2) (1989) 100--111.
+\newblock \href {https://doi.org/10.1287/trsc.23.2.100} {\path{doi:10.1287/trsc.23.2.100}}.
+
+\bibitem{troutbeck1999}
+R.~J. Troutbeck, S.~Kako, Limited priority merge at unsignalized intersections, Transp. Res. Part A Policy Pract. 33~(3--4) (1999) 291--304.
+\newblock \href {https://doi.org/10.1016/S0965-8564(98)00046-9} {\path{doi:10.1016/S0965-8564(98)00046-9}}.
+
+\bibitem{bai2019}
+Q.-w. Bai, Z.-w. Qu, X.-m. Song, S.~Xiong, N.-b. Cao, A method for determining the capacity of an exclusive left lane with a permitted phase under nonstrict priority, Adv. Civ. Eng. 2019 (2019) 2357437.
+\newblock \href {https://doi.org/10.1155/2019/2357437} {\path{doi:10.1155/2019/2357437}}.
+
+\bibitem{wang2024}
+D.~Wang, G.~Yang, Z.~Tian, D.~Wei, X.~Mao, Effects of probabilistic priority on delay at permissive left-turn signalized intersections, IEEE Trans. Intell. Transp. Syst. 25~(5) (2024) 3402--3419.
+\newblock \href {https://doi.org/10.1109/TITS.2023.3329584} {\path{doi:10.1109/TITS.2023.3329584}}.
+
+\bibitem{brilon2001}
+W.~Brilon, N.~Wu, Capacity at unsignalized intersections derived by conflict technique, Transp. Res. Rec. 1776~(1) (2001) 82--90.
+\newblock \href {https://doi.org/10.3141/1776-11} {\path{doi:10.3141/1776-11}}.
+
+\bibitem{zhao2023interactions}
+J.~Zhao, V.~L. Knoop, M.~Wang, Microscopic traffic modeling inside intersections: Interactions between drivers, Transp. Sci. 57~(1) (2023) 135--155.
+\newblock \href {https://doi.org/10.1287/trsc.2022.1163} {\path{doi:10.1287/trsc.2022.1163}}.
+
+\bibitem{mohammadi2023}
+A.~Mohammadi, G.~{Bianchi Piccinini}, M.~Dozza, How do cyclists interact with motorized vehicles at unsignalized intersections? {Modeling} cyclists' yielding behavior using naturalistic data, Accid. Anal. Prev. 190 (2023) 107156.
+\newblock \href {https://doi.org/10.1016/j.aap.2023.107156} {\path{doi:10.1016/j.aap.2023.107156}}.
+
+\bibitem{lee2026}
+Y.~C. Lee, J.~Wang, Interpretable prediction of human drivers' crossing order and pre-entry speed reduction in unprotected left-turn interactions, \href{https://arxiv.org/abs/2612.11530}{arXiv:2612.11530} (2026).
+
+\bibitem{lu2015}
+G.~Lu, M.~Liu, Y.~Wang, H.~Wan, D.~Tian, Logit-based analysis of drivers' crossing behavior at unsignalized intersections in {China}, Hum. Factors 57~(7) (2015) 1101--1114.
+\newblock \href {https://doi.org/10.1177/0018720815592097} {\path{doi:10.1177/0018720815592097}}.
+
+\bibitem{dresner2008}
+K.~Dresner, P.~Stone, A multiagent approach to autonomous intersection management, J. Artif. Intell. Res. 31 (2008) 591--656.
+\newblock \href {https://doi.org/10.1613/jair.2502} {\path{doi:10.1613/jair.2502}}.
+
+\bibitem{dowling2004}
+R.~Dowling, A.~Skabardonis, J.~Halkias, G.~McHale, G.~Zammit, Guidelines for calibration of microsimulation models: framework and applications, Transp. Res. Rec. 1876 (2004) 1--9.
+\newblock \href {https://doi.org/10.3141/1876-01} {\path{doi:10.3141/1876-01}}.
+
+\bibitem{vu2025counting}
+T.~Vu, H.~N. Thai, V.~N. Pham, H.~T. Vu, A.~T. Luong, T.~V. Luong, Counting mixed traffic volumes at motorcycle-dominated intersections by using computer vision, Int. J. Intell. Transp. Syst. Res. 23~(1) (2025) 146--164.
+\newblock \href {https://doi.org/10.1007/s13177-024-00442-z} {\path{doi:10.1007/s13177-024-00442-z}}.
+
+\bibitem{vu2026}
+T.~Vu, N.~V. Pham, {AI}-based estimation of vehicle dwell time at signalized intersections in motorcycle-dominated mixed traffic environment: A case study in {Hanoi}, J. Sci. Technol. Civ. Eng. 20 (2026) 100--112.
+\newblock \href {https://doi.org/10.31814/stce.huce2026-20(1)-07} {\path{doi:10.31814/stce.huce2026-20(1)-07}}.
+
+\bibitem{jocher2026}
+G.~Jocher, J.~Qiu, M.~Liu, S.~Lyu, F.~C. Akyon, M.~E. Kalfaoglu, Ultralytics {YOLO26}: Unified real-time end-to-end vision models, \href{https://arxiv.org/abs/2606.03748}{arXiv:2606.03748} (2026).
+
+\bibitem{aharon2022}
+N.~Aharon, R.~Orfaig, B.-Z. Bobrovsky, {BoT-SORT}: Robust associations multi-pedestrian tracking, \href{https://arxiv.org/abs/2206.14651}{arXiv:2206.14651} (2022).
+
+\bibitem{trb2022}
+{Transportation Research Board}, Highway Capacity Manual: A Guide for Multimodal Mobility Analysis, 7th Edition, The National Academies Press, Washington, DC, 2022.
+
+\bibitem{laureshyn2010}
+A.~Laureshyn, {\AA}.~Svensson, C.~Hyd{\'e}n, Evaluation of traffic safety, based on micro-level behavioural data: Theoretical framework and first implementation, Accid. Anal. Prev. 42~(6) (2010) 1637--1646.
+\newblock \href {https://doi.org/10.1016/j.aap.2010.03.021} {\path{doi:10.1016/j.aap.2010.03.021}}.
+
+\bibitem{treiber2000}
+M.~Treiber, A.~Hennecke, D.~Helbing, Congested traffic states in empirical observations and microscopic simulations, Phys. Rev. E 62 (2000) 1805--1824.
+\newblock \href {https://doi.org/10.1103/PhysRevE.62.1805} {\path{doi:10.1103/PhysRevE.62.1805}}.
+
+\bibitem{law2024vn}
+{National Assembly of Vietnam}, Law on road traffic order and safety ({No.\ 36/2024/QH15}), Official Gazette of the Socialist Republic of Vietnam (2024).
+
+\bibitem{sil2018}
+G.~Sil, S.~S. Mohapatra, P.~P. Dey, S.~Chandra, Merging process of {U}-turns at uncontrolled median openings under mixed traffic conditions, Transport 33 (2018) 370--379.
+\newblock \href {https://doi.org/10.3846/16484142.2016.1247295} {\path{doi:10.3846/16484142.2016.1247295}}.
+
+\bibitem{monks2019}
+T.~Monks, C.~S.~M. Currie, B.~S. Onggo, S.~Robinson, M.~Kunc, S.~J.~E. Taylor, Strengthening the reporting of empirical simulation studies: Introducing the {STRESS} guidelines, J. Simul. 13 (2019) 55--67.
+\newblock \href {https://doi.org/10.1080/17477778.2018.1442155} {\path{doi:10.1080/17477778.2018.1442155}}.
+
+\end{thebibliography}

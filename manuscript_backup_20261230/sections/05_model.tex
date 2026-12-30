@@ -1,0 +1,89 @@
+\section{Simulation model}
+\label{sec:model}
+
+Because riders and drivers do not follow lanes inside the box, the simulator moves vehicles continuously in the plane without lanes or a grid. It comprises four layers: vehicles and reference paths, planar motion, crossing order, and signals. Vehicles update positions every 0.1~s and re-evaluate decisions every 0.2~s (Algorithm~\ref{alg:step}). While the architecture applies to other intersections, its constants come from this site. Table~\ref{tab:params} summarizes the main parameters and the repository lists all of them: \val{PnCal} calibrated, \val{PnMea} measured directly from trajectories, \val{PnDer} derived from others, and \val{PnSet} set manually (mostly numerical and safety bounds). Implemented in C and called from Python, the model runs \val{KRealTime}~times faster than real time on one CPU core with roughly \val{KNet} vehicles in the network.
+
+\begin{algorithm}[!htbp]
+\caption{One time step of 0.1~s.}
+\label{alg:step}
+\footnotesize
+\begin{algorithmic}[1]
+\State Spawn arriving vehicles on the candidate path with the shortest queue and no body contact
+\State Update signals, desired speeds, and each vehicle's announced motion
+\State Every 0.2~s: determine crossing order for every pair with overlapping paths (Section~\ref{sec:layer3})
+\State Every 1~s: break any deadlock loop among standing vehicles (Section~\ref{sec:standing})
+\For{every vehicle $i$ deciding in this step (cadence 0.2~s)}
+\For{every candidate path of $i$}
+\State $a\gets$ largest acceleration $\le a_i^{\text{free}}$ keeping $i$ clear over horizon $H$ of higher-priority vehicles
+\Statex \hspace{\algorithmicindent}\hspace{\algorithmicindent}\phantom{$a\gets{}$}and of lower-priority vehicles braking at $b_c$, without stopping across the path of the former
+\State $U\gets$ candidate utility with acceleration $a$, Eq.~\eqref{eq:utility}
+\EndFor
+\State Select the path maximizing $U$ (switching only for a gain $>\delta$) and announce its motion
+\EndFor
+\For{every vehicle sequentially}
+\State Advance along its path; if contact would occur, scale the move to 40\%, 16\%, or 0\%
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Layer 1: Vehicles and reference paths}
+\label{sec:layer1}
+
+Three classes represent the fleet: motorcycles (MC; 1.9~m long, 0.7~m wide), passenger cars (4.5~m, 1.7~m), and heavy vehicles (HV; buses and trucks, 6.5~m, 2.45~m), with full attributes in Table~S1. Each vehicle's \emph{body} is a capsule---all points within $W/2$ of a centerline segment of length $L-W$---rotating about its rear axle with minimum turning radius $R_{\min}$, so the front sweeps outward on tight turns.
+
+Vehicles loosely track \emph{reference paths} drawn from \val{MPaths}~complete, unbroken hour-1 trajectories (smoothed and extended along the approach and exit; broken or boundary-truncated tracks are excluded). Each arriving vehicle samples three paths matching its arm, movement, and class from similar times after green onset, choosing the one with the shortest queue. Upstream of the stop line, non-right-turning vehicles stay within the observed waiting zone, keeping the curb open for right turns on red. Shortly before crossing the line, each vehicle switches to the reference path nearest its actual position; for left- and U-turners, paths intersecting oncoming left-turn paths are penalized as farther away.
+
+\subsection{Layer 2: Motion in the plane}
+\label{sec:layer2}
+
+\subsubsection{Path choice and longitudinal acceleration}
+\label{sec:motion}
+At each decision, a vehicle evaluates \emph{candidate paths} that return toward its reference path at lateral offset $q$: either its current offset or up to eight alternatives spanning 0.5--2.6~m on either side (0.4--1.8~m for cars and HV). Steering targets a look-ahead point growing with speed, subject to $R_{\min}$, lateral acceleration $a_{\text{lat}}$, and maximum steering rate. Slow, blocked vehicles additionally try sharper steering and up to three neighboring reference paths passing near their position.
+
+Along each candidate path, the vehicle selects the largest constant acceleration up to the free-road term of the intelligent driver model~\cite{treiber2000},
+\begin{equation}
+a_i^{\text{free}}=a_i\big[1-(v_i/v_{0,i})^4\big],
+\label{eq:free}
+\end{equation}
+that keeps its capsule clear over the next $H=\val{PHorizon}$~s from (a)~higher-priority vehicles following their announced motion and (b)~lower-priority vehicles braking comfortably at $b_c$. Priority comes from Layer~3 (within a single stream, the trailing vehicle yields). A vehicle held up by a third vehicle for over \val{PHeldUp}~s is treated as stationary so others do not stall behind it. Clearance requires following gap $s_0+T_iv_i$ behind same-direction vehicles, lateral margin $m_\parallel$ beside parallel vehicles, and margin $m_\times+m_vv_i$ from all others. A yielding vehicle also leaves an extra crossing lag behind the vehicle passing first: \val{PGapThr}~s for through motorcycles, \val{PGapLeft}~s for left-turning motorcycles, and \val{PGapLeftCar}~s for left-turning cars, which cannot filter between opposing vehicles and thus pause ahead of opposing lanes. Below 2.5~m/s, margins taper linearly with speed down to one-third, and pre-existing shortfalls need not be recovered instantaneously, letting motorcycles squeeze past where cars wait.
+
+Let $S$ be the distance covered over horizon $H$ at this acceleration, and $D\le 12$~m the unobstructed path length ahead of standing bodies. The vehicle maximizes
+\begin{equation}
+U=S+\kappa D-c_q\,|\Delta q|-c_r\,|q|,
+\label{eq:utility}
+\end{equation}
+where $\Delta q$ is the lateral offset change (accepted only if $U$ improves by $>\delta$), $c_q$ (Table~\ref{tab:params}) and $c_r=\val{PCr}$ penalize lateral shifting and deviation from the reference path, and $\kappa$ weights open space ahead. Rarely observed maneuvers carry extra cost: \val{PRightCost}$\times$ for waiting left turners shifting right (deeper into the box) and \val{PLeftBox}$\times$ (\val{PLeftApp}$\times$ on the approach) for through vehicles shifting left into the left-turn waiting zone. Once chosen, the vehicle \emph{announces} its path and the acceleration it would take respecting only higher-priority vehicles, letting lower-priority neighbors slow down early or weave clear before reacting.
+
+Two end-of-horizon guards prevent avoidable blocking: a vehicle may not plan to stop across the next \val{PClearAhead}~m of a higher-priority vehicle's path if it can stop short of it, and vehicles wait behind the stop line on green whenever a leftover from the previous phase occupies the zone ahead or a car/HV has been stuck for 10~s within the next \val{PStuckAhead}~m.
+
+Desired speeds $v_{0,i}$ are drawn normally around each class mean (CV \val{PVsd}\%), capped on curves by $\sqrt{a_{\text{lat}}R}$, and scaled by $f_{\text{app}}$ on approaches. Reflecting Section~\ref{sec:yield}, left turners facing opposing traffic scale speed by $f_L(1-d_L\rho)$ until clear, where $\rho$ rises linearly from 0 to 1 as opposing through vehicles in and approaching the box reach \val{PNro}; crossing-road left turners (HDT) use factor $f_H$.
+
+\subsubsection{Collision-free stepping}
+\label{sec:guards}
+Every 0.1~s, vehicles advance sequentially along their chosen paths with jerk capped at 6~m/s$^3$ (24~m/s$^3$ when braking harder than 3~m/s$^2$). Before committing a move, the target capsule is checked against all current capsules; if contact would occur, the step shrinks to 40\%, then 16\%, and otherwise holds at 0\%. Because arrivals are spawned contact-free, body overlaps are prevented by construction at every step. Section~\ref{sec:check} reports safeguard activation rates.
+
+\subsection{Layer 3: Who goes first}
+\label{sec:layer3}
+
+\subsubsection{Order of arrival}
+\label{sec:order}
+Every 0.2~s, Layer~3 assigns crossing order to all pairs whose paths intersect within horizon $H$. Turning versus opposing-through pairs follow Eq.~\eqref{eq:order} using the fixed hour-1 logit coefficients from Table~\ref{tab:logit} (first column for left turns, third for U-turns; none tuned in calibration). Time-to-conflict $t_{ij}$ is evaluated at the first point of path overlap. All other intersecting pairs give precedence to the smaller $t$ (accounting for announced waits behind third vehicles), except that U-turning cars receive a \val{PUcarLead}~s head start over same-arm vehicles (Section~\ref{sec:fcfs}). An established order flips only when the lead reverses by more than \val{PHys}~s.
+
+To capture crossing bursts (Section~\ref{sec:yield}), \val{PWaveShare}\% of the logistic error variance is driven by a shared Gaussian process per crossing direction with correlation $e^{-(\Delta t/\tau_{\text w})^2}$; the remainder reflects driver-specific assertiveness. The trajectory-fitted correlation scale is $\tau_{\text w}=\val{PWaveTauFit}$~s; because vehicle motion blurs bursts dynamically, the simulator uses \val{PWaveTau}~s. Every individual encounter draw still follows Eq.~\eqref{eq:order}.
+
+Three situational rules override nominal ordering: (i)~vehicles remaining inside the box after a signal change precede newly released traffic; (ii)~if two vehicles stall on each other, the obstructing vehicle proceeds first if clear; and (iii)~a left-turning car or HV already inside the opposing lanes precedes any vehicle able to brake comfortably at $\le$\val{PCarBrake}~m/s$^2$. In the \emph{strict priority} counterfactual (Section~\ref{sec:design}), opposing through traffic always precedes turning vehicles and override~(iii) is disabled, so left turners cross only during gaps exceeding $H$, deadlock recovery, or phase transitions.
+
+\subsubsection{U-turns}
+\label{sec:uturn}
+% ===== Phần của Duy (mô hình quay đầu), rút gọn theo phản biện ngày 27/12: công thức bán kính, lựa chọn lối ra và hình nằm ở phụ lục trực tuyến (supplement). Duy đọc lại. =====
+\input{sections/03b_uturn}
+% ===== Hết phần của Duy =====
+
+\subsubsection{Standing vehicles}
+\label{sec:standing}
+When dense flow produces local standstills, four recovery actions apply: a rider blocking a higher-priority or larger vehicle walks the motorcycle aside up to 2~m; nose-to-nose blocked vehicles nudge backward as followers yield space; in a circular waiting loop, the easiest vehicle to clear yields to its follower for 8~s (14~s for cars, allowing rollback or wider turning); and cars blocked near the stop line may steer laterally out of line. As a final failsafe, any vehicle motionless in the box for 120~s is removed. Loop-opening and contact-safeguard rates are reported in Section~\ref{sec:heldout}.
+
+\subsection{Layer 4: Signals}
+\label{sec:layer4}
+
+Each movement has its own signal head obeying the cycle-varying plan, permitting right turns on red and observed red-light U-turns. On yellow, drivers stop if deceleration $\le$\val{PYellow}~m/s$^2$ suffices. Motorcycles gather across the stop line, slightly farther forward at the edges as observed. Front-row startup lag is drawn normally (mean \val{PLag}~s, SD \val{PLagSd}~s; negative values represent early rolling starts), and each queued follower starts \val{PWaveMc}~s (\val{PWaveCar}~s for cars) after the leader ahead begins moving.

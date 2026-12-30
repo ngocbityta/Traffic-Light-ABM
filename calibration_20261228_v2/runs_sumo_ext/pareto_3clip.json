@@ -1,0 +1,113 @@
+{
+  "ig_0.00": {
+    "n_ok": 0,
+    "n_total": 3,
+    "ov_h": null,
+    "same_lane_h": null,
+    "same_arm_h": null,
+    "cross_arm_h": null,
+    "col_h": null,
+    "tele_h": null,
+    "eval_h1": null,
+    "errors": [
+      "timeout>360s",
+      "timeout>360s",
+      "timeout>360s"
+    ]
+  },
+  "ig_0.25": {
+    "n_ok": 3,
+    "n_total": 3,
+    "ov_h": 6737.7,
+    "same_lane_h": 826.4,
+    "same_arm_h": 2195.7,
+    "cross_arm_h": 3785.5,
+    "col_h": 1305.2,
+    "tele_h": 37.9,
+    "eval_h1": {
+      "n_pass": 5,
+      "j31": 6.3358,
+      "mean_r": 6.8398,
+      "khe_1": 1.1,
+      "med_L": 68.19,
+      "q_tot": 11202.1
+    },
+    "errors": []
+  },
+  "ig_0.50": {
+    "n_ok": 3,
+    "n_total": 3,
+    "ov_h": 4845.0,
+    "same_lane_h": 718.6,
+    "same_arm_h": 2186.0,
+    "cross_arm_h": 2009.3,
+    "col_h": 1492.6,
+    "tele_h": 13.6,
+    "eval_h1": {
+      "n_pass": 5,
+      "j31": 5.61358,
+      "mean_r": 5.8326,
+      "khe_1": 2.8,
+      "med_L": 64.77,
+      "q_tot": 11381.7
+    },
+    "errors": []
+  },
+  "ig_0.75": {
+    "n_ok": 3,
+    "n_total": 3,
+    "ov_h": 4582.8,
+    "same_lane_h": 605.0,
+    "same_arm_h": 2196.7,
+    "cross_arm_h": 1820.9,
+    "col_h": 1754.8,
+    "tele_h": 20.4,
+    "eval_h1": {
+      "n_pass": 7,
+      "j31": 4.89916,
+      "mean_r": 4.1743,
+      "khe_1": 19.2,
+      "med_L": 57.94,
+      "q_tot": 11772.1
+    },
+    "errors": []
+  },
+  "ig_0.90": {
+    "n_ok": 3,
+    "n_total": 3,
+    "ov_h": 4980.0,
+    "same_lane_h": 381.7,
+    "same_arm_h": 1677.2,
+    "cross_arm_h": 2950.3,
+    "col_h": 3329.1,
+    "tele_h": 21.4,
+    "eval_h1": {
+      "n_pass": 12,
+      "j31": 3.66707,
+      "mean_r": 2.5723,
+      "khe_1": 70.9,
+      "med_L": 35.81,
+      "q_tot": 11949.8
+    },
+    "errors": []
+  },
+  "ig_0.96": {
+    "n_ok": 3,
+    "n_total": 3,
+    "ov_h": 4894.5,
+    "same_lane_h": 244.7,
+    "same_arm_h": 828.4,
+    "cross_arm_h": 3827.2,
+    "col_h": 4682.8,
+    "tele_h": 22.3,
+    "eval_h1": {
+      "n_pass": 21,
+      "j31": 1.19024,
+      "mean_r": 0.9969,
+      "khe_1": 90.9,
+      "med_L": 14.59,
+      "q_tot": 11970.2
+    },
+    "errors": []
+  }
+}
