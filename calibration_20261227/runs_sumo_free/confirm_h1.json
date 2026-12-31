@@ -1,0 +1,420 @@
+[
+ {
+  "id": "s2g12_1",
+  "p": {
+   "v_left": 13.6562,
+   "v_uturn": 14.0,
+   "ignore": 0.96,
+   "blocker": 1.2,
+   "t_impatience": 49.3692,
+   "v_box": 29.0,
+   "v_hdt": 26.0,
+   "a_lat": 3.1167,
+   "a_mc": 1.4769,
+   "T_mc": 0.5105,
+   "T_car": 1.0,
+   "sigma": 0.3702,
+   "startup": 0.2,
+   "gap_minor": 0.15,
+   "impatience": 0.0,
+   "keep_clear": -1,
+   "pushy": 0.768,
+   "assertive": 1.5822,
+   "gap_lat": 0.08,
+   "v_left_hdt": 22.0,
+   "v_right": 19.3157,
+   "speedDev": 0.14,
+   "speedDev_car": 0.12,
+   "speedFactor_mc": 0.9839,
+   "speedFactor_car": 0.9974,
+   "a_car": 1.5,
+   "b_mc": 2.2,
+   "b_car": 2.2,
+   "gap_mc": 0.4421,
+   "gap_car": 0.878,
+   "crossing_gap": 3.0203,
+   "drive_yellow": 1.2385,
+   "ignore_junc": 0.96,
+   "ignore_speed": 29.1306,
+   "lc_imp": 0.5,
+   "lc_sublane": 2.0,
+   "lc_speed": 1.6329,
+   "v_lat_mc": 1.2,
+   "v_lat_car": 0.7491,
+   "lat_align_mc": "arbitrary",
+   "cfm": "Krauss",
+   "layout": "meas",
+   "hv_len": 6.5,
+   "lat_res": 0.8,
+   "step_len": 0.2,
+   "sync_arrival": true
+  },
+  "ok": true,
+  "summary": {
+   "n_pass": 22,
+   "n_total": 31,
+   "j31": 1.21723,
+   "max_r": 7.084,
+   "mean_r": 1.029,
+   "obj": 6.79355,
+   "failed": [
+    "q_SE",
+    "nguong",
+    "phanh_med",
+    "xa10_NW",
+    "khe_1",
+    "dung0",
+    "khe50",
+    "tbTO_L",
+    "tbTO_T"
+   ],
+   "worst": [
+    [
+     "khe_1",
+     7.084,
+     70.84
+    ],
+    [
+     "khe50",
+     3.784,
+     -75.682
+    ],
+    [
+     "tbTO_T",
+     1.621,
+     -24.32
+    ],
+    [
+     "phanh_med",
+     1.469,
+     36.735
+    ],
+    [
+     "tbTO_L",
+     1.286,
+     -19.295
+    ],
+    [
+     "q_SE",
+     1.134,
+     -5.669
+    ]
+   ],
+   "chong_h": 4695.0,
+   "xoa_h": 23.55
+  }
+ },
+ {
+  "id": "s2g04_1",
+  "p": {
+   "v_left": 13.6562,
+   "v_uturn": 14.0,
+   "ignore": 0.96,
+   "blocker": 1.2,
+   "t_impatience": 49.3692,
+   "v_box": 29.0,
+   "v_hdt": 26.0,
+   "a_lat": 3.1167,
+   "a_mc": 1.4769,
+   "T_mc": 0.5172,
+   "T_car": 1.0,
+   "sigma": 0.344,
+   "startup": 0.2,
+   "gap_minor": 0.15,
+   "impatience": 0.0,
+   "keep_clear": -1,
+   "pushy": 0.768,
+   "assertive": 1.5822,
+   "gap_lat": 0.084,
+   "v_left_hdt": 22.0,
+   "v_right": 19.3157,
+   "speedDev": 0.14,
+   "speedDev_car": 0.12,
+   "speedFactor_mc": 1.0,
+   "speedFactor_car": 0.995,
+   "a_car": 1.5,
+   "b_mc": 2.2,
+   "b_car": 2.2,
+   "gap_mc": 0.4,
+   "gap_car": 0.878,
+   "crossing_gap": 3.0203,
+   "drive_yellow": 1.2385,
+   "ignore_junc": 0.96,
+   "ignore_speed": 27.1011,
+   "lc_imp": 0.5,
+   "lc_sublane": 2.0,
+   "lc_speed": 1.6329,
+   "v_lat_mc": 1.2,
+   "v_lat_car": 0.777,
+   "lat_align_mc": "arbitrary",
+   "cfm": "Krauss",
+   "layout": "meas",
+   "hv_len": 6.5,
+   "lat_res": 0.8,
+   "step_len": 0.2,
+   "sync_arrival": true
+  },
+  "ok": true,
+  "summary": {
+   "n_pass": 23,
+   "n_total": 31,
+   "j31": 1.20672,
+   "max_r": 7.1275,
+   "mean_r": 1.0293,
+   "obj": 6.72004,
+   "failed": [
+    "q_SE",
+    "nguong",
+    "phanh_med",
+    "khe_1",
+    "tb",
+    "khe50",
+    "tbTO_L",
+    "tbTO_T"
+   ],
+   "worst": [
+    [
+     "khe_1",
+     7.128,
+     71.275
+    ],
+    [
+     "khe50",
+     3.793,
+     -75.859
+    ],
+    [
+     "tbTO_T",
+     1.626,
+     -24.39
+    ],
+    [
+     "phanh_med",
+     1.51,
+     37.755
+    ],
+    [
+     "tbTO_L",
+     1.272,
+     -19.074
+    ],
+    [
+     "q_SE",
+     1.069,
+     -5.344
+    ]
+   ],
+   "chong_h": 4658.8,
+   "xoa_h": 25.49
+  }
+ },
+ {
+  "id": "s2g09_0",
+  "p": {
+   "v_left": 13.6562,
+   "v_uturn": 14.0,
+   "ignore": 0.96,
+   "blocker": 1.2,
+   "t_impatience": 49.4421,
+   "v_box": 29.0,
+   "v_hdt": 25.9737,
+   "a_lat": 3.1167,
+   "a_mc": 1.4986,
+   "T_mc": 0.5172,
+   "T_car": 1.0,
+   "sigma": 0.4004,
+   "startup": 0.2,
+   "gap_minor": 0.15,
+   "impatience": 0.0,
+   "keep_clear": -1,
+   "pushy": 0.768,
+   "assertive": 1.5822,
+   "gap_lat": 0.084,
+   "v_left_hdt": 23.3952,
+   "v_right": 19.3157,
+   "speedDev": 0.14,
+   "speedDev_car": 0.1224,
+   "speedFactor_mc": 1.0,
+   "speedFactor_car": 0.995,
+   "a_car": 1.5,
+   "b_mc": 2.2,
+   "b_car": 2.2,
+   "gap_mc": 0.4,
+   "gap_car": 0.878,
+   "crossing_gap": 3.0203,
+   "drive_yellow": 1.2385,
+   "ignore_junc": 0.96,
+   "ignore_speed": 26.2938,
+   "lc_imp": 0.5,
+   "lc_sublane": 2.0,
+   "lc_speed": 1.6329,
+   "v_lat_mc": 1.2,
+   "v_lat_car": 0.8261,
+   "lat_align_mc": "center",
+   "cfm": "Krauss",
+   "layout": "meas",
+   "hv_len": 6.5,
+   "lat_res": 0.8,
+   "step_len": 0.2,
+   "sync_arrival": true
+  },
+  "ok": true,
+  "summary": {
+   "n_pass": 22,
+   "n_total": 31,
+   "j31": 1.26844,
+   "max_r": 7.1737,
+   "mean_r": 1.0785,
+   "obj": 6.9097,
+   "failed": [
+    "q_SE",
+    "nguong",
+    "phanh_med",
+    "xa10_NW",
+    "khe_1",
+    "tb",
+    "khe50",
+    "tbTO_L",
+    "tbTO_T"
+   ],
+   "worst": [
+    [
+     "khe_1",
+     7.174,
+     71.737
+    ],
+    [
+     "khe50",
+     3.782,
+     -75.649
+    ],
+    [
+     "phanh_med",
+     1.755,
+     43.878
+    ],
+    [
+     "tbTO_T",
+     1.508,
+     -22.618
+    ],
+    [
+     "tbTO_L",
+     1.206,
+     -18.091
+    ],
+    [
+     "xa10_NW",
+     1.178,
+     -17.674
+    ]
+   ],
+   "chong_h": 4306.7,
+   "xoa_h": 5.58
+  }
+ },
+ {
+  "id": "s2g05_0",
+  "p": {
+   "v_left": 13.6562,
+   "v_uturn": 14.0,
+   "ignore": 0.96,
+   "blocker": 1.2,
+   "t_impatience": 49.3692,
+   "v_box": 29.0,
+   "v_hdt": 27.1952,
+   "a_lat": 3.1167,
+   "a_mc": 1.4769,
+   "T_mc": 0.5172,
+   "T_car": 1.0,
+   "sigma": 0.3702,
+   "startup": 0.2,
+   "gap_minor": 0.15,
+   "impatience": 0.0,
+   "keep_clear": -1,
+   "pushy": 0.768,
+   "assertive": 1.5822,
+   "gap_lat": 0.084,
+   "v_left_hdt": 22.0,
+   "v_right": 19.3157,
+   "speedDev": 0.14,
+   "speedDev_car": 0.12,
+   "speedFactor_mc": 0.9839,
+   "speedFactor_car": 0.9987,
+   "a_car": 1.5,
+   "b_mc": 2.2,
+   "b_car": 2.2,
+   "gap_mc": 0.4,
+   "gap_car": 0.878,
+   "crossing_gap": 3.0203,
+   "drive_yellow": 1.2385,
+   "ignore_junc": 0.96,
+   "ignore_speed": 27.1011,
+   "lc_imp": 0.5,
+   "lc_sublane": 2.0,
+   "lc_speed": 1.6329,
+   "v_lat_mc": 1.2,
+   "v_lat_car": 0.647,
+   "lat_align_mc": "arbitrary",
+   "cfm": "Krauss",
+   "layout": "meas",
+   "hv_len": 6.5,
+   "lat_res": 0.8,
+   "step_len": 0.2,
+   "sync_arrival": true
+  },
+  "ok": true,
+  "summary": {
+   "n_pass": 23,
+   "n_total": 31,
+   "j31": 1.23202,
+   "max_r": 7.1345,
+   "mean_r": 1.044,
+   "obj": 6.79649,
+   "failed": [
+    "q_SE",
+    "nguong",
+    "phanh_med",
+    "khe_1",
+    "dung0",
+    "khe50",
+    "tbTO_L",
+    "tbTO_T"
+   ],
+   "worst": [
+    [
+     "khe_1",
+     7.134,
+     71.345
+    ],
+    [
+     "khe50",
+     3.757,
+     -75.141
+    ],
+    [
+     "tbTO_T",
+     1.611,
+     -24.161
+    ],
+    [
+     "phanh_med",
+     1.469,
+     36.735
+    ],
+    [
+     "dung0",
+     1.22,
+     -9.757
+    ],
+    [
+     "tbTO_L",
+     1.2,
+     -17.996
+    ]
+   ],
+   "chong_h": 4674.1,
+   "xoa_h": 28.65
+  }
+ }
+]

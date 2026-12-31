@@ -60,7 +60,7 @@
 
 \author[inst1]{Manh-Khai Tran\corref{cor1}}
 \cortext[cor1]{Corresponding author.}
-\ead{tranmanhkhai2004@gmail.com}
+\ead{Khai.TM224864@sis.hust.edu.vn}
 % Thứ tự tác giả: Trần Mạnh Khải, Đặng Hữu Tú, Nguyễn Thế Phong, Đào Tất Thành, Nguyễn Duy.
 % TODO: kiểm tra đơn vị (\address) của từng người; đang để chung inst1.
 \author[inst1]{Huu-Tu Dang}
@@ -70,7 +70,7 @@
 \address[inst1]{Hanoi University of Science and Technology, Hanoi, Vietnam}
 
 \begin{abstract}
-At dense, motorcycle-dominated signalized intersections, vehicles weave without lane discipline inside the shared box. Traffic law and standard simulators give opposing through traffic priority over left turners, yet how conflicts are actually resolved, and what a wrong rule costs a simulation, is poorly quantified. From two hours of overhead trajectories at an intersection in Hanoi (\val{FMcShareR}\% motorcycles), we show that the predicted arrival-time difference, not legal priority, largely decides who passes first. Computed 3.5~s before an encounter, it predicts \val{TAccLead}\% of the outcomes, and \val{QGapLead}\% from a fixed point \val{QGapM}~m ahead. Pairs that never met follow much the same order; a large privilege of through traffic is ruled out, a moderate one is not. We embed this rule in a collision-free, lane-free planar microsimulation and calibrate it, SUMO's sublane model and a published planar particle model on the first hour. On the second hour, held out from calibration but seen in earlier development, our model satisfies \val{VnPass} of \val{VnCriteria} criteria without overlaps or removals, SUMO \val{SXnTwo} and the particle model, given our order rule, \val{KTnTwo}, both with overlaps. The hours are similar: repeating the first satisfies 25. With only the rule changed, strict priority raises left-turn standing from \val{XAllStandA} to \val{XAllStandB}~s per vehicle (video: \val{XAllStandV}~s); recalibrated for strict priority, the simulator still gives \val{SRstand} and \val{SRstandTwo}~s in the two hours. Through traffic hardly benefits. At this site, simulations should not assume strict right of way; safety, peak hours and other sites were not tested.
+At dense, motorcycle-dominated signalized intersections, vehicles weave without lane discipline inside the shared box. Traffic law and standard simulators give opposing through traffic priority over left turners, yet how conflicts are actually resolved, and what a wrong rule costs a simulation, is poorly quantified. From two hours of overhead trajectories at an intersection in Hanoi, we show that the predicted arrival-time difference, not legal priority, largely decides who passes first. Computed 3.5~s before an encounter, it predicts \val{TAccLead}\% of the outcomes, and \val{QGapLead}\% from a fixed point \val{QGapM}~m ahead. Pairs that never met follow much the same order; a large privilege of through traffic is ruled out, a moderate one is not. We embed this rule in a collision-free, lane-free planar microsimulation and calibrate it, SUMO's sublane model and a published planar particle model on the first hour. On the second hour, held out from calibration but seen in earlier development, our model satisfies \val{VnPass} of \val{VnCriteria} criteria without overlaps or removals, SUMO \val{SXnTwo} and the particle model, given our order rule, \val{KTnTwo}, both with overlaps. The hours are similar: repeating the first satisfies 25. With strict priority and the in-lane car override disabled, left-turn standing rises from \val{XAllStandA} to \val{XAllStandB}~s per vehicle, versus \val{XAllStandV}~s in the video; recalibrated for strict priority, the simulator still gives \val{SRstand} and \val{SRstandTwo}~s in the two hours. Through traffic hardly benefits. At this site, simulations should not assume strict right of way; safety, peak hours and other sites were not tested.
 \end{abstract}
 
 % Highlights: nộp thành một tệp riêng (highlights.txt), không in trong bản thảo.
@@ -90,7 +90,7 @@ Mixed traffic microsimulation \sep Motorcycle-dominated traffic \sep Permitted l
 \input{sections/08_discussion}
 \input{sections/09_conclusions}
 \input{sections/10_backmatter}
-{\fontsize{7.5}{8.6}\selectfont\linespread{0.90}\selectfont
+{\fontsize{7.4}{8.4}\selectfont\linespread{0.88}\selectfont
 \bibliographystyle{elsarticle-num}
 \bibliography{references}
 }

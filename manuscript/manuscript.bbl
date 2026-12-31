@@ -57,9 +57,21 @@ H.-T. Dang, B.~Gaudou, N.~Verstaevel, A literature review of dense crowd simulat
 Y.~Luo, P.~Cai, Y.~Lee, D.~Hsu, {GAMMA}: A general agent motion model for autonomous driving, IEEE Robot. Autom. Lett. 7~(2) (2022) 3499--3506.
 \newblock \href {https://doi.org/10.1109/LRA.2022.3144501} {\path{doi:10.1109/LRA.2022.3144501}}.
 
+\bibitem{rahmani2025}
+S.~Rahmani, S.~C. Calvert, B.~van Arem, Decentralized modeling of vehicular maneuvers and interactions at urban junctions, arXiv preprint arXiv:2507.21547 (2025).
+\newblock \href {https://doi.org/10.48550/arXiv.2507.21547} {\path{doi:10.48550/arXiv.2507.21547}}.
+
 \bibitem{huynh2013}
 D.~N. Huynh, M.~Boltze, A.~T. Vu, Modelling mixed traffic flow at signalized intersection using social force model, J. East. Asia Soc. Transp. Stud. 10 (2013) 1734--1749.
 \newblock \href {https://doi.org/10.11175/easts.10.1734} {\path{doi:10.11175/easts.10.1734}}.
+
+\bibitem{ma2017}
+Z.~Ma, J.~Sun, Y.~Wang, A two-dimensional simulation model for modelling turning vehicles at mixed-flow intersections, Transp. Res. Part C Emerg. Technol. 75 (2017) 103--119.
+\newblock \href {https://doi.org/10.1016/j.trc.2016.12.005} {\path{doi:10.1016/j.trc.2016.12.005}}.
+
+\bibitem{ma2017b}
+Z.~Ma, J.~Xie, X.~Qi, Y.~Xu, J.~Sun, Two-dimensional simulation of turning behavior in potential conflict area of mixed-flow intersections, Comput.-Aided Civ. Infrastruct. Eng. 32~(5) (2017) 412--428.
+\newblock \href {https://doi.org/10.1111/mice.12266} {\path{doi:10.1111/mice.12266}}.
 
 \bibitem{saval2023}
 A.~Saval, D.~P. Minh, K.~Chapuis, P.~Tranouez, C.~Caron, {\'E}.~Daud{\'e}, et~al., Dealing with mixed and non-normative traffic. {An} agent-based simulation with the {GAMA} platform, PLoS ONE 18 (2023) e0281658.
