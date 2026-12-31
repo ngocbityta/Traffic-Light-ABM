@@ -11,8 +11,8 @@ import zlib
 from pathlib import Path
 import numpy as np
 
-WORK = Path("/Users/mac/Documents/GAMA/calibration_20261228_v2")
-UI_DATA = Path("/Users/mac/Documents/GAMA/Claude outputs/2026-12-26_mo_hinh_chuyen_dong_tu_do/mo_phong/trang/data")
+WORK = Path(__file__).resolve().parents[1] / "calibration_20261228_v2"
+UI_DATA = Path(__file__).resolve().parents[1] / "Claude outputs/2026-12-26_mo_hinh_chuyen_dong_tu_do/mo_phong/trang/data"
 H1 = ("12h30_12h50", "12h50_13h10", "13h10_13h30")
 H2 = ("13h30_13h50", "13h50_14h00", "14h00_14h20", "14h20_14h30")
 

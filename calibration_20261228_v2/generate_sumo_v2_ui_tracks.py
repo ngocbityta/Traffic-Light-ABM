@@ -19,9 +19,9 @@ os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "1")
 
-WORK = Path("/Users/mac/Documents/GAMA/calibration_20261228_v2")
-OLD_WORK = Path("/Users/mac/Documents/GAMA/calibration_20261227")
-UI_ROOT = Path("/Users/mac/Documents/GAMA/Claude outputs/2026-12-26_mo_hinh_chuyen_dong_tu_do/mo_phong")
+WORK = Path(__file__).resolve().parents[1] / "calibration_20261228_v2"
+OLD_WORK = Path(__file__).resolve().parents[1] / "calibration_20261227"
+UI_ROOT = Path(__file__).resolve().parents[1] / "Claude outputs/2026-12-26_mo_hinh_chuyen_dong_tu_do/mo_phong"
 OUT_DIR = WORK / "ui_sumo_tracks"
 
 sys.path.insert(0, str(OLD_WORK))

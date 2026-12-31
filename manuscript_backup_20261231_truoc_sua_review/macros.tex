@@ -1,0 +1,32 @@
+% ---------------------------------------------------------------------------
+% Data-driven values. Every number that depends on the video or on simulations is
+% written as \val{Name} in the text. The values are read from
+%   values_moi.tex  <- gia_tri_bai.py (trajectories), values_v4.tex and values_tham.tex (parameters, by hand),
+%   values_sim4.tex <- gia_tri_v4.py (calibration, test, SUMO, experiment), values_v5.tex <- bang_v5.py (read last)
+% A value that does not exist yet prints its name in red.
+% \ifval{Name}{text with the value}{text without it}
+% \authortodo{...}: a fact that only the authors can supply (red).
+% \pending[height]{...}: place of a table or paragraph that waits for data (red box).
+% ---------------------------------------------------------------------------
+\makeatletter
+\newcommand{\setval}[2]{\@namedef{val@#1}{#2}}
+\newcommand{\val}[1]{\@ifundefined{val@#1}{\textcolor{red}{\small[#1]}}{\@nameuse{val@#1}}}
+\newcommand{\ifval}[3]{\@ifundefined{val@#1}{#3}{#2}}
+\makeatother
+\newcommand{\authortodo}[1]{\textcolor{red}{[#1]}}
+\newcommand{\pending}[2][2.2cm]{\par\noindent\fbox{\parbox[c][#1][c]{0.96\linewidth}{\centering\footnotesize\textcolor{red}{#2}}}\par}
+\InputIfFileExists{values_moi.tex}{}{}
+\InputIfFileExists{values_v4.tex}{}{}
+\InputIfFileExists{values_tham.tex}{}{}
+\InputIfFileExists{values_sim4.tex}{}{}
+\InputIfFileExists{values_v5.tex}{}{}
+\InputIfFileExists{values_v6.tex}{}{}
+\InputIfFileExists{values_v7.tex}{}{}
+\InputIfFileExists{values_baseline.tex}{}{}
+
+% Table captions stand above the table: leave a little space below them, not above
+% (\belowcaptionskip is 0 pt in elsarticle, so the caption touched the top rule).
+\makeatletter
+\let\orig@table\table
+\def\table{\abovecaptionskip=5pt\belowcaptionskip=5pt\orig@table}
+\makeatother

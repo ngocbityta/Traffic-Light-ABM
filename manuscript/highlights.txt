@@ -2,6 +2,6 @@ Highlights
 
 - Across left turns, U-turns and same-arm conflicts, crossing follows arrival order
 - Arrival-time lead alone predicts 90.6% of 14,260 encounters across crossing types
-- The lane-free model meets 31/31 (hour 1) and 29/31 (hour 2) with zero overlaps
-- Tuned SUMO 1.27.1 meets 26/31 (hour 1) and 16/31 (hour 2; 6,140 overlaps/h)
-- Strict priority raises left-turn standing 1.0 to 10.5 s (12/18 lock at 1.5-2.5x)
+- On hour 2 the model meets 29 of 31 criteria; repeating hour 1 already meets 25
+- On hour 2 SUMO meets 19 and a planar particle model 21 of the 31 criteria
+- Strict priority: 10.5 s of left-turn standing (4.2-6.9 s if recalibrated), not 1.0 s

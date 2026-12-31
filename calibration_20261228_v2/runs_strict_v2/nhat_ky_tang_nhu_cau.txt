@@ -1,0 +1,47 @@
+{'ten': 'chinh', 'clip': '12h50_13h10', 'seed': 101, 'he_so': 1.5, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 1809, 'q_NW': 2394, 'dung': 5.41, 'med_T': 5.73, 'giay': 149.7}
+{'ten': 'chinh', 'clip': '12h50_13h10', 'seed': 102, 'he_so': 2.0, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 2456, 'q_NW': 2383, 'dung': 6.73, 'med_T': 5.9, 'giay': 225.8}
+{'ten': 'chinh', 'clip': '12h50_13h10', 'seed': 101, 'he_so': 2.0, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 2389, 'q_NW': 2403, 'dung': 5.99, 'med_T': 5.87, 'giay': 230.9}
+{'ten': 'chinh', 'clip': '12h30_12h50', 'seed': 102, 'he_so': 2.0, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 2503, 'q_NW': 2572, 'dung': 8.18, 'med_T': 5.9, 'giay': 275.6}
+{'ten': 'chinh', 'clip': '12h30_12h50', 'seed': 101, 'he_so': 2.0, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 2473, 'q_NW': 2575, 'dung': 8.28, 'med_T': 6.01, 'giay': 296.2}
+Process SpawnPoolWorker-6:
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/multiprocessing/pool.py", line 131, in worker
+    put((job, i, result))
+    ~~~^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/multiprocessing/queues.py", line 397, in put
+    self._writer.send_bytes(obj)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^
+  File "/usr/lib/python3.14/multiprocessing/connection.py", line 207, in send_bytes
+    self._send_bytes(m[offset:offset + size])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/multiprocessing/connection.py", line 445, in _send_bytes
+    self._send(header + buf)
+    ~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/multiprocessing/connection.py", line 401, in _send
+    n = write(self._handle, buf)
+BrokenPipeError: [Errno 32] Broken pipe
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/multiprocessing/process.py", line 320, in _bootstrap
+    self.run()
+    ~~~~~~~~^^
+  File "/usr/lib/python3.14/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/multiprocessing/pool.py", line 136, in worker
+    put((job, i, (False, wrapped)))
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/multiprocessing/queues.py", line 397, in put
+    self._writer.send_bytes(obj)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^
+  File "/usr/lib/python3.14/multiprocessing/connection.py", line 207, in send_bytes
+    self._send_bytes(m[offset:offset + size])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/multiprocessing/connection.py", line 445, in _send_bytes
+    self._send(header + buf)
+    ~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/multiprocessing/connection.py", line 401, in _send
+    n = write(self._handle, buf)
+BrokenPipeError: [Errno 32] Broken pipe

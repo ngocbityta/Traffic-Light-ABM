@@ -1,0 +1,19 @@
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Hour 1} & \multicolumn{2}{c}{Hour 2}\\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+ & Criteria met & Error / limit & Criteria met & Error / limit\\
+\midrule
+Calibrated model & 31 & 0.38 & 29 & 0.43\\
+\quad without the constant ($\beta_0=0$) & 27 & 0.54 & 26 & 0.55\\
+\quad strict priority & 17 & 1.77 & 13 & 2.35\\
+\quad no weaving & 13 & 1.67 & -- & --\\
+\quad no group & 30 & 0.39 & 29 & 0.44\\
+\quad no keeping clear & 31 & 0.38 & 29 & 0.45\\
+\quad no clearing first & 31 & 0.39 & 29 & 0.46\\
+\quad independent draws & 30 & 0.39 & 29 & 0.44\\
+SUMO\textsubscript{cal} (1.27.1 SL2015) & 26 & 0.92 & 16 & 1.21\\
+Observed values of hour~1$^*$ & -- & -- & 25 & 0.83\\
+\bottomrule
+\multicolumn{5}{@{}p{0.82\textwidth}@{}}{\footnotesize $^*$Computed with the identical 31-criterion code (all 31: 25/31, 0.83; 27 non-flow only: 25/27, 0.51, vs.\ the model 25/27, 0.47 and SUMO\textsubscript{cal} 16/27, 1.15).}
+\end{tabular}

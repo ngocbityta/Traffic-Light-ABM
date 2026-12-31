@@ -1,0 +1,40 @@
+{
+ "ten": "strict",
+ "chon": 95,
+ "gio2": {
+  "n": 17,
+  "j31": 2.79656,
+  "khoa": [],
+  "luot": 16,
+  "xoa": 0.0,
+  "giay": 13492,
+  "hong": [
+   "trai_truoc",
+   "nguong",
+   "phanh_med",
+   "vc_med",
+   "trai_dung_pct",
+   "med",
+   "tb",
+   "tb_LVL_L",
+   "tb_SE_L",
+   "e_giuaL",
+   "e_tien",
+   "dung0",
+   "tbTO_L",
+   "sotTO"
+  ],
+  "buoc_bi_chan_h": 1068.9,
+  "med_LVL_L": 20.655,
+  "med_LVL_T": 5.73,
+  "trai_dung_s": 6.875,
+  "trai_truoc": 33.751,
+  "q_NE": 4816.578,
+  "q_SW": 4465.714,
+  "q_NW": 3049.717,
+  "q_SE": 2334.381,
+  "xe_nut": 35.563,
+  "phanh_med": 1.79,
+  "nguong": 1.976
+ }
+}

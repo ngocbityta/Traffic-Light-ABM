@@ -16,7 +16,7 @@ os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "1")
 
-WORK = Path("/Users/mac/Documents/GAMA/calibration_20261228_v2")
+WORK = Path(__file__).resolve().parents[1] / "calibration_20261228_v2"
 sys.path.insert(0, str(WORK))
 import common_v2 as CM2  # noqa: E402
 import bai_so_lieu as BL  # noqa: E402

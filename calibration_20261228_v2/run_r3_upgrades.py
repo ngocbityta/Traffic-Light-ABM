@@ -33,7 +33,7 @@ os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "1")
 
-WORK = Path("/Users/mac/Documents/GAMA/calibration_20261228_v2")
+WORK = Path(__file__).resolve().parents[1] / "calibration_20261228_v2"
 OUT = WORK / "r3_upgrades"
 OUT.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(WORK))
@@ -278,7 +278,7 @@ def run_stats_bundle():
 
     # 7. Exact H1 -> H2 Wald z-tests from Table 2 (cycle-clustered SEs in tab_logit.tex)
     import re
-    tl = Path("/Users/mac/Documents/GAMA/manuscript/tab_logit.tex").read_text().splitlines()
+    tl = (Path(__file__).resolve().parents[1] / "manuscript/tab_logit.tex").read_text().splitlines()
     labels = ["beta0", "betat", "betac", "gammac", "betas", "gammas", "betag", "gammag"]
     wald = {}
     def parse_val_se(s):

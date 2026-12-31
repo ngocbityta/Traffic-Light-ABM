@@ -1,0 +1,98 @@
+\documentclass[final,3p,11pt]{elsarticle}
+
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\geometry{a4paper,textwidth=172mm,textheight=254mm}
+\usepackage{graphicx}
+\usepackage{wrapfig}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\setlist{topsep=2pt plus 1pt,itemsep=1pt,parsep=0pt,partopsep=0pt}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{algorithm}
+\usepackage[noend]{algpseudocode}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\urlstyle{same}
+\DeclareUrlCommand\path{\urlstyle{same}} % DOIs in the text font
+% \FloatBarrier is available for the few places that need one.
+\IfFileExists{placeins.sty}{\usepackage{placeins}}{}
+\pdfstringdefDisableCommands{\def\corref#1{}\def\cnotenum#1{}\def\val#1{#1}\def\authortodo#1{#1}}
+\emergencystretch=2em
+\linespread{0.935}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.95}
+\setlength{\bibsep}{0pt plus 0.3pt}
+\setlength{\intextsep}{7pt plus 2pt minus 2pt}
+\setlength{\floatsep}{7pt plus 2pt minus 2pt}
+\setlength{\textfloatsep}{8.5pt plus 2pt minus 2pt}
+\setlength{\abovecaptionskip}{4pt}
+
+\journal{Simulation Modelling Practice and Theory}
+
+\definecolor{OkabeBlue}{HTML}{2268A6}
+\definecolor{OkabeOrange}{HTML}{C85200}
+\definecolor{OkabeTeal}{HTML}{008F6B}
+\definecolor{OkabeSlate}{HTML}{4A5860}
+
+\newtheorem{lemma}{Lemma}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
+\newtheorem{corollary}{Corollary}
+\newtheorem{assumption}{Assumption}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+\theoremstyle{plain}
+
+\input{macros}
+\renewcommand{\bibfont}{\fontsize{7.7}{8.9}\selectfont}
+\begin{document}
+
+\begin{frontmatter}
+
+\title{First-come, first-served in the intersection box: A lane-free microsimulation of a motorcycle-dominated signalized intersection}
+
+\author[inst1]{Manh-Khai Tran\corref{cor1}}
+\cortext[cor1]{Corresponding author.}
+\ead{tranmanhkhai2004@gmail.com}
+% Thứ tự tác giả: Trần Mạnh Khải, Đặng Hữu Tú, Nguyễn Thế Phong, Đào Tất Thành, Nguyễn Duy.
+% TODO: kiểm tra đơn vị (\address) của từng người; đang để chung inst1.
+\author[inst1]{Huu-Tu Dang}
+\author[inst1]{The-Phong Nguyen}
+\author[inst1]{Tat-Thanh Dao}
+\author[inst1]{Duy Nguyen}
+\address[inst1]{Hanoi University of Science and Technology, Hanoi, Vietnam}
+
+\begin{abstract}
+At dense, motorcycle-dominated signalized intersections, vehicles cross, turn and weave without lane discipline inside the shared intersection box. Traffic law and standard microsimulators give opposing through traffic priority, yet how conflicts are actually resolved, and what assuming the wrong rule costs a simulation, remains poorly quantified. From two hours of overhead trajectories in Hanoi (\val{FMcShareR}\% motorcycles), we show that the predicted arrival-time difference, not legal priority, largely decides who passes first: it predicts over nine of ten encounters. Through vehicles keep an effective head start of about \val{TLeadHalf}~s; pairs that never met show the same, which rules out a large per-encounter privilege but not a moderate one. Yielding through vehicles slow early and gently. We embed this rule in a collision-free, lane-free planar microsimulation calibrated on the first hour and compare it with SUMO's sublane model and a published planar particle model calibrated alike. On the second hour, held out from calibration but seen in earlier development, our model satisfies \val{VnPass} of \val{VnCriteria} criteria on flows, traversal times, interactions and box occupancy without overlaps or removals, whereas SUMO satisfies \val{SXnTwo} while relying on near-total priority ignoring and the particle model, with our order rule, satisfies \val{KTnTwo} but overlaps and sometimes locks. With only the rule changed, strict priority raises left-turn standing from \val{XAllStandA} to \val{XAllStandB}~s per vehicle (video: \val{XAllStandV}~s) and causes more frequent gridlock under heavier demand, without meaningfully benefiting through traffic. Simulations of such intersections should therefore not take strict right of way for granted.
+\end{abstract}
+
+% Highlights: nộp thành một tệp riêng (highlights.txt), không in trong bản thảo.
+\begin{keyword}
+Mixed traffic microsimulation \sep Motorcycle-dominated traffic \sep Permitted left turn \sep Priority and yielding \sep Vehicle trajectories \sep Calibration and validation
+\end{keyword}
+
+\end{frontmatter}
+
+\input{sections/01_introduction}
+\input{sections/02_related_work}
+\input{sections/03_site_data}
+\input{sections/04_who_first}
+\input{sections/05_model}
+\input{sections/06_calval}
+\input{sections/07_experiment}
+\input{sections/08_discussion}
+\input{sections/09_conclusions}
+\input{sections/10_backmatter}
+{\fontsize{7.5}{8.6}\selectfont\linespread{0.90}\selectfont
+\bibliographystyle{elsarticle-num}
+\bibliography{references}
+}
+
+\end{document}

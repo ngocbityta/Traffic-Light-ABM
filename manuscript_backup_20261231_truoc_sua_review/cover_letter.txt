@@ -1,0 +1,23 @@
+To the Editors of Simulation Modelling Practice and Theory
+
+Dear Editors,
+
+please consider our manuscript "First-come, first-served in the intersection box: A lane-free microsimulation of a motorcycle-dominated signalized intersection" for publication as a research paper.
+
+Most traffic simulators let left turners at a permitted phase wait until the opposing stream leaves a gap. In cities where motorcycles dominate, people do something else. We measured what, in two hours of video from a camera above an intersection in Hanoi. Seen 3.5 s before an encounter, the difference between the two arrival times tells who will go first in nine of ten cases. In the single encounter, cross-cycle comparisons detect no statistically significant direct jump from right of way beyond stream-level expectations (though simulations show pairing attenuates about 67% of a rule shift). A through vehicle that lets a left turner pass loses little more than one second.
+
+We think that the paper fits your journal for three reasons.
+
+1. It turns a measured rule of behavior into a simulation model in which vehicles move freely in the plane, without lanes. The paper gives the algorithm; the code, all parameters with the way in which each was set, and the table of encounters are available on request.
+2. It tests more than flows and travel times. The 31 criteria also cover who goes first, how hard the others brake and what is visible in the box, for a second hour of video. After correcting pickup trucks from heavy vehicles to cars and re-estimating the logit rule strictly on hour 1, the updated model (31/31 across 8 hour-1 seeds, zero contacts in 310 million 5~Hz body-pair checks across seven saved runs) meets 29 of 31 criteria on held-out hour 2 (J31 = 0.27) with zero overlaps or removals. SUMO 1.27.1 (SL2015), calibrated on the same 31 criteria with matched geometry, heavy-vehicle length and arrival timing, meets 27/31 on hour 1 and 19/31 on hour 2 (J31 = 1.57) after 96 evaluations, while requiring 96% priority-ignoring and producing 4,531–5,622 overlapping body pairs/h. A published planar particle model (Kanagaraj and Treiber, 2018), extended with our order rule and calibrated on the same hour, meets 21/31 on both hours, but overlaps and locks in 3 of 16 hour-2 runs. In the configurations we tested, SL2015 could not combine zero overlaps, zero collisions, and active weaving at this demand. The paper says openly which two criteria the model narrowly misses, that hour 2 had guided three earlier corrections, and why.
+3. Paired simulation runs on the model across all seven clips show what would change under strict priority, which most simulators assume: left turners stand for 10.5 s instead of 1.0 s on average (+9.6 ± 2.4 s; median traversal +9.9 s), while through traffic gains hardly anything. At 1.5–2.5× left-turn demand, 12 of 18 runs lock under strict priority versus 3 of 18 under order of arrival.
+
+The manuscript is original, has not been published before and is not under consideration elsewhere. All authors have approved it. The use of generative AI is declared in the manuscript. The supplementary material contains the geometry of the U-turns, the objective of the calibration, the settings of SUMO, further checks of the rule, the robustness runs and a checklist after the STRESS guidelines.
+
+Thank you for your time. We look forward to the comments of the reviewers.
+
+Yours sincerely,
+
+Manh-Khai Tran (corresponding author), on behalf of all authors
+Hanoi University of Science and Technology
+tranmanhkhai2004@gmail.com

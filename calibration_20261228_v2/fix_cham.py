@@ -13,9 +13,9 @@ os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "1")
 
-OLD = Path("/Users/mac/Documents/GAMA/Claude outputs/2026-12-26_mo_hinh_chuyen_dong_tu_do/ma_nguon/kho_ma_nguon_20261227")
-NEW = Path("/Users/mac/Documents/GAMA/Output LeVanLuong")
-V2 = Path("/Users/mac/Documents/GAMA/calibration_20261228_v2")
+OLD = Path(__file__).resolve().parents[1] / "Claude outputs/2026-12-26_mo_hinh_chuyen_dong_tu_do/ma_nguon/kho_ma_nguon_20261227"
+NEW = Path(__file__).resolve().parents[1] / "Output LeVanLuong"
+V2 = Path(__file__).resolve().parents[1] / "calibration_20261228_v2"
 sys.path[:0] = [str(OLD / "analysis"), str(OLD / "simulator")]
 import do_chi_so_tu_quy_dao as Q  # noqa: E402
 import reproduce as R  # noqa: E402

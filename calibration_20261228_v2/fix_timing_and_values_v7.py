@@ -10,9 +10,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-WORK = Path("/Users/mac/Documents/GAMA/calibration_20261228_v2")
+WORK = Path(__file__).resolve().parents[1] / "calibration_20261228_v2"
 EXP = WORK / "exports"
-NEW_TRAJ = Path("/Users/mac/Documents/GAMA/Output LeVanLuong")
+NEW_TRAJ = Path(__file__).resolve().parents[1] / "Output LeVanLuong"
 sys.path.insert(0, str(WORK))
 import common_v2 as CM2  # noqa: E402
 import do_chi_so_tu_quy_dao as Q  # noqa: E402

@@ -27,7 +27,7 @@ os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "1")
 
-WORK = Path("/Users/mac/Documents/GAMA/calibration_20261228_v2")
+WORK = Path(__file__).resolve().parents[1] / "calibration_20261228_v2"
 OUT = WORK / "sec7_z6"
 OUT.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(WORK))
@@ -166,7 +166,7 @@ def calc_crossing_timing_sim(out, bx, kb, clip):
 
 
 def calc_crossing_timing_video(clip):
-    NEW_TRAJ = Path("/Users/mac/Documents/GAMA/Output LeVanLuong")
+    NEW_TRAJ = (Path(__file__).resolve().parents[1] / "Output LeVanLuong")
     pcu_w = {"MC": 0.3, "CAR": 1.0, "HV": 3.0}
     dv = json.loads((WORK / f"du_lieu/dau_vao_{clip}.json").read_text())
     xanh, dai = dv["xanh"], float(dv["dai"])

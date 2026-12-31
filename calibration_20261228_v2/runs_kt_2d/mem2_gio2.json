@@ -1,0 +1,52 @@
+{
+ "ten": "mem2",
+ "chon": 327,
+ "gio2": {
+  "n": 21,
+  "j31": 1.3476,
+  "khoa": [
+   [
+    "13h30_13h50",
+    102,
+    0.741
+   ],
+   [
+    "13h30_13h50",
+    103,
+    0.638
+   ],
+   [
+    "14h00_14h20",
+    103,
+    0.596
+   ]
+  ],
+  "luot": 16,
+  "xoa": 0.0,
+  "giay": 9784,
+  "hong": [
+   "nguong",
+   "phanh_med",
+   "phanh_dung",
+   "trai_dung_pct",
+   "xa10_NW",
+   "khe_1",
+   "e_giuaT",
+   "dung0",
+   "khe50",
+   "tbTO_T"
+  ],
+  "cap_chong_h": 1934.7,
+  "med_LVL_L": 14.01,
+  "med_LVL_T": 8.95,
+  "trai_dung_s": 1.985,
+  "trai_truoc": 47.884,
+  "q_NE": 4806.5,
+  "q_SW": 4430.458,
+  "q_NW": 2977.8,
+  "q_SE": 2322.118,
+  "xe_nut": 40.258,
+  "phanh_med": 1.29,
+  "nguong": 0.266
+ }
+}

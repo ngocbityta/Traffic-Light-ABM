@@ -17,10 +17,10 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-WORK = Path("/Users/mac/Documents/GAMA/calibration_20261228_v2")
+WORK = Path(__file__).resolve().parents[1] / "calibration_20261228_v2"
 EXP = WORK / "exports"
 EXP.mkdir(parents=True, exist_ok=True)
-NEW_TRAJ = Path("/Users/mac/Documents/GAMA/Output LeVanLuong")
+NEW_TRAJ = Path(__file__).resolve().parents[1] / "Output LeVanLuong"
 
 sys.path.insert(0, str(WORK))
 import common_v2 as CM2  # noqa: E402

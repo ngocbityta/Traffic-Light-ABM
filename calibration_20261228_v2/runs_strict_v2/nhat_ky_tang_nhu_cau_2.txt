@@ -1,0 +1,45 @@
+{'ten': 'chinh', 'clip': '12h50_13h10', 'seed': 101, 'he_so': 2.5, 'rc': 3, 'rem': 13.0, 'khoa_luc': 0.558, 'giay': 76.4}
+{'ten': 'chinh', 'clip': '12h30_12h50', 'seed': 102, 'he_so': 1.5, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 1908, 'q_NW': 2572, 'dung': 6.49, 'med_T': 5.75, 'giay': 101.6}
+{'ten': 'chinh', 'clip': '12h50_13h10', 'seed': 102, 'he_so': 2.5, 'rc': 3, 'rem': 0.0, 'khoa_luc': 0.433, 'giay': 46.2}
+{'ten': 'chinh', 'clip': '13h10_13h30', 'seed': 102, 'he_so': 1.5, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 2113, 'q_NW': 2608, 'dung': 9.7, 'med_T': 5.96, 'giay': 163.0}
+{'ten': 'chinh', 'clip': '13h10_13h30', 'seed': 102, 'he_so': 2.5, 'rc': 3, 'rem': 0.0, 'khoa_luc': 0.346, 'giay': 52.0}
+{'ten': 'chinh', 'clip': '13h10_13h30', 'seed': 102, 'he_so': 2.0, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 2803, 'q_NW': 2474, 'dung': 10.88, 'med_T': 6.09, 'giay': 193.1}
+{'ten': 'chinh', 'clip': '12h30_12h50', 'seed': 101, 'he_so': 2.5, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 3062, 'q_NW': 2319, 'dung': 10.01, 'med_T': 6.25, 'giay': 219.8}
+{'ten': 'goc', 'clip': '12h30_12h50', 'seed': 101, 'he_so': 2.0, 'rc': 3, 'rem': 0.0, 'khoa_luc': 0.33, 'giay': 50.8}
+{'ten': 'goc', 'clip': '13h10_13h30', 'seed': 101, 'he_so': 2.0, 'rc': 3, 'rem': 0.0, 'khoa_luc': 0.338, 'giay': 42.6}
+{'ten': 'chinh', 'clip': '12h30_12h50', 'seed': 102, 'he_so': 2.5, 'rc': 3, 'rem': 22.0, 'khoa_luc': 0.687, 'giay': 143.6}
+{'ten': 'chinh', 'clip': '13h10_13h30', 'seed': 101, 'he_so': 2.5, 'rc': 0, 'rem': 18.0, 'khoa_luc': None, 're_trai_h': 2398, 'q_NW': 1949, 'dung': 11.01, 'med_T': 6.11, 'giay': 330.6}
+{'ten': 'goc', 'clip': '13h10_13h30', 'seed': 102, 'he_so': 2.0, 'rc': 3, 'rem': 13.0, 'khoa_luc': 0.498, 'giay': 119.5}
+{'ten': 'goc', 'clip': '12h50_13h10', 'seed': 101, 'he_so': 1.5, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 1768, 'q_NW': 2185, 'dung': 9.88, 'med_T': 7.18, 'giay': 150.1}
+{'ten': 'goc', 'clip': '12h50_13h10', 'seed': 101, 'he_so': 2.0, 'rc': 3, 'rem': 25.0, 'khoa_luc': 0.895, 'giay': 285.5}
+{'ten': 'goc', 'clip': '13h10_13h30', 'seed': 101, 'he_so': 1.5, 'rc': 3, 'rem': 1.0, 'khoa_luc': 0.732, 'giay': 104.5}
+{'ten': 'goc', 'clip': '12h30_12h50', 'seed': 102, 'he_so': 1.5, 'rc': 3, 'rem': 0.0, 'khoa_luc': 0.188, 'giay': 25.3}
+{'ten': 'goc', 'clip': '12h30_12h50', 'seed': 101, 'he_so': 1.5, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 1818, 'q_NW': 2465, 'dung': 9.6, 'med_T': 7.22, 'giay': 149.4}
+{'ten': 'goc', 'clip': '12h50_13h10', 'seed': 102, 'he_so': 2.0, 'rc': 3, 'rem': 37.0, 'khoa_luc': 0.705, 'giay': 304.7}
+{'ten': 'goc', 'clip': '12h50_13h10', 'seed': 102, 'he_so': 1.5, 'rc': 3, 'rem': 25.0, 'khoa_luc': 0.702, 'giay': 154.2}
+{'ten': 'goc', 'clip': '12h50_13h10', 'seed': 101, 'he_so': 2.5, 'rc': 3, 'rem': 14.0, 'khoa_luc': 0.452, 'giay': 101.2}
+{'ten': 'goc', 'clip': '12h30_12h50', 'seed': 102, 'he_so': 2.5, 'rc': 3, 'rem': 0.0, 'khoa_luc': 0.346, 'giay': 55.3}
+{'ten': 'goc', 'clip': '13h10_13h30', 'seed': 101, 'he_so': 2.5, 'rc': 3, 'rem': 0.0, 'khoa_luc': 0.562, 'giay': 113.6}
+{'ten': 'goc', 'clip': '12h30_12h50', 'seed': 101, 'he_so': 2.5, 'rc': 3, 'rem': 9.0, 'khoa_luc': 0.524, 'giay': 176.7}
+{'ten': 'goc', 'clip': '12h30_12h50', 'seed': 102, 'he_so': 2.0, 'rc': 0, 'rem': 20.0, 'khoa_luc': None, 're_trai_h': 2299, 'q_NW': 1142, 'dung': 16.67, 'med_T': 8.08, 'giay': 453.8}
+{'ten': 'goc', 'clip': '13h10_13h30', 'seed': 102, 'he_so': 1.5, 'rc': 0, 'rem': 20.0, 'khoa_luc': None, 're_trai_h': 1865, 'q_NW': 1763, 'dung': 14.98, 'med_T': 7.66, 'giay': 227.2}
+{'ten': 'den', 'clip': '12h50_13h10', 'seed': 101, 'he_so': 2.0, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 2456, 'q_NW': 2391, 'dung': 1.32, 'med_T': 7.38, 'giay': 89.9}
+{'ten': 'den', 'clip': '12h30_12h50', 'seed': 101, 'he_so': 2.0, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 2500, 'q_NW': 2572, 'dung': 0.76, 'med_T': 7.62, 'giay': 95.7}
+{'ten': 'den', 'clip': '12h50_13h10', 'seed': 102, 'he_so': 2.0, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 2476, 'q_NW': 2391, 'dung': 1.33, 'med_T': 7.42, 'giay': 90.8}
+{'ten': 'den', 'clip': '13h10_13h30', 'seed': 101, 'he_so': 2.0, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 2891, 'q_NW': 2658, 'dung': 2.4, 'med_T': 8.13, 'giay': 133.2}
+{'ten': 'goc', 'clip': '12h50_13h10', 'seed': 102, 'he_so': 2.5, 'rc': 3, 'rem': 17.0, 'khoa_luc': 0.813, 'giay': 272.0}
+{'ten': 'den', 'clip': '12h30_12h50', 'seed': 102, 'he_so': 2.0, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 2538, 'q_NW': 2567, 'dung': 1.52, 'med_T': 8.05, 'giay': 113.0}
+{'ten': 'den', 'clip': '12h50_13h10', 'seed': 101, 'he_so': 1.5, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 1800, 'q_NW': 2389, 'dung': 1.07, 'med_T': 7.31, 'giay': 83.3}
+{'ten': 'den', 'clip': '13h10_13h30', 'seed': 102, 'he_so': 2.0, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 2882, 'q_NW': 2765, 'dung': 1.84, 'med_T': 8.2, 'giay': 133.5}
+{'ten': 'den', 'clip': '12h30_12h50', 'seed': 101, 'he_so': 1.5, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 1844, 'q_NW': 2578, 'dung': 0.89, 'med_T': 7.34, 'giay': 87.7}
+{'ten': 'den', 'clip': '13h10_13h30', 'seed': 101, 'he_so': 1.5, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 2136, 'q_NW': 2713, 'dung': 1.08, 'med_T': 7.46, 'giay': 97.7}
+{'ten': 'den', 'clip': '12h50_13h10', 'seed': 102, 'he_so': 1.5, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 1873, 'q_NW': 2403, 'dung': 1.02, 'med_T': 7.2, 'giay': 80.4}
+{'ten': 'den', 'clip': '12h30_12h50', 'seed': 102, 'he_so': 1.5, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 1917, 'q_NW': 2572, 'dung': 1.03, 'med_T': 7.35, 'giay': 93.7}
+{'ten': 'den', 'clip': '13h10_13h30', 'seed': 102, 'he_so': 1.5, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 2186, 'q_NW': 2757, 'dung': 1.81, 'med_T': 7.54, 'giay': 107.4}
+{'ten': 'den', 'clip': '12h50_13h10', 'seed': 101, 'he_so': 2.5, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 2962, 'q_NW': 2412, 'dung': 1.29, 'med_T': 7.83, 'giay': 128.5}
+{'ten': 'den', 'clip': '12h30_12h50', 'seed': 101, 'he_so': 2.5, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 3100, 'q_NW': 2570, 'dung': 1.53, 'med_T': 8.13, 'giay': 155.1}
+{'ten': 'den', 'clip': '12h50_13h10', 'seed': 102, 'he_so': 2.5, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 3099, 'q_NW': 2389, 'dung': 1.4, 'med_T': 7.99, 'giay': 137.2}
+{'ten': 'den', 'clip': '12h30_12h50', 'seed': 102, 'he_so': 2.5, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 3190, 'q_NW': 2570, 'dung': 3.02, 'med_T': 8.63, 'giay': 180.0}
+{'ten': 'den', 'clip': '13h10_13h30', 'seed': 101, 'he_so': 2.5, 'rc': 0, 'rem': 11.0, 'khoa_luc': None, 're_trai_h': 2926, 'q_NW': 2121, 'dung': 4.34, 'med_T': 8.47, 'giay': 270.1}
+{'ten': 'goc', 'clip': '13h10_13h30', 'seed': 102, 'he_so': 2.5, 'rc': 0, 'rem': 19.0, 'khoa_luc': None, 're_trai_h': 2882, 'q_NW': 790, 'dung': 20.97, 'med_T': 8.31, 'giay': 601.5}
+{'ten': 'den', 'clip': '13h10_13h30', 'seed': 102, 'he_so': 2.5, 'rc': 0, 'rem': 0.0, 'khoa_luc': None, 're_trai_h': 3479, 'q_NW': 2550, 'dung': 2.23, 'med_T': 8.84, 'giay': 209.1}

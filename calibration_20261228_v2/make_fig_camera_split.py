@@ -14,9 +14,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import Polygon as MplPoly, Rectangle, Wedge
 
-UI_HTML = Path("/Users/mac/Documents/GAMA/Claude outputs/2026-12-26_mo_hinh_chuyen_dong_tu_do/mo_phong/trang/index.html")
-OUT_EXP = Path("/Users/mac/Documents/GAMA/calibration_20261228_v2/exports")
-OUT_MS = Path("/Users/mac/Documents/GAMA/manuscript")
+UI_HTML = Path(__file__).resolve().parents[1] / "Claude outputs/2026-12-26_mo_hinh_chuyen_dong_tu_do/mo_phong/trang/index.html"
+OUT_EXP = Path(__file__).resolve().parents[1] / "calibration_20261228_v2/exports"
+OUT_MS = Path(__file__).resolve().parents[1] / "manuscript"
 
 
 def load_map():

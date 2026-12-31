@@ -7,8 +7,8 @@ import os
 import sys
 from pathlib import Path
 
-WORK = Path("/Users/mac/Documents/GAMA/calibration_20261228_v2")
-OLD_WORK = Path("/Users/mac/Documents/GAMA/calibration_20261227")
+WORK = Path(__file__).resolve().parents[1] / "calibration_20261228_v2"
+OLD_WORK = Path(__file__).resolve().parents[1] / "calibration_20261227"
 sys.path.insert(0, str(OLD_WORK))
 sys.path.insert(0, str(WORK))
 

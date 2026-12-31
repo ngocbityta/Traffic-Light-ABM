@@ -1,0 +1,32 @@
+mem2 8/1000 lượt, 6 ứng viên, khóa 6, 2 phút | tốt nhất #6 0/31 J31 9.0 obj 34.87 chồng/h None
+mem2 19/1000 lượt, 14 ứng viên, khóa 14, 4 phút | tốt nhất #4 0/31 J31 9.0 obj 31.4567 chồng/h None
+mem2 27/1000 lượt, 19 ứng viên, khóa 18, 7 phút | tốt nhất #5 9/31 J31 3.94325 obj 21.66544 chồng/h 4408.0
+multiprocessing.pool.RemoteTraceback: 
+"""
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/multiprocessing/pool.py", line 125, in worker
+    result = (True, func(*args, **kwds))
+                    ~~~~^^^^^^^^^^^^^^^
+  File "/home/lynxadmin/project/Traffic-Light-ABM/calibration_20261228_v2/calibrate_kt_v2.py", line 97, in cham
+    _, _, s = C.evaluate([r["raw"] for r in rr], 1); rem = sum(r["rem"] for r in rr); dai = sum(r["giay"] for r in rr)
+              ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/lynxadmin/project/Traffic-Light-ABM/calibration_20261228_v2/common_v2.py", line 150, in evaluate
+    c = BL.cham_gio(m, vid)
+  File "/home/lynxadmin/project/Traffic-Light-ABM/lane-free/analysis/bai_so_lieu.py", line 121, in cham_gio
+    if tc: x = lech(m[k], r[k], tc[0]); o[k] = (abs(x) <= tc[1] + 1e-9, x)
+                    ~^^^
+KeyError: 'trai_truoc'
+"""
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/lynxadmin/project/Traffic-Light-ABM/calibration_20261228_v2/calibrate_kt_v2.py", line 164, in <module>
+    main()
+    ~~~~^^
+  File "/home/lynxadmin/project/Traffic-Light-ABM/calibration_20261228_v2/calibrate_kt_v2.py", line 154, in main
+    t.nhan(z.get()[1])
+           ~~~~~^^
+  File "/usr/lib/python3.14/multiprocessing/pool.py", line 774, in get
+    raise self._value
+KeyError: 'trai_truoc'

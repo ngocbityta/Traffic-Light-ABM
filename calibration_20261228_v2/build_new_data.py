@@ -18,9 +18,9 @@ os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "1")
 
-OLD_ROOT = Path("/Users/mac/Documents/GAMA/Claude outputs/2026-12-26_mo_hinh_chuyen_dong_tu_do/ma_nguon/kho_ma_nguon_20261227")
-NEW_TRAJ = Path("/Users/mac/Documents/GAMA/Output LeVanLuong")
-OUT = Path("/Users/mac/Documents/GAMA/calibration_20261228_v2")
+OLD_ROOT = Path(__file__).resolve().parents[1] / "Claude outputs/2026-12-26_mo_hinh_chuyen_dong_tu_do/ma_nguon/kho_ma_nguon_20261227"
+NEW_TRAJ = Path(__file__).resolve().parents[1] / "Output LeVanLuong"
+OUT = Path(__file__).resolve().parents[1] / "calibration_20261228_v2"
 (OUT / "video").mkdir(parents=True, exist_ok=True)
 (OUT / "du_lieu").mkdir(parents=True, exist_ok=True)
 (OUT / "encounters").mkdir(parents=True, exist_ok=True)

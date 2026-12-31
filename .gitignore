@@ -66,7 +66,13 @@ validation/__pycache__/
 
 # Local reports and calibration scratch runs
 /reports/
-/calibration_20261227/
+/calibration_20261227/*
+!/calibration_20261227/sumo_runner.py
+!/calibration_20261227/probe_sumo_clean.py
+!/calibration_20261227/sumo_geom.json
+!/calibration_20261227/runs_sumo_free/
+/calibration_20261227/runs_sumo_free/*
+!/calibration_20261227/runs_sumo_free/confirm_h1.json
 /Output LeVanLuong/
 /AI-Scientist/
 /field_data_templates/
@@ -102,6 +108,7 @@ dist/
 *.egg-info/
 *.c
 !lane-free/simulator/loi/luon.c
+!/calibration_20261228_v2/bin/*.c
 *.o
 *.dylib
 *.dll

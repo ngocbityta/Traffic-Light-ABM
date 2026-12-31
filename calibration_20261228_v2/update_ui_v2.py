@@ -16,9 +16,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-WORK = Path("/Users/mac/Documents/GAMA/calibration_20261228_v2")
-NEW_TRAJ = Path("/Users/mac/Documents/GAMA/Output LeVanLuong")
-UI_ROOT = Path("/Users/mac/Documents/GAMA/Claude outputs/2026-12-26_mo_hinh_chuyen_dong_tu_do/mo_phong")
+WORK = Path(__file__).resolve().parents[1] / "calibration_20261228_v2"
+NEW_TRAJ = Path(__file__).resolve().parents[1] / "Output LeVanLuong"
+UI_ROOT = Path(__file__).resolve().parents[1] / "Claude outputs/2026-12-26_mo_hinh_chuyen_dong_tu_do/mo_phong"
 UI_DATA = UI_ROOT / "trang/data"
 UI_DL = UI_ROOT / "du_lieu"
 UI_LOI = UI_ROOT / "loi"

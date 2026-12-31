@@ -7,15 +7,19 @@ Strict split:
 """
 import gzip
 import json
+import os
 import random
 import sys
 from pathlib import Path
 import numpy as np
 
-OLD_WORK = Path("/Users/mac/Documents/GAMA/calibration_20261227")
-BASE = Path("/Users/mac/Documents/GAMA/Claude outputs/2026-12-26_mo_hinh_chuyen_dong_tu_do/ma_nguon/kho_ma_nguon_20261227")
-WORK = Path("/Users/mac/Documents/GAMA/calibration_20261228_v2")
-SUMO_HOME = Path("/Users/mac/Documents/sumo")
+GOC_REPO = Path(__file__).resolve().parents[1]
+OLD_WORK = Path(__file__).resolve().parents[1] / "calibration_20261227"
+BASE = GOC_REPO / "Claude outputs/2026-12-26_mo_hinh_chuyen_dong_tu_do/ma_nguon/kho_ma_nguon_20261227"
+if not BASE.is_dir():                      # máy khác: dùng bản trong repo
+    BASE = GOC_REPO / "lane-free"
+WORK = Path(__file__).resolve().parents[1] / "calibration_20261228_v2"
+SUMO_HOME = Path(os.environ.get("SUMO_HOME", "/Users/mac/Documents/sumo"))
 SUMO_BIN = SUMO_HOME / "bin"
 
 sys.path[:0] = [str(BASE / "simulator"), str(BASE / "analysis")]
