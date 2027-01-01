@@ -124,3 +124,6 @@ dist/
 .backup_*/
 .vscode/
 .idea/
+
+# ket qua cham bai (luu o ~/project/review_tools/ket_qua)
+cham_bai/
